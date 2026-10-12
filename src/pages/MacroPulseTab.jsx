@@ -5,6 +5,7 @@ import FullChartModal, { ChartLink } from '../components/FullChartModal'
 import YieldCurveExplainer from '../components/YieldCurveExplainer'
 import RecessionSignals, { CreditStress } from '../components/MacroLongView'
 import { formatMacroDate } from '../utils/macroHistory'
+import { signedValue } from '../utils/signedPercent'
 
 // Macro Pulse tab: monthly growth/inflation regime, asset trend cards, a weekly
 // market-priced cross-check and the Treasury curve. Computed by
@@ -260,7 +261,9 @@ function Rates({ r }) {
       const start = new Date(end)
       start.setFullYear(start.getFullYear() - years)
       const i0 = h.weeks.findIndex(w => new Date(w) >= start)
-      out.push({ x: h.weeks.slice(i0), y: h.bp.slice(i0), type: 'scatter', mode: 'lines', name: style[k]?.name || k, line: { color: style[k]?.color, width: 1.6 }, hovertemplate: '%{y:+.0f} bp<extra>%{fullData.name}</extra>' })
+      // Signed basis points as text: a "%{y:+.0f}" hover format prints the raw
+      // float in Plotly 3 (see utils/signedPercent.js).
+      out.push({ x: h.weeks.slice(i0), y: h.bp.slice(i0), customdata: h.bp.slice(i0).map(v => signedValue(v, 0, ' bp')), type: 'scatter', mode: 'lines', name: style[k]?.name || k, line: { color: style[k]?.color, width: 1.6 }, hovertemplate: '%{customdata}<extra>%{fullData.name}</extra>' })
     }
     return out
   }, [r, range])
