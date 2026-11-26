@@ -71,15 +71,35 @@ class SymbolTranslationTest(unittest.TestCase):
         app_module._symbol_map_invalidate()
 
     def test_translates_only_mapped_symbols(self):
-        symbols, reverse = app_module._yahoo_symbols_for(["SPY", "PGDC", "SCOT"])
+        symbols, reverse, copies = app_module._yahoo_symbols_for(["SPY", "PGDC", "SCOT"])
         self.assertEqual(symbols, ["SPY", "PGDC.V", "SCOT.V"])
         self.assertEqual(reverse, {"PGDC.V": "PGDC", "SCOT.V": "SCOT"})
+        self.assertEqual(copies, {})
 
-    def test_collision_with_a_symbol_already_in_the_batch_is_skipped(self):
-        """Holding both spellings, the broker symbol must keep its own column."""
-        symbols, reverse = app_module._yahoo_symbols_for(["PGDC", "PGDC.V"])
-        self.assertEqual(symbols, ["PGDC", "PGDC.V"])
+    def test_both_spellings_share_one_download_and_keep_their_own_columns(self):
+        """Holding both spellings, each keeps its own column, filled from Yahoo's.
+
+        The broker spelling used to be sent to Yahoo as written, which Yahoo
+        cannot price: that holding went blank, and the refresh's rename check
+        then held a write open across its remaining Yahoo calls.
+        """
+        symbols, reverse, copies = app_module._yahoo_symbols_for(["PGDC", "PGDC.V"])
+        self.assertEqual(symbols, ["PGDC.V"])
         self.assertEqual(reverse, {})
+        self.assertEqual(copies, {"PGDC": "PGDC.V"})
+
+    def test_brkb_beside_brk_b(self):
+        # Fidelity writes BRKB; Schwab's BRK/B is now stored as BRK-B.
+        symbols, reverse, copies = app_module._yahoo_symbols_for(["BRKB", "SPY", "BRK-B"])
+        self.assertEqual(symbols, ["BRK-B", "SPY"])
+        self.assertEqual((reverse, copies), ({}, {"BRKB": "BRK-B"}))
+
+    def test_two_broker_spellings_of_one_unheld_symbol(self):
+        symbols, reverse, copies = app_module._yahoo_symbols_for(["BRKB", "SPY"])
+        self.assertEqual((symbols, reverse, copies), (["BRK-B", "SPY"], {"BRK-B": "BRKB"}, {}))
+        app_module._SYMBOL_MAP_CACHE["map"]["BRKX"] = "BRK-B"
+        symbols, reverse, copies = app_module._yahoo_symbols_for(["BRKB", "BRKX"])
+        self.assertEqual((symbols, reverse, copies), (["BRK-B"], {"BRK-B": "BRKB"}, {"BRKX": "BRKB"}))
 
     def test_defers_to_the_static_map_first(self):
         """The static map wins even over a (here, deliberately wrong) DB entry.
@@ -125,6 +145,30 @@ class SymbolTranslationTest(unittest.TestCase):
         restored = app_module._restore_broker_symbols(frame, {"PGDC.V": "PGDC"})
         self.assertEqual(list(restored.columns), ["PGDC"])
 
+    def test_copies_fill_every_layout(self):
+        dates = pd.bdate_range("2024-01-02", periods=3)
+        prices = pd.DataFrame({"Close": [1.0, 2.0, 3.0], "Dividends": [0.0, 0.5, 0.0]}, index=dates)
+
+        by_column = pd.concat({"BRK-B": prices, "SPY": prices * 2}, axis=1).swaplevel(axis=1)
+        restored = app_module._restore_broker_symbols(by_column, {}, {"BRKB": "BRK-B"})
+        self.assertEqual(sorted(restored["Close"].columns), ["BRK-B", "BRKB", "SPY"])
+        self.assertEqual(list(restored["Close"]["BRKB"]), [1.0, 2.0, 3.0])
+        self.assertEqual(list(restored["Dividends"]["BRKB"]), [0.0, 0.5, 0.0])
+
+        by_ticker = pd.concat({"BRK-B": prices}, axis=1)
+        restored = app_module._restore_broker_symbols(by_ticker, {}, {"BRKB": "BRK-B"})
+        self.assertEqual(list(restored["BRKB"]["Close"]), [1.0, 2.0, 3.0])
+
+        flat = pd.DataFrame({"BRK-B": [1.0, 2.0, 3.0]}, index=dates)
+        restored = app_module._restore_broker_symbols(flat, {}, {"BRKB": "BRK-B"})
+        self.assertEqual(list(restored.columns), ["BRK-B", "BRKB"])
+
+    def test_copy_follows_a_renamed_column(self):
+        dates = pd.bdate_range("2024-01-02", periods=3)
+        frame = pd.concat({"Close": pd.DataFrame({"BRK-B": [1.0, 2.0, 3.0]}, index=dates)}, axis=1)
+        restored = app_module._restore_broker_symbols(frame, {"BRK-B": "BRKB"}, {"BRKX": "BRKB"})
+        self.assertEqual(sorted(restored["Close"].columns), ["BRKB", "BRKX"])
+
 
 class ChunkedDownloadTranslationTest(unittest.TestCase):
     """The round trip a caller actually depends on."""
@@ -159,6 +203,23 @@ class ChunkedDownloadTranslationTest(unittest.TestCase):
             sorted(frame["Close"].columns), ["PGDC", "SPY"],
             "the caller must get its own symbols back",
         )
+
+    def test_both_spellings_held_are_both_priced(self):
+        dates = pd.bdate_range("2024-01-02", periods=4)
+        asked = []
+
+        def fake_download(tickers, **kwargs):
+            symbols = tickers if isinstance(tickers, list) else [tickers]
+            asked.append(sorted(symbols))
+            close = pd.DataFrame({s: np.linspace(400, 480, len(dates)) for s in symbols}, index=dates)
+            return pd.concat({"Close": close}, axis=1)
+
+        with patch("yfinance.download", side_effect=fake_download):
+            frame = app_module._chunked_yf_download(["BRKB", "SPY", "BRK-B"], period="1mo")
+
+        self.assertEqual(asked, [["BRK-B", "SPY"]], "one request, and never for BRKB as written")
+        self.assertEqual(sorted(frame["Close"].columns), ["BRK-B", "BRKB", "SPY"])
+        self.assertEqual(list(frame["Close"]["BRKB"]), list(frame["Close"]["BRK-B"]))
 
 
 class SymbolMapPersistenceTest(unittest.TestCase):

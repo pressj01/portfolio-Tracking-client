@@ -424,29 +424,87 @@ def _yahoo_symbol(ticker):
 
 
 def _yahoo_symbols_for(tickers):
-    """(list of symbols to fetch, {yahoo_symbol: broker_symbol}) for a batch.
+    """Symbols to fetch for a batch, and how to hand the columns back.
 
-    The reverse map only carries entries that actually differ, and skips a
-    translation that would collide with a symbol already in the batch — held
-    under both spellings, the broker symbol must keep its own column.
+    Returns (symbols, reverse, copies):
+    * reverse {yahoo_symbol: broker_symbol} renames a fetched column back to
+      the one broker symbol that asked for it, and only carries entries that
+      actually differ.
+    * copies {broker_symbol: column} covers a second spelling of a symbol
+      already in the batch (Fidelity's BRKB beside Schwab's BRK-B). Each held
+      spelling keeps its own column, filled from the one Yahoo download, rather
+      than the second being sent to Yahoo as written, which Yahoo cannot price.
     """
     requested = [str(t or "").strip().upper() for t in tickers]
     present = set(requested)
-    out, reverse = [], {}
+    out, reverse, copies = [], {}, {}
+
+    def fetch(symbol):
+        if symbol not in out:
+            out.append(symbol)
+
     for broker in requested:
         yahoo = _yahoo_symbol(broker)
-        if yahoo != broker and yahoo not in present:
-            reverse[yahoo] = broker
-            out.append(yahoo)
+        if yahoo == broker:
+            fetch(broker)
+        elif yahoo in present and _yahoo_symbol(yahoo) == yahoo:
+            copies[broker] = yahoo
+            fetch(yahoo)
+        elif yahoo in present:
+            # The other spelling is itself fetched as something else; asking
+            # for this one as written is the only answer left.
+            fetch(broker)
+        elif yahoo in reverse:
+            copies[broker] = reverse[yahoo]
         else:
-            out.append(broker)
-    return out, reverse
+            reverse[yahoo] = broker
+            fetch(yahoo)
+    return out, reverse, copies
 
 
-def _restore_broker_symbols(frame, reverse):
-    """Rename Yahoo-spelled columns back to the broker symbols the caller passed."""
-    if not reverse or frame is None or getattr(frame, "empty", True):
+def _copy_symbol_columns(frame, copies):
+    """Add a column per {broker: source} in `copies`, holding source's data."""
+    if not copies or frame is None or getattr(frame, "empty", True):
         return frame
+    columns = frame.columns
+    sources = set(copies.values())
+    picks, labels = [], []
+    if isinstance(columns, pd.MultiIndex):
+        level = next(
+            (lvl for lvl in range(columns.nlevels)
+             if set(columns.get_level_values(lvl)) & sources),
+            None,
+        )
+        if level is None:
+            return frame
+        for position, column in enumerate(columns):
+            for broker, source in copies.items():
+                if column[level] == source:
+                    picks.append(position)
+                    labels.append(column[:level] + (broker,) + column[level + 1:])
+        if not picks:
+            return frame
+        extra = frame.iloc[:, picks].copy()
+        extra.columns = pd.MultiIndex.from_tuples(labels, names=columns.names)
+    else:
+        for position, column in enumerate(columns):
+            for broker, source in copies.items():
+                if column == source:
+                    picks.append(position)
+                    labels.append(broker)
+        if not picks:
+            return frame
+        extra = frame.iloc[:, picks].copy()
+        extra.columns = labels
+    return pd.concat([frame, extra], axis=1)
+
+
+def _restore_broker_symbols(frame, reverse, copies=None):
+    """Hand columns back under the broker symbols the caller passed."""
+    if frame is None or getattr(frame, "empty", True):
+        return frame
+    if not reverse:
+        return _copy_symbol_columns(frame, copies)
     columns = frame.columns
     if isinstance(columns, pd.MultiIndex):
         # yfinance uses (price_type, ticker) by default and (ticker, price_type)
@@ -461,7 +519,7 @@ def _restore_broker_symbols(frame, reverse):
                 break
     else:
         frame.columns = [reverse.get(c, c) for c in columns]
-    return frame
+    return _copy_symbol_columns(frame, copies)
 
 
 def _yf_ticker(symbol, *args, **kwargs):
@@ -799,7 +857,7 @@ def _chunked_yf_download(tickers, chunk_size=25, provider_override=None, **kwarg
     # Ask Yahoo for the spelling it knows, then hand every column back under the
     # symbol the caller passed. Callers index the result by their own ticker, so
     # the translation has to be invisible on the way out.
-    tickers, _broker_by_yahoo = _yahoo_symbols_for(tickers)
+    tickers, _broker_by_yahoo, _broker_copies = _yahoo_symbols_for(tickers)
 
     # Carried inside yf_kwargs so every period-aware caller inherits it without
     # touching its own download call. Must not reach yfinance.
@@ -819,6 +877,7 @@ def _chunked_yf_download(tickers, chunk_size=25, provider_override=None, **kwarg
                 trim_to_last_bars,
             ),
             _broker_by_yahoo,
+            _broker_copies,
         )
 
     def _yahoo_fetch(symbols, fetch_kwargs):
@@ -21593,6 +21652,11 @@ def refresh_market_data():
     # Detect renamed tickers: if a ticker got no price data from batch download,
     # check if yfinance maps it to a new symbol and pull data under that column.
     rename_map = {}  # old_ticker -> new_ticker
+    # Applied with the refresh's other writes, after the last Yahoo call. Run
+    # here, an UPDATE would open a write transaction that every Yahoo lookup
+    # still to come keeps open, and for minutes every other write in the app
+    # waits on it and fails with "Database is busy".
+    description_updates = []
     for t in tickers:
         if t not in price_map:
             try:
@@ -21647,10 +21711,7 @@ def refresh_market_data():
                             new_desc = new_info.get("longName") or new_info.get("shortName")
                             if new_desc:
                                 for pid in source_pids:
-                                    conn.execute(
-                                        "UPDATE all_account_info SET description = ? WHERE ticker = ? AND profile_id = ? AND (description = ? OR description IS NULL OR description = '')",
-                                        (new_desc[:200], t, pid, t),
-                                    )
+                                    description_updates.append((new_desc[:200], t, pid, t))
                         except Exception:
                             pass
             except Exception:
@@ -22679,6 +22740,12 @@ def refresh_market_data():
         conn.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
             (f"last_refresh_{pid}", now_iso),
+        )
+    if description_updates:
+        conn.executemany(
+            "UPDATE all_account_info SET description = ? WHERE ticker = ? AND profile_id = ? "
+            "AND (description = ? OR description IS NULL OR description = '')",
+            description_updates,
         )
 
     conn.commit()
