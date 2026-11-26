@@ -1,3 +1,4 @@
+import hashlib
 import os
 import unittest
 from unittest.mock import patch
@@ -18,10 +19,12 @@ class PackagedRuntimeTest(unittest.TestCase):
             response = app_module.app.test_client().get("/api/health")
 
         self.assertEqual(response.status_code, 200)
+        # The token is the API credential, so health shows only its hash.
         self.assertEqual(response.get_json(), {
             "ok": True,
-            "instance_token": "packaged-test",
+            "instance_token_sha256": hashlib.sha256(b"packaged-test").hexdigest(),
         })
+        self.assertNotIn("packaged-test", response.get_data(as_text=True))
 
 
 if __name__ == "__main__":

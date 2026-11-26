@@ -113,6 +113,11 @@ jobs:
           $testData = Join-Path $env:RUNNER_TEMP "portfolio-tracking-smoke"
           New-Item -ItemType Directory -Path $testData -Force | Out-Null
           $env:PORTFOLIO_DB_DIR = $testData
+          # The backend refuses API calls without its per-run token; the
+          # launcher keeps a token it finds in the environment, so the test
+          # supplies one and sends it like the app's windows do.
+          $env:PORTFOLIO_BACKEND_TOKEN = [guid]::NewGuid().ToString()
+          $api = @{ "X-Portfolio-Token" = $env:PORTFOLIO_BACKEND_TOKEN }
           $exe = Join-Path $releaseRoot "Portfolio Tracking Client.exe"
 
           try {
@@ -142,9 +147,18 @@ jobs:
               throw "The packaged Windows application did not become ready."
             }
 
+            # Without the token the API answers nothing, whatever the license.
+            try {
+              Invoke-WebRequest -Uri "http://127.0.0.1:5001/api/license/status" -UseBasicParsing -TimeoutSec 10 | Out-Null
+              throw "The packaged build answered an API call that had no token."
+            }
+            catch {
+              if ($_.Exception.Response.StatusCode.value__ -ne 401) { throw }
+            }
+
             # A first launch must be locked: licensing configured, enforced,
             # and portfolio data refused until a license is activated.
-            $license = Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/license/status" -TimeoutSec 10
+            $license = Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/license/status" -Headers $api -TimeoutSec 10
             if (-not $license.configured) {
               throw "The packaged build has no Gumroad product ID, so buyers would never be asked for a license."
             }
@@ -152,7 +166,7 @@ jobs:
               throw "The packaged build does not enforce the license on first launch."
             }
             try {
-              Invoke-WebRequest -Uri "http://127.0.0.1:5001/api/profiles" -UseBasicParsing -TimeoutSec 10 | Out-Null
+              Invoke-WebRequest -Uri "http://127.0.0.1:5001/api/profiles" -Headers $api -UseBasicParsing -TimeoutSec 10 | Out-Null
               throw "The packaged build served portfolio data without a license."
             }
             catch {
@@ -180,11 +194,11 @@ jobs:
             # WriteAllText writes UTF-8 without the BOM PowerShell 5 would add.
             [IO.File]::WriteAllText((Join-Path $testData "license.json"), $activation)
             Start-Sleep -Seconds 3
-            $license = Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/license/status" -TimeoutSec 10
+            $license = Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/license/status" -Headers $api -TimeoutSec 10
             if (-not $license.licensed) {
               throw "The packaged build did not accept a saved activation (state: $($license.state))."
             }
-            Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/profiles" -TimeoutSec 10 | Out-Null
+            Invoke-RestMethod -Uri "http://127.0.0.1:5001/api/profiles" -Headers $api -TimeoutSec 10 | Out-Null
             if (-not (Test-Path (Join-Path $testData "portfolio.db"))) {
               throw "The packaged backend did not create its per-user database."
             }
@@ -195,18 +209,21 @@ jobs:
             # data" while a developer's long-lived database looked correct.
             $kgld = Invoke-RestMethod `
               -Uri "http://127.0.0.1:5001/api/diversification/fund/KGLD" `
+              -Headers $api `
               -TimeoutSec 10
             if (-not $kgld.exposure -or $kgld.exposure.Count -lt 1) {
               throw "The packaged build did not seed built-in X-Ray exposure data."
             }
             $tspy = Invoke-RestMethod `
               -Uri "http://127.0.0.1:5001/api/diversification/fund/TSPY" `
+              -Headers $api `
               -TimeoutSec 10
             if ($tspy.meta.status -ne "manual") {
               throw "The packaged build did not seed built-in X-Ray wrapper definitions."
             }
             $issuers = Invoke-RestMethod `
               -Uri "http://127.0.0.1:5001/api/diversification/issuers" `
+              -Headers $api `
               -TimeoutSec 20
             if (-not $issuers.issuers -or $issuers.issuers.Count -lt 10) {
               throw "The packaged build did not seed the X-Ray issuer registry."
@@ -216,6 +233,7 @@ jobs:
             }
             $seedResult = Invoke-RestMethod `
               -Uri "http://127.0.0.1:5001/api/diversification/seed-exposures" `
+              -Headers $api `
               -Method Post `
               -ContentType "application/json" `
               -Body "{}" `

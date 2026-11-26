@@ -38,7 +38,11 @@ from nav_assessment_service import (
 from nav_auto_guidance import summarize_option_holdings
 from nav_price_screen import reference_price_index
 import neos_nav_source
+import secrets
+import uuid
 from werkzeug.exceptions import HTTPException
+from werkzeug.utils import secure_filename
+import api_security
 
 
 def _sanitize_nan(obj):
@@ -3315,8 +3319,13 @@ def _portfolio_irr_payload(conn, profile_ids, as_of_date=None, excluded_tickers=
 
 app = Flask(__name__)
 app.json = NanSafeJSONProvider(app)
-app.secret_key = "portfolio-tracking-client-secret-key"
-CORS(app)
+# Nothing is stored in the Flask session today; a per-run key keeps it from
+# being forgeable if something ever is.
+app.secret_key = os.environ.get("PORTFOLIO_SECRET_KEY") or secrets.token_hex(32)
+# Only the app's own pages may read API responses (see api_security), and the
+# token guard runs before every other request hook.
+CORS(app, origins=list(api_security.ALLOWED_ORIGINS))
+app.before_request(api_security.guard)
 app.config["PROPAGATE_EXCEPTIONS"] = False
 
 
@@ -3326,12 +3335,14 @@ def api_health():
 
     A plain port check can accidentally attach an installed window to a
     developer's Flask process already listening on port 5001.  The launcher
-    supplies a per-process token and waits for that same token here before it
-    opens the window.
+    supplies a per-process token and waits for that token's fingerprint here
+    before it opens the window. The token itself is the API credential, so
+    this unauthenticated endpoint returns only its SHA-256.
     """
+    token = os.environ.get(api_security.TOKEN_ENV, "")
     return jsonify({
         "ok": True,
-        "instance_token": os.environ.get("PORTFOLIO_BACKEND_TOKEN", ""),
+        "instance_token_sha256": api_security.token_fingerprint(token) if token else "",
     })
 
 
@@ -4130,6 +4141,24 @@ def handle_404(e):
 # the packaged backend to exit before Flask could start.
 UPLOAD_FOLDER = os.path.join(os.path.dirname(DB_PATH), "uploads")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+_UPLOAD_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,8}")
+
+
+def _upload_path(prefix, filename):
+    """Where to save an uploaded file: always a new name inside UPLOAD_FOLDER.
+
+    The filename comes from the request, so it can be "../../x" or an absolute
+    path, and the import handlers delete the file afterwards. Joining it
+    directly let a request overwrite and then delete any file the user can
+    write. Only a cleaned stem and the extension (which the parsers read) are
+    kept, behind a random prefix.
+    """
+    name = os.path.basename(str(filename or "").replace("\\", "/"))
+    stem, extension = os.path.splitext(name)
+    extension = extension.lower() if _UPLOAD_EXTENSION.fullmatch(extension) else ""
+    safe_stem = secure_filename(stem) or "upload"
+    return os.path.join(UPLOAD_FOLDER, f"{prefix}{uuid.uuid4().hex}_{safe_stem}{extension}")
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -10965,7 +10994,7 @@ def api_import_excel():
     if "file" not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
     f = request.files["file"]
-    path = os.path.join(UPLOAD_FOLDER, f.filename)
+    path = _upload_path("", f.filename)
     f.save(path)
     try:
         as_txns = request.form.get("as_transactions", "false").lower() == "true"
@@ -11053,7 +11082,7 @@ def api_import_generic():
     if "file" not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
     f = request.files["file"]
-    path = os.path.join(UPLOAD_FOLDER, f.filename)
+    path = _upload_path("", f.filename)
     f.save(path)
     try:
         multi = request.form.get("multi_sheet", "false").lower() == "true"
@@ -11128,7 +11157,7 @@ def api_import_weekly():
         return jsonify({"error": "No file uploaded"}), 400
     f = request.files["file"]
     import uuid
-    path = os.path.join(UPLOAD_FOLDER, f"weekly_{uuid.uuid4().hex}_{f.filename}")
+    path = _upload_path("weekly_", f.filename)
     try:
         f.save(path)
         count, msg = import_weekly_payouts(path, 1)
@@ -11150,7 +11179,7 @@ def api_import_monthly():
         return jsonify({"error": "No file uploaded"}), 400
     f = request.files["file"]
     import uuid
-    path = os.path.join(UPLOAD_FOLDER, f"monthly_{uuid.uuid4().hex}_{f.filename}")
+    path = _upload_path("monthly_", f.filename)
     try:
         f.save(path)
         count, msg = import_monthly_payouts(path, 1)
@@ -11173,7 +11202,7 @@ def api_import_monthly_tickers():
         return jsonify({"error": "No file uploaded"}), 400
     f = request.files["file"]
     import uuid
-    path = os.path.join(UPLOAD_FOLDER, f"tickers_{uuid.uuid4().hex}_{f.filename}")
+    path = _upload_path("tickers_", f.filename)
     try:
         f.save(path)
         count, msg = import_monthly_payout_tickers(path, profile_id)
@@ -12232,7 +12261,7 @@ def api_import_transactions_preview():
         return jsonify({"error": blocked_msg}), 400
 
     import uuid
-    path = os.path.join(UPLOAD_FOLDER, f"txn_{uuid.uuid4().hex}_{f.filename}")
+    path = _upload_path("txn_", f.filename)
     f.save(path)
     try:
         result = TXN_PARSERS[fmt](path, f.filename)
@@ -13733,7 +13762,7 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
         )
 
         import uuid
-        path = os.path.join(UPLOAD_FOLDER, f"txn_{uuid.uuid4().hex}_{f.filename}")
+        path = _upload_path("txn_", f.filename)
         f.save(path)
         try:
             parsed = TXN_PARSERS[fmt](path, f.filename)
@@ -29530,7 +29559,7 @@ def api_import_watchlist():
         return jsonify({"error": "No file uploaded"}), 400
     f = request.files["file"]
     replace = request.form.get("replace", "false").lower() == "true"
-    path = os.path.join(UPLOAD_FOLDER, f.filename)
+    path = _upload_path("", f.filename)
     f.save(path)
     try:
         ext = os.path.splitext(path)[1].lower()
@@ -68690,4 +68719,8 @@ if __name__ == "__main__":
     _reuse = _load_price_reuse_policy()
     if _reuse["enabled"]:
         print(f"[startup] reusing prices for {_reuse['ttl_sec'] / 60:.0f} min to reduce Yahoo requests")
-    app.run(debug=not is_packaged, port=5001, use_reloader=False)
+    api_security.enable(app, api_security.resolve_token(os.path.dirname(DB_PATH)))
+    # The Werkzeug debugger runs code from the browser, so a source run no
+    # longer gets it by default; PORTFOLIO_FLASK_DEBUG=1 turns it on.
+    debug = not is_packaged and os.environ.get("PORTFOLIO_FLASK_DEBUG") == "1"
+    app.run(debug=debug, host="127.0.0.1", port=5001, use_reloader=False)
