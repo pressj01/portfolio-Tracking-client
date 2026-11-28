@@ -117,6 +117,7 @@ from transaction_import import (
     clean_security_description,
 )
 import tax_report
+import records_check
 import tax_loss
 from options_api import register_routes as register_options_routes
 from option_dashboard import register_routes as register_option_dashboard_routes
@@ -13683,6 +13684,46 @@ def api_account_activity_coverage_delete(coverage_id):
     if not cursor.rowcount:
         return jsonify({"error": "That period was not found in this account."}), 404
     return jsonify({"ok": True})
+
+
+# ── Records Check ─────────────────────────────────────────────────────────────
+
+@app.route("/api/records-check", methods=["GET"])
+def api_records_check():
+    """Gaps in imported transaction and dividend records (see records_check.py).
+
+    Checks the selected portfolio; Owner and aggregates check each member
+    account, since each was imported on its own. ``scope=all`` checks every
+    portfolio.
+    """
+    is_agg, pids = get_profile_filter()
+    conn = get_connection()
+    try:
+        owner_rollup = _get_owner_source_profile_ids(conn)
+        if request.args.get("scope") == "all":
+            # Owner has records of its own only when it is switched on and not
+            # rolling up other accounts; hidden or as a rollup, it is skipped.
+            owner_own = _owner_profile_is_active(conn) and not owner_rollup
+            pids = [
+                int(row[0]) for row in conn.execute("SELECT id FROM profiles ORDER BY id")
+                if int(row[0]) != 1 or owner_own
+            ]
+        elif not is_agg and pids == [1] and owner_rollup:
+            pids = owner_rollup
+        names = _load_profile_name_map(conn, pids)
+        today = datetime.date.today()
+        portfolios = []
+        for pid in pids:
+            report = records_check.check_portfolio(conn, pid, today, _NON_ACTUAL_DISTRIBUTION_SOURCES)
+            report["name"] = names.get(pid) or f"Portfolio {pid}"
+            portfolios.append(report)
+    finally:
+        conn.close()
+    return jsonify({
+        "checked_on": today.isoformat(),
+        "gap_periods": records_check.GAP_PERIODS,
+        "portfolios": portfolios,
+    })
 
 
 @app.route("/api/import/transactions", methods=["POST"])

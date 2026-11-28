@@ -524,6 +524,25 @@ function ImportHelp() {
         <li>Duplicate transactions (same ticker, date, shares, price) are automatically skipped on re-import.</li>
       </ol>
 
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Records Check</h3>
+      <p style={{ marginBottom: '0.5rem' }}>
+        A missed export leaves a hole nothing else reports: holdings still come from the positions file, so the account
+        looks complete while months of dividends and sales are absent. <strong>Records Check</strong>, near the bottom of
+        the Import page, lists for the selected portfolio (or every portfolio):
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
+        <li><strong>Periods with nothing on file</strong> — months with no trades and no broker dividends while a holding should have paid. Months with nothing expected are listed as quiet.</li>
+        <li><strong>Dividend payments missing</strong> — a payer that went more than 1.6 times its usual interval (weekly, monthly, quarterly, semi-annual, annual) without a broker payment. Only dates the position was held count, so selling out and buying back later is not a gap. Older history is judged by the cadence the payer had then, and a stretch closed by one payment several times the usual size (a quarterly payment before a switch to monthly) is not a gap either.</li>
+        <li><strong>Overdue</strong> — no broker payment since the last one for longer than the interval plus 10 days.</li>
+        <li><strong>No broker dividends on file</strong> — a dividend payer held long enough to have paid, with no payment recorded at all.</li>
+        <li><strong>Estimated, waiting for the broker</strong> — payments a price refresh estimated that no transactions import has replaced yet.</li>
+        <li><strong>Paid, but missing from dividend history</strong> — distributions an import kept as account activity instead of dividends (for example Schwab&apos;s Return Of Capital or Special Dividend rows). They count as paid for the checks above, but dividend history and income totals leave them out.</li>
+      </ul>
+      <p style={{ marginBottom: '1rem' }}>
+        To fill a gap, export that date range from the broker and import it as transactions. Rows already on file are
+        skipped, so overlapping ranges are safe. Owner and aggregate views check each member account.
+      </p>
+
       <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Database Backups &amp; Restore</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A database backup is created automatically before every import (positions, transactions, and spreadsheet imports) and before applying dividend repair.
