@@ -16,6 +16,7 @@ ETRADE_TRANSACTIONS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..'
 SNOWBALL_HOLDINGS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'snowball_holdings_template.csv')
 FIDELITY_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'fidelity_positions_template.xlsx')
 FIDELITY_TRANSACTIONS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'fidelity_transactions_template.xlsx')
+FIDELITY_401K_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'fidelity_401k_history_template.csv')
 ROBINHOOD_TRANSACTIONS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'robinhood_transactions_template.csv')
 ROBINHOOD_HOLDINGS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'robinhood_holdings_template.csv')
 IB_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'interactive_brokers_positions_template.csv')
@@ -841,6 +842,25 @@ def create_fidelity_transactions_template():
     return FIDELITY_TRANSACTIONS_TEMPLATE_PATH
 
 
+def create_fidelity_401k_template():
+    """Create a CSV template matching a NetBenefits workplace-plan history export."""
+    rows = [
+        ["SAMPLE COMPANY 401(K) PLAN"],
+        ["Date", "Investment", "Transaction Type", "Shares/Unit", "Amount ($)"],
+        ["01/16/2026", "FID 500 INDEX", "CONTRIBUTION", "1.6", "352.00"],
+        ["01/16/2026", "FID 500 INDEX", "EMPLOYER MATCH", "0.8", "176.00"],
+        ["01/16/2026", "VANG TARGET RET 2050 (VFIFX)", "CONTRIBUTION", "6.4", "352.00"],
+        ["02/13/2026", "STABLE VALUE FUND", "CONTRIBUTION", "100", "100.00"],
+        ["03/02/2026", "FID 500 INDEX", "Exchange Out", "-2", "-450.00"],
+        ["03/02/2026", "VANG TARGET RET 2050 (VFIFX)", "Exchange In", "8", "450.00"],
+        ["03/31/2026", "FID 500 INDEX", "DIVIDEND", "0.06", "13.80"],
+        ["03/31/2026", "VANG TARGET RET 2050 (VFIFX)", "RECORDKEEPING FEE", "-0.1", "-5.70"],
+        [],
+        ["Date downloaded 04/01/2026. Information is provided for informational purposes only."],
+    ]
+    return _write_csv_template(FIDELITY_401K_TEMPLATE_PATH, rows)
+
+
 def create_snowball_holdings_template():
     """Create a CSV template matching the Snowball holdings migration parser."""
     rows = [
@@ -1046,6 +1066,8 @@ if __name__ == "__main__":
     print(f"Fidelity positions template created at: {fidelity_path}")
     fidelity_txn_path = create_fidelity_transactions_template()
     print(f"Fidelity transactions template created at: {fidelity_txn_path}")
+    fidelity_401k_path = create_fidelity_401k_template()
+    print(f"Fidelity 401(k) history template created at: {fidelity_401k_path}")
     robinhood_holdings_path = create_robinhood_holdings_template()
     print(f"Robinhood holdings reference created at: {robinhood_holdings_path}")
     robinhood_txn_path = create_robinhood_transactions_template()

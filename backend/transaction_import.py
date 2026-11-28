@@ -2015,9 +2015,16 @@ def _read_fidelity_position_groups(file_path, filename):
         required={"Symbol", "Quantity"},
     )
     if header_idx is None:
+        plan_idx, _ = _find_header_row(rows, _FIDELITY_401K_ALIASES, required=_FIDELITY_401K_REQUIRED)
+        if plan_idx is not None:
+            raise ValueError(
+                "This is a NetBenefits 401(k) transaction history, not a positions export. "
+                "Import it with 'Fidelity (Transactions)': the history builds the plan's holdings."
+            )
         raise ValueError(
             "Could not find the Fidelity positions columns. "
-            "Make sure this is a Fidelity positions export or a table with Symbol and Quantity columns."
+            "Make sure this is a Fidelity positions export or a table with Symbol and Quantity columns. "
+            "For a 401(k) on NetBenefits, import its transaction history with 'Fidelity (Transactions)' instead."
         )
 
     groups, filtered_count = _fidelity_position_account_groups(rows, header_idx, header)
@@ -2202,8 +2209,233 @@ def _fidelity_activity_account_tag(account_name, account_number):
     }
 
 
+# ── Fidelity NetBenefits (401(k) / 403(b)) history ──────────────────────────
+#
+# A workplace plan's history export has one row per fund per event:
+#   Date, Investment, Transaction Type, Shares/Unit, Amount ($)
+# There is no symbol (the fund is named, and collective trusts have no public
+# ticker) and no price, so the price is Amount / Shares and the ticker comes
+# from the user, once per fund, at import (see app._apply_401k_investment_tickers);
+# a fund left without one is skipped.
+# Plans word their transaction types differently, so the direction of each row
+# is read from the sign of Shares/Unit and the words only pick the category.
+
+_FIDELITY_401K_ALIASES = {
+    "Date": ["Run Date", "Transaction Date", "Trade Date", "As Of Date", "Activity Date"],
+    "Investment": ["Investment Name", "Fund", "Fund Name", "Investment Option"],
+    "Transaction Type": ["Activity", "Activity Type", "Type", "Action"],
+    "Shares/Unit": ["Shares/Units", "Shares", "Units", "Shares/Unit(s)", "Share/Unit"],
+    "Amount ($)": ["Amount", "Amount $", "Amount($)"],
+}
+_FIDELITY_401K_REQUIRED = {"Date", "Investment", "Transaction Type", "Shares/Unit", "Amount ($)"}
+
+# Moves between funds inside the plan: a sale and a purchase, no money in or out.
+_FIDELITY_401K_INTERNAL_WORDS = ("EXCHANGE", "TRANSFER", "REALLOCAT", "REBALANC", "FUND TO FUND")
+# Income paid by the fund and, in a plan, always reinvested in it.
+_FIDELITY_401K_INCOME_WORDS = (
+    "DIVIDEND", "CAP GAIN", "CAPITAL GAIN", "INTEREST", "EARNINGS", "INCOME",
+)
+_FIDELITY_401K_FEE_WORDS = ("FEE", "CHARGE", "EXPENSE")
+# Money arriving from outside the plan: payroll, employer money, rollovers in,
+# loan repayments.
+_FIDELITY_401K_CONTRIBUTION_WORDS = (
+    "CONTRIB", "DEFERRAL", "MATCH", "EMPLOYER", "EMPLOYEE", "PROFIT SHAR",
+    "PAYROLL", "ROLLOVER", "ROLL IN", "REPAY", "CATCH", "SAFE HARBOR", "NONELECTIVE",
+)
+# Money leaving the plan: withdrawals, benefit payments, loans taken,
+# rollovers out, forfeitures.
+_FIDELITY_401K_WITHDRAWAL_WORDS = (
+    "WITHDRAW", "DISTRIBUTION", "BENEFIT", "PAYMENT", "DISBURSE", "LOAN",
+    "HARDSHIP", "ROLLOVER", "RMD", "PAYOUT", "FORFEIT",
+)
+# Bookkeeping lines that restate value rather than move shares.
+_FIDELITY_401K_IGNORE_WORDS = ("REALIZED G/L", "REALIZED GAIN", "MARKET VALUE", "CHANGE IN VALUE")
+
+_FIDELITY_401K_TICKER_IN_NAME = re.compile(r"\(([A-Z][A-Z0-9.\-]{0,10})\)")
+
+
+def fidelity_401k_investment_key(name):
+    """The case- and spacing-insensitive name a fund's ticker is saved under."""
+    return " ".join(str(name or "").upper().split())
+
+
+def _fidelity_401k_ticker_hint(name):
+    """A ticker the fund name itself carries: "Fidelity 500 Index (FXAIX)" or "FXAIX"."""
+    text = fidelity_401k_investment_key(name)
+    match = _FIDELITY_401K_TICKER_IN_NAME.search(text)
+    if match and TICKER_RE.match(match.group(1)):
+        return match.group(1)
+    if text and " " not in text and len(text) <= 6 and TICKER_RE.match(text):
+        return text
+    return None
+
+
+def _has_any(text, words):
+    return any(word in text for word in words)
+
+
+def _fidelity_401k_flow_type(kind, money_in):
+    """The activity category for a row that moves money across the plan boundary."""
+    if _has_any(kind, _FIDELITY_401K_FEE_WORDS):
+        return "Fee"
+    if money_in and _has_any(kind, _FIDELITY_401K_CONTRIBUTION_WORDS):
+        return "Contribution"
+    if not money_in and _has_any(kind, _FIDELITY_401K_WITHDRAWAL_WORDS):
+        return "Withdrawal"
+    return None  # revenue credits, adjustments, anything new: kept for review
+
+
+def _parse_fidelity_401k_rows(rows, header_idx, header):
+    kept = []
+    account_activity = []
+    investments = {}
+    filtered_count = 0
+
+    def add_activity(raw_type, date_str, amount, original_type, investment):
+        row = _account_activity_row(
+            raw_type, date_str, amount=amount, description=original_type,
+        )
+        if row is None:
+            return
+        # Classification used the plain category; keep the plan's own wording.
+        row["raw_type"] = original_type
+        row["description"] = clean_security_description(
+            f"{original_type} · {investment}" if investment else original_type
+        )
+        if investment:
+            # Lets a fund the user skips take its contributions and fees with it.
+            row["_investment_key"] = fidelity_401k_investment_key(investment)
+        account_activity.append(row)
+
+    for row in rows[header_idx + 1:]:
+        if not _row_has_values(row):
+            continue
+        record = _row_record(header, row)
+        date_str = _parse_date_str(record.get("Date"))
+        if not date_str:
+            filtered_count += 1  # disclaimers and plan-name lines around the table
+            continue
+
+        investment = " ".join(str(record.get("Investment") or "").split())
+        original_type = " ".join(str(record.get("Transaction Type") or "").split())
+        kind = original_type.upper()
+        shares = _safe_float(record.get("Shares/Unit"))
+        amount = _safe_float(record.get("Amount ($)"))
+        key = fidelity_401k_investment_key(investment)
+
+        if _has_any(kind, _FIDELITY_401K_IGNORE_WORDS):
+            filtered_count += 1
+            continue
+
+        # Loan interest is the participant repaying the plan, not fund income.
+        is_income = _has_any(kind, _FIDELITY_401K_INCOME_WORDS) and "LOAN" not in kind
+        is_internal = _has_any(kind, _FIDELITY_401K_INTERNAL_WORDS)
+
+        if not shares or not key:
+            # No units moved: a cash-only plan line (or one with no fund named).
+            # A negative one reverses an earlier payment.
+            if is_income and key and amount:
+                kept.append(_fidelity_401k_txn("DIVIDEND", key, date_str, dividend_amount=round(amount, 2),
+                                               notes=_fidelity_distribution_type_label(kind)))
+                investments.setdefault(key, investment)
+            elif amount and not is_internal:
+                flow = _fidelity_401k_flow_type(kind, amount > 0)
+                add_activity(flow or original_type, date_str, amount, original_type, investment)
+            else:
+                filtered_count += 1
+            continue
+
+        if not amount:
+            filtered_count += 1  # units without a dollar amount cannot be priced
+            continue
+
+        investments.setdefault(key, investment)
+        units = abs(shares)
+        dollars = abs(amount)
+        price = round(dollars / units, 6)
+        signed_dollars = dollars if shares > 0 else -dollars
+        note = f"[401k] {original_type}" if original_type else "[401k]"
+
+        if shares > 0 and is_income:
+            # One plan row is both the payout and its reinvestment, which a
+            # brokerage export lists as two rows.
+            kept.append(_fidelity_401k_txn("DIVIDEND", key, date_str, dividend_amount=round(dollars, 2),
+                                           notes=_fidelity_distribution_type_label(kind)))
+            kept.append(_fidelity_401k_txn("BUY", key, date_str, shares=units, price=price,
+                                           notes="[DRIP] Reinvestment"))
+            continue
+
+        if is_income:
+            # Units out on an income row reverse a payment and its
+            # reinvestment: the payment comes back out of dividend history
+            # and the reinvested units are sold back.
+            kept.append(_fidelity_401k_txn("DIVIDEND", key, date_str, dividend_amount=-round(dollars, 2),
+                                           notes=_fidelity_distribution_type_label(kind)))
+            kept.append(_fidelity_401k_txn("SELL", key, date_str, shares=units, price=price,
+                                           notes="[DRIP] Reinvestment reversed"))
+            continue
+
+        kept.append(_fidelity_401k_txn("BUY" if shares > 0 else "SELL", key, date_str,
+                                       shares=units, price=price, notes=note))
+        if not is_internal:
+            flow = _fidelity_401k_flow_type(kind, shares > 0)
+            add_activity(flow or original_type, date_str, signed_dollars, original_type, investment)
+
+    counts = {}
+    for txn in kept:
+        counts[txn["_investment_key"]] = counts.get(txn["_investment_key"], 0) + 1
+    investment_list = [
+        {
+            "key": key,
+            "investment": name,
+            "suggested_ticker": _fidelity_401k_ticker_hint(name),
+            "rows": counts.get(key, 0),
+        }
+        for key, name in investments.items()
+    ]
+    for txn in kept:
+        txn["ticker"] = _fidelity_401k_ticker_hint(investments.get(txn["_investment_key"]))
+
+    return {
+        "transactions": kept,
+        "account_activity": account_activity,
+        "source_format": "fidelity_transactions",
+        "source_variant": "fidelity_401k",
+        "investments": investment_list,
+        "summary": {
+            "buys": sum(1 for t in kept if t["type"] == "BUY"),
+            "sells": sum(1 for t in kept if t["type"] == "SELL"),
+            "dividends": sum(1 for t in kept if t["type"] == "DIVIDEND"),
+            "account_activity": len(account_activity),
+            "filtered": filtered_count,
+            "drip_detected": sum(1 for t in kept if "[DRIP]" in (t["notes"] or "")),
+            "splits_applied": 0,
+        },
+    }
+
+
+def _fidelity_401k_txn(kind, key, date_str, *, shares=None, price=None, dividend_amount=None, notes=""):
+    return {
+        "type": kind,
+        "ticker": None,
+        "date": date_str,
+        "shares": shares,
+        "price_per_share": price,
+        "fees": 0.0,
+        "dividend_amount": dividend_amount,
+        "notes": notes,
+        "_investment_key": key,
+    }
+
+
 def parse_fidelity_transactions_xlsx(file_path, filename):
-    """Parse a Fidelity transactions XLSX/XLS/CSV export."""
+    """Parse a Fidelity transactions XLSX/XLS/CSV export.
+
+    Brokerage history (Run Date, Action, Symbol, ...) is parsed here; a
+    NetBenefits workplace-plan history (Date, Investment, Transaction Type,
+    Shares/Unit, Amount) is recognized by its header and handed to
+    ``_parse_fidelity_401k_rows``.
+    """
     rows = _fidelity_read_rows(file_path, filename, "Transactions")
     if not rows:
         raise ValueError("The Fidelity transactions file is empty.")
@@ -2214,9 +2446,18 @@ def parse_fidelity_transactions_xlsx(file_path, filename):
         required={"Run Date", "Action", "Symbol"},
     )
     if header_idx is None:
+        # Workplace plans (401(k), 403(b)) export from NetBenefits with fund
+        # names instead of symbols and no price column.
+        plan_idx, plan_header = _find_header_row(
+            rows, _FIDELITY_401K_ALIASES, required=_FIDELITY_401K_REQUIRED,
+        )
+        if plan_idx is not None:
+            return _parse_fidelity_401k_rows(rows, plan_idx, plan_header)
         raise ValueError(
             "Could not find the Fidelity transaction header row. "
-            "Make sure this is a Fidelity transactions export or a table with Date, Action, and Symbol columns."
+            "Make sure this is a Fidelity transactions export (Run Date, Action, Symbol) "
+            "or a NetBenefits 401(k) history export (Date, Investment, Transaction Type, "
+            "Shares/Unit, Amount)."
         )
 
     kept = []

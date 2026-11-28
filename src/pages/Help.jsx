@@ -271,6 +271,7 @@ function ImportHelp() {
         <li><strong>E*TRADE template</strong> — use this when you want a worksheet laid out for E*TRADE position data before importing.</li>
         <li><strong>Charles Schwab (Positions) template</strong> — use this when preparing Schwab position exports or copy/paste data for import.</li>
         <li><strong>Fidelity (Positions) template</strong> — use this when preparing a Fidelity positions workbook with the exact columns the importer reads.</li>
+        <li><strong>Fidelity 401(k) History template</strong> — a NetBenefits workplace-plan history CSV (Date, Investment, Transaction Type, Shares/Unit, Amount). Import it as Fidelity (Transactions); the preview asks for each fund&apos;s ticker.</li>
         <li><strong>Robinhood Holdings reference</strong> — a CSV showing the fields read from the Robinhood Holdings PDF. The actual import still expects the PDF export.</li>
         <li><strong>Robinhood Transactions template</strong> — a CSV with the exact activity columns this importer reads for buys, sells, dividends, capital gains, and ACAT share transfers.</li>
         <li><strong>Interactive Brokers (Positions) template</strong> — a sectioned Activity Statement CSV with Open Positions, cash, and instrument names in the layout IBKR actually exports.</li>
