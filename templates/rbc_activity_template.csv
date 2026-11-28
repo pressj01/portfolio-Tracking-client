@@ -1,0 +1,18 @@
+"Activity Export as of Mar 31, 2026 at 4:00:00 pm ET"
+
+Trades this month: 1
+
+8 Activities
+
+Date,Activity,Symbol,Symbol Description,Quantity,Price,Settlement Date,Account,Value,Currency,Description
+"March 27, 2026",Buy,RY,ROYAL BANK OF CANADA,10,160.00,"March 30, 2026",12345678,-1609.95,CAD,ROYAL BANK OF CANADA UNSOLICITED
+"March 16, 2026",Sell,QQQ,INVESCO QQQ TRUST,-2,500.00,"March 17, 2026",12345678,1370.05,CAD,INVESCO QQQ TRUST UNSOLICITED CA EXCHANGE RATE       1.38000000
+"March 2, 2026",Dividends,FTS,FORTIS INC,,,"March 2, 2026",12345678,24.60,CAD,DIV - FORTIS INC CASH DIV  ON      40 SHS REC 02/17/26 PAY 03/02/26
+"February 2, 2026",Deposits & Contributions,,,,,"February 2, 2026",12345678,1000.00,CAD,CONTRIBUTION
+"January 30, 2026",Dividends,QQQ,INVESCO QQQ TRUST,,,"January 30, 2026",12345678,-0.63,USD,DIV - INVESCO QQQ TRUST NON-RES TAX WITHHELD
+"January 30, 2026",Dividends,QQQ,INVESCO QQQ TRUST,,,"January 30, 2026",12345678,4.20,USD,DIV - INVESCO QQQ TRUST CASH DIV  ON       6 SHS REC 12/22/25 PAY 01/30/26
+"January 15, 2026",Dividends,BCE,BCE INC,1,,"January 15, 2026",12345678,-32.00,CAD,REI - BCE INC REINV@C$32.00 REC 12/15/25 PAY 01/15/26
+"January 15, 2026",Dividends,BCE,BCE INC,,,"January 15, 2026",12345678,43.75,CAD,DIV - BCE INC CASH DIV  ON     100 SHS REC 12/15/25 PAY 01/15/26
+
+Disclaimers
+Account Activity displays up to 15 months of transactions that have occurred on your account.

@@ -1,0 +1,18 @@
+"Holdings Export as of Mar 31, 2026 4:00:00 PM ET"
+"Balances as of Mar 31, 2026"
+
+,Trailing 12 Mo Return,Unrealized Gain/Loss in CAD,Unrealized Gain/Loss in CAD (%),Combined Book Cost in CAD,Combined Book Cost in USD,Combined Total in CAD,Combined Total in USD
+,9.50%,800.00,7.27,11000.00,7920.00,12000.00,8640.00
+
+Currency,Cash,Investments,Total,Exchange Rate to CAD
+CAD,200.00,11800.00,12000.00,1
+
+,Product,Symbol,Name,Quantity,Last Price,Currency,Change $,Change %,Total Book Cost,Total Market Value,Unrealized Gain/Loss $,Unrealized Gain/Loss %,Average Cost,Annual Dividend Amount $,Dividend Ex Date,Load Type,RSP Eligibility,Automatic Investment Plan,DRIP Eligibility,Coupon Rate,Maturity Date,Expiration Date,Open Interest
+CAD Holdings,Common Shares,RY,ROYAL BANK OF CANADA,20,160.00,CAD,1.20,0.76%,2800.00,3200.00,400.00,14.29%,140.00,6.16,"Apr 24, 2026",,,,Yes,,,,
+CAD Holdings,Common Shares,BCE,BCE INC,100,32.00,CAD,-0.10,-0.31%,4000.00,3200.00,-800.00,-20.00%,40.00,1.75,"Mar 13, 2026",,,,Yes,,,,
+CAD Holdings,Common Shares,FTS,FORTIS INC,40,65.00,CAD,0.35,0.54%,2200.00,2600.00,400.00,18.18%,55.00,2.46,"May 19, 2026",,,,Yes,,,,
+CAD Holdings,ETFs and ETNs,QQQ,INVESCO QQQ TRUST,4,700.00,CAD,5.00,0.72%,2000.00,2800.00,800.00,40.00%,500.00,,,,,,Yes,,,,
+CAD Holdings,Equity Options,RY JUN 170 C,RY CALL,1,2.00,CAD,0,0%,200.00,200.00,0,0%,2.00,,,,,,,,,,
+
+Important Information
+Quotes are delayed.

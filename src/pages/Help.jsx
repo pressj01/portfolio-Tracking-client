@@ -236,7 +236,7 @@ function ImportHelp() {
       <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
         <strong>Brokerage templates:</strong> Broker Import and Generic Positions include downloadable brokerage-position templates.
         Use the matching template if you want to paste or export positions from a broker first, then import them into the app.
-        The app currently provides templates for <strong>E*TRADE</strong>, <strong>Charles Schwab</strong>, <strong>Fidelity</strong>, <strong>Robinhood</strong>, and <strong>Interactive Brokers</strong>, plus generic holdings and generic transaction templates and a Snowball holdings migration template.
+        The app currently provides templates for <strong>E*TRADE</strong>, <strong>Charles Schwab</strong>, <strong>Fidelity</strong>, <strong>Robinhood</strong>, <strong>Interactive Brokers</strong>, and <strong>RBC Direct Investing</strong>, plus generic holdings and generic transaction templates and a Snowball holdings migration template.
       </div>
 
       <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
@@ -276,6 +276,8 @@ function ImportHelp() {
         <li><strong>Robinhood Transactions template</strong> — a CSV with the exact activity columns this importer reads for buys, sells, dividends, capital gains, and ACAT share transfers.</li>
         <li><strong>Interactive Brokers (Positions) template</strong> — a sectioned Activity Statement CSV with Open Positions, cash, and instrument names in the layout IBKR actually exports.</li>
         <li><strong>Interactive Brokers (Transactions) template</strong> — a Transaction History CSV with Date, Transaction Type, Symbol, Quantity, Price, Gross Amount, and Commission.</li>
+        <li><strong>RBC Direct Investing (Holdings) template</strong> — a Holdings export CSV in CAD: the balances, with the combined CAD and USD totals the import converts at, and one row per holding.</li>
+        <li><strong>RBC Direct Investing (Activity) template</strong> — an Account Activity CSV with buys, sells, dividends and their reinvestments, withholding tax, and contributions.</li>
         <li><strong>Snowball Holdings template</strong> — on the Snowball tab, for a migration-style holdings snapshot when moving from Snowball into the app.</li>
         <li><strong>Generic template</strong> — use this when your source does not match a brokerage template and you want the broadest flexible import format.</li>
         <li><strong>Generic Transactions template</strong> — use this broker-neutral XLSX for one-row-per-event BUY, SELL, DIVIDEND, and DRIP history, plus the DEPOSIT, WITHDRAWAL, and share TRANSFER rows the Dashboard&apos;s Account Alpha needs.</li>
@@ -489,6 +491,24 @@ function ImportHelp() {
         <li>Imports: BUY, SELL, option assignments as stock purchases, cash dividends, payment in lieu of dividends, and same-day DRIP reinvestment buys.</li>
         <li>Interest, withholding tax, fees, deposits, withdrawals, and transfers are retained separately as account activity when present. Ambiguous adjustments are marked for review; option contract rows remain excluded from the equity ledger.</li>
         <li>If a refresh-estimated dividend already exists for the same ticker, account, and date, the imported broker dividend replaces that estimate so Dividend History keeps the actual payment amount.</li>
+      </ul>
+
+      <h4 style={{ marginBottom: '0.4rem' }}>RBC Direct Investing (Holdings)</h4>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
+        <li>In RBC Direct Investing, open <strong>Holdings</strong> and choose <strong>Export</strong> to download the CSV.</li>
+        <li>On Broker Import, choose <strong>RBC Direct Investing</strong> and the <strong>Positions</strong> step.</li>
+        <li>The app keeps every amount in USD, so the export&apos;s CAD book cost, value, and cash are converted at the export&apos;s own rate (its Combined Total in CAD and in USD).</li>
+        <li>Each holding imports under its <strong>US listing</strong> on Yahoo: ENB stays ENB, Cameco&apos;s CCO becomes CCJ, and Peyto&apos;s PEY becomes PEYUF. The preview suggests one per symbol only when its Yahoo price matches RBC&apos;s price in USD, because a bare Toronto symbol can be a different US security. Correct any suggestion, or leave a symbol blank to skip it; choices are remembered.</li>
+        <li>Options, bonds, and GICs are not imported as holdings.</li>
+      </ul>
+
+      <h4 style={{ marginBottom: '0.4rem' }}>RBC Direct Investing (Activity)</h4>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
+        <li>In RBC Direct Investing, open <strong>Account Activity</strong>, choose the date range, and choose <strong>Export</strong>. RBC keeps up to 15 months, so import Holdings first.</li>
+        <li>Imports: BUY, SELL, cash dividends, and DRIP reinvestments. RBC books each dividend as a cash row and a reinvestment row buying whole shares; the leftover cash stays in the account.</li>
+        <li>When RBC corrects a DRIP price, it reverses the original reinvestment and books it again; the reversed one is left out.</li>
+        <li>CAD amounts are converted to USD at Yahoo&apos;s USD/CAD rate on each date (or your saved USD/CAD rate if Yahoo is unavailable). A US stock traded from the CAD account uses the exchange rate RBC printed on the trade.</li>
+        <li>Symbols use the same US listings as the Holdings import.</li>
       </ul>
 
       <div style={{ marginBottom: '1.5rem', marginTop: '1rem' }}>

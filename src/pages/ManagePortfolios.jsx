@@ -15,6 +15,7 @@ const BROKER_OPTIONS = [
   { value: 'robinhood', label: 'Robinhood' },
   { value: 'shear_group', label: 'Shear Group' },
   { value: 'interactive_brokers', label: 'Interactive Brokers' },
+  { value: 'rbc', label: 'RBC Direct Investing' },
   { value: 'snowball', label: 'Snowball' },
   { value: 'other', label: 'Other / Manual' },
 ]
@@ -501,8 +502,8 @@ export default function ManagePortfolios() {
           <p>
             <strong>Owner combines its member accounts.</strong> It combines the regular brokerage
             accounts you check in the Owner column and shows their holdings, income, cash, and
-            supported history together. Schwab, Fidelity, E*TRADE, Interactive Brokers, Shear
-            Group, and manual accounts can all be members.
+            supported history together. Schwab, Fidelity, E*TRADE, Interactive Brokers, RBC Direct
+            Investing, Shear Group, and manual accounts can all be members.
           </p>
           <ul>
             <li>Create each brokerage account normally and import only that account&apos;s files into it.</li>

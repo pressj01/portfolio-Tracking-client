@@ -6648,6 +6648,7 @@ _ACCOUNT_MATCH_IGNORED_TOKENS = {
     "snowball", "analytics",
     "traditional",
     "interactive", "broker", "brokers", "ibkr", "ib",
+    "rbc", "direct", "investing",
 }
 
 _BROKER_SOURCE_ALIASES = {
@@ -6661,6 +6662,9 @@ _BROKER_SOURCE_ALIASES = {
     "interactive_broker": "interactive_brokers",
     "ibkr": "interactive_brokers",
     "ib": "interactive_brokers",
+    "rbc direct investing": "rbc",
+    "rbc_direct_investing": "rbc",
+    "royal bank": "rbc",
 }
 
 _BROKER_SOURCE_LABELS = {
@@ -6670,6 +6674,7 @@ _BROKER_SOURCE_LABELS = {
     "robinhood": "Robinhood",
     "shear_group": "Shear Group",
     "interactive_brokers": "Interactive Brokers",
+    "rbc": "RBC Direct Investing",
     "snowball": "Snowball",
     "other": "Other / Manual",
 }
@@ -6681,6 +6686,7 @@ _BROKER_IMPORT_SOURCE_PREFIXES = (
     ("robinhood", "robinhood"),
     ("shear_group", "shear_group"),
     ("interactive_brokers", "interactive_brokers"),
+    ("rbc", "rbc"),
 )
 
 
@@ -7475,7 +7481,7 @@ def _broker_import_target_error(profile_id, fmt, conn):
 
 
 _SNOWBALL_LAYERED_BROKER_SOURCES = {
-    "schwab", "etrade", "fidelity", "shear_group", "interactive_brokers", "generic", "other",
+    "schwab", "etrade", "fidelity", "shear_group", "interactive_brokers", "rbc", "generic", "other",
 }
 
 # Formats where one file carries several accounts and routes each to its own
@@ -7508,7 +7514,7 @@ def _should_preserve_positions_for_transaction_import(profile_id, fmt, conn):
     if fmt in {
         "schwab", "schwab_all_accounts", "etrade", "fidelity", "fidelity_all_accounts",
         "snowball_holdings", "robinhood", "shear_group", "shear_group_all_accounts",
-        "interactive_brokers",
+        "interactive_brokers", "rbc",
     }:
         return False
 
@@ -8430,12 +8436,11 @@ def _filter_shear_group_result_for_profile(parsed, profile_id):
 
 
 FIDELITY_401K_TICKERS_KEY = "fidelity_401k_investment_tickers"
+RBC_US_LISTINGS_KEY = "rbc_us_listing_tickers"
 
 
-def _load_401k_investment_tickers(conn):
-    row = conn.execute(
-        "SELECT value FROM settings WHERE key = ?", (FIDELITY_401K_TICKERS_KEY,)
-    ).fetchone()
+def _load_investment_tickers(conn, settings_key):
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (settings_key,)).fetchone()
     try:
         saved = json.loads(row["value"]) if row and row["value"] else {}
     except ValueError:
@@ -8443,86 +8448,330 @@ def _load_401k_investment_tickers(conn):
     return saved if isinstance(saved, dict) else {}
 
 
-def _apply_401k_investment_tickers(parsed, raw_overrides, *, commit=False):
-    """Give each fund in a NetBenefits 401(k) history the ticker it imports under.
+def _load_401k_investment_tickers(conn):
+    return _load_investment_tickers(conn, FIDELITY_401K_TICKERS_KEY)
 
-    The plan's export names funds without symbols. A fund's ticker is, in
-    order: the one entered on this import (``raw_overrides``, a JSON object of
-    fund name -> ticker), the one saved from an earlier import, or one the
-    name itself carries ("... (FXAIX)"). The preview lists every fund with its
-    ticker so the user can fill in or correct them.
 
-    A fund left blank is skipped: some plan funds (stable value, collective
-    trusts) have no ticker and are not tracked. On ``commit`` a skipped fund's
-    trades are dropped together with the contributions and fees booked against
-    it, so the account's cash flows still match the holdings that were
-    imported, and the entered tickers and skips are saved for the next file
-    from the same plan.
+# Toronto symbols whose US listing is spelled differently. Only a suggestion:
+# it is offered when Yahoo's price for it agrees with RBC's price in USD.
+_RBC_US_LISTING_HINTS = {
+    "CCO": "CCJ", "CNR": "CNI", "T": "TU", "K": "KGC", "PPL": "PBA", "ABX": "B",
+    "TECK.B": "TECK", "RCI.B": "RCI", "GIB.A": "GIB", "PEY": "PEYUF",
+    "ATD": "ANCTF", "CSU": "CNSWF", "CTC.A": "CDNAF", "EMA": "EMRAF",
+    "POW": "PWCDF", "GWO": "GWLIF", "IFC": "IFCZF", "L": "LBLCF", "NA": "NTIOF",
+    "KEY": "KEYUF", "TOU": "TRMLF", "ARX": "AETUF", "MRU": "MTRAF", "DOL": "DLMAF",
+    "WN": "WNGRF", "CU": "CDUAF", "H": "HRNNF",
+}
+# Interlisted shares trade within a percent or two of each other once
+# converted; a different security that happens to share the symbol does not.
+_RBC_PRICE_TOLERANCE = 0.04
+
+
+def _latest_closes(symbols):
+    """{symbol: last close} from one batch download; unpriced symbols are absent."""
+    symbols = sorted({str(s or "").strip().upper() for s in symbols if s})
+    if not symbols:
+        return {}
+    try:
+        # Yahoo's batch downloads drop a symbol now and then; the retry asks
+        # again for just the ones that came back empty.
+        frame = _chunked_yf_download(symbols, period="5d", progress=False, auto_adjust=False)
+    except Exception:
+        return {}
+    if frame is None or getattr(frame, "empty", True):
+        return {}
+    columns = frame.columns
+    if isinstance(columns, pd.MultiIndex):
+        if "Close" in columns.get_level_values(0):
+            close = frame["Close"]
+        elif "Close" in columns.get_level_values(-1):
+            close = frame.xs("Close", axis=1, level=-1)
+        else:
+            return {}
+    elif "Close" in columns and len(symbols) == 1:
+        close = frame[["Close"]].rename(columns={"Close": symbols[0]})
+    else:
+        return {}
+    out = {}
+    for symbol in close.columns:
+        series = pd.to_numeric(close[symbol], errors="coerce").dropna()
+        if len(series):
+            out[str(symbol).upper()] = float(series.iloc[-1])
+    return out
+
+
+def _stored_usd_per_cad():
+    stored = _fx_settings()
+    rate = _valid_fx_rate(stored.get("usd_cad_manual_rate")) or _valid_fx_rate(stored.get("usd_cad_rate"))
+    return (1.0 / rate) if rate else None
+
+
+def _rbc_toronto_symbol(key):
+    """Yahoo's spelling of a Toronto listing: RCI.B -> RCI-B.TO."""
+    return key.replace(".", "-") + ".TO"
+
+
+def _suggest_rbc_us_listings(parsed, items):
+    """Suggest the US listing each RBC symbol should import under.
+
+    A candidate (a known differently-spelled US symbol, then RBC's own symbol)
+    is suggested only when its Yahoo price matches RBC's CAD price in USD:
+    a bare Toronto symbol can be a different US security (PEY is an Invesco
+    ETF on Yahoo, CCO is Clear Channel). A holdings file states each CAD
+    price; an activity file does not, so the Toronto listing's price is used.
+    RBC also lists US-only holdings (VOO) at a CAD price, so a symbol with no
+    Toronto listing is taken to be the US listing itself.
     """
-    if parsed.get("source_variant") != "fidelity_401k":
+    usd_per_cad = parsed.get("usd_per_cad")
+    wanted = ["CAD=X"]
+    plans = {}
+    for item in items:
+        key = item["key"]
+        if item.get("currency") == "USD":
+            item["suggested_ticker"] = key
+            item["note"] = "US listing"
+            continue
+        candidates = [c for c in (_RBC_US_LISTING_HINTS.get(key), key) if c and _IMPORT_TICKER_RE.match(c)]
+        candidates = list(dict.fromkeys(candidates))
+        toronto = None if item.get("native_price") else _rbc_toronto_symbol(key)
+        plans[key] = (candidates, toronto)
+        wanted.extend(candidates)
+        if toronto:
+            wanted.append(toronto)
+    if not plans:
+        return
+    closes = _latest_closes(wanted)
+    if not usd_per_cad:
+        cad_per_usd = closes.get("CAD=X")
+        usd_per_cad = (1.0 / cad_per_usd) if cad_per_usd else _stored_usd_per_cad()
+
+    for item in items:
+        if item["key"] not in plans:
+            continue
+        key = item["key"]
+        candidates, toronto = plans[key]
+        cad_price = item.get("native_price") or (closes.get(toronto) if toronto else None)
+        if not cad_price:
+            if key in closes:
+                item["suggested_ticker"] = key
+                item["note"] = "No Toronto listing; US listing"
+            else:
+                item["note"] = "No price found on Yahoo; enter the US ticker or leave blank to skip"
+            continue
+        if not usd_per_cad:
+            item["note"] = "No USD/CAD rate available to check a US listing"
+            continue
+        target = cad_price * usd_per_cad
+        for candidate in candidates:
+            price = closes.get(candidate)
+            if price and abs(price - target) <= target * _RBC_PRICE_TOLERANCE:
+                item["suggested_ticker"] = candidate
+                item["note"] = f"${price:,.2f} matches C${cad_price:,.2f}"
+                break
+        else:
+            item["note"] = (
+                f"No US listing matched C${cad_price:,.2f} (${target:,.2f}); "
+                "enter one or leave blank to skip"
+            )
+
+
+def _rbc_symbol_key(value):
+    return str(value or "").strip().upper()
+
+
+# Formats whose rows need a ticker chosen per security before they import. The
+# preview lists each security; the user confirms or corrects its ticker, and
+# leaving one blank skips it. Choices are saved under `settings_key`. The
+# table's wording lives with the other import text, in Import.jsx.
+_INVESTMENT_TICKER_TABLES = {
+    "fidelity_401k": {
+        "settings_key": FIDELITY_401K_TICKERS_KEY,
+        "normalize": fidelity_401k_investment_key,
+        "suggest": None,
+        "suggestion_source": "name",  # "... (FXAIX)" in the fund's own name
+        "activity_ticker": False,
+        "all_skipped": "Every fund in this 401(k) history is skipped, so there is nothing to import.",
+    },
+    "rbc": {
+        "settings_key": RBC_US_LISTINGS_KEY,
+        "normalize": _rbc_symbol_key,
+        "suggest": _suggest_rbc_us_listings,
+        "suggestion_source": "suggested",
+        "activity_ticker": True,
+        "all_skipped": "Every RBC holding is skipped, so there is nothing to import.",
+    },
+}
+
+
+def _apply_investment_tickers(parsed, raw_overrides, *, commit=False):
+    """Give each security in a file whose rows lack usable tickers its ticker.
+
+    Some exports name a security without a symbol Yahoo can price: a
+    NetBenefits 401(k) history names funds, and RBC Direct Investing gives
+    Toronto symbols. Each row carries its security's ``_investment_key``; its
+    ticker is, in order: the one entered on this import (``raw_overrides``, a
+    JSON object of key -> ticker), the one saved from an earlier import, or the
+    format's own suggestion. The preview lists every security with its ticker
+    so the user can fill in or correct them.
+
+    A security left blank is skipped. On ``commit`` its positions, trades and
+    the account activity booked against it are dropped, and the entered
+    tickers and skips are saved for the next file of the same kind.
+    """
+    config = _INVESTMENT_TICKER_TABLES.get(parsed.get("source_variant"))
+    if not config:
         return parsed
+    normalize = config["normalize"]
 
     overrides = {}
     if raw_overrides:
         try:
             supplied = json.loads(raw_overrides)
         except ValueError:
-            raise ValueError("investment_tickers must be a JSON object of fund name to ticker.")
+            raise ValueError("investment_tickers must be a JSON object of name to ticker.")
         if not isinstance(supplied, dict):
-            raise ValueError("investment_tickers must be a JSON object of fund name to ticker.")
+            raise ValueError("investment_tickers must be a JSON object of name to ticker.")
         for name, ticker in supplied.items():
-            key = fidelity_401k_investment_key(name)
+            key = normalize(name)
             if not key:
                 continue
             symbol = str(ticker or "").strip().upper()
             if symbol and not _IMPORT_TICKER_RE.match(symbol):
                 raise ValueError(f'"{ticker}" is not a valid ticker for {name}.')
-            overrides[key] = symbol  # "" skips the fund
+            overrides[key] = symbol  # "" skips the security
 
     conn = get_connection()
     try:
-        saved = _load_401k_investment_tickers(conn)
-        investments = parsed.get("investments") or []
-        by_key = {}
-        for item in investments:
-            key = item["key"]
-            if key in overrides:
-                ticker, source = overrides[key], "entered"
-            elif key in saved:
-                ticker, source = saved[key], "saved"
-            else:
-                ticker = item.get("suggested_ticker")
-                source = "name" if ticker else None
-            item["ticker"] = ticker or None
-            item["ticker_source"] = source
-            item["skipped"] = not ticker
-            by_key[key] = item["ticker"]
-        skipped = [item["investment"] for item in investments if item["skipped"]]
-        parsed["skipped_investments"] = skipped
-        parsed["skipped_rows"] = sum(item["rows"] for item in investments if item["skipped"])
-
-        for txn in parsed.get("transactions") or []:
-            if "_investment_key" in txn:
-                txn["ticker"] = by_key.get(txn["_investment_key"])
-
-        if commit:
-            if overrides:
-                conn.execute(
-                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
-                    (FIDELITY_401K_TICKERS_KEY, json.dumps({**saved, **overrides}, sort_keys=True)),
-                )
-                conn.commit()
-
-            def kept(row):
-                key = row.pop("_investment_key", None)
-                return key is None or bool(by_key.get(key))
-
-            parsed["transactions"] = [t for t in parsed.get("transactions") or [] if kept(t)]
-            parsed["account_activity"] = [a for a in parsed.get("account_activity") or [] if kept(a)]
-            if not parsed["transactions"]:
-                raise ValueError("Every fund in this 401(k) history is skipped, so there is nothing to import.")
+        saved = _load_investment_tickers(conn, config["settings_key"])
     finally:
         conn.close()
+    investments = parsed.get("investments") or []
+    unresolved = [item for item in investments if item["key"] not in overrides and item["key"] not in saved]
+    if unresolved and config["suggest"]:
+        config["suggest"](parsed, unresolved)
+
+    by_key = {}
+    for item in investments:
+        key = item["key"]
+        if key in overrides:
+            ticker, source = overrides[key], "entered"
+        elif key in saved:
+            ticker, source = saved[key], "saved"
+        else:
+            ticker = item.get("suggested_ticker")
+            source = config["suggestion_source"] if ticker else None
+        item["ticker"] = ticker or None
+        item["ticker_source"] = source
+        item["skipped"] = not ticker
+        by_key[key] = item["ticker"]
+    parsed["skipped_investments"] = [item["investment"] for item in investments if item["skipped"]]
+    parsed["skipped_rows"] = sum(item["rows"] for item in investments if item["skipped"])
+
+    ticker_lists = ["transactions", "positions"] + (["account_activity"] if config["activity_ticker"] else [])
+    for name in ticker_lists:
+        for row in parsed.get(name) or []:
+            if "_investment_key" in row:
+                row["ticker"] = by_key.get(row["_investment_key"])
+
+    if commit:
+        if overrides:
+            conn = get_connection()
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    (config["settings_key"], json.dumps({**saved, **overrides}, sort_keys=True)),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+        def kept(row):
+            key = row.pop("_investment_key", None)
+            return key is None or bool(by_key.get(key))
+
+        for name in ("transactions", "positions", "account_activity"):
+            if name in parsed:
+                parsed[name] = [row for row in parsed.get(name) or [] if kept(row)]
+        if not (parsed.get("transactions") or parsed.get("positions")):
+            raise ValueError(config["all_skipped"])
+    return parsed
+
+
+def _usd_per_cad_by_date(dates):
+    """({date: USD per CAD}, source) for each ISO date, from Yahoo's daily USD/CAD.
+
+    Each date takes the last close on or before it (a weekend dividend uses
+    Friday's rate). Without Yahoo, the USD/CAD rate saved in Settings is used
+    for every date; without that either, the import cannot convert.
+    """
+    dates = sorted(set(dates))
+    rates = {}
+    if dates:
+        start = datetime.date.fromisoformat(dates[0]) - datetime.timedelta(days=10)
+        end = datetime.date.fromisoformat(dates[-1]) + datetime.timedelta(days=2)
+        try:
+            frame = _chunked_yf_download(
+                ["CAD=X"], start=start.isoformat(), end=end.isoformat(),
+                progress=False, auto_adjust=False, retry_missing=False,
+            )
+        except Exception:
+            frame = None
+        close = _yf_close_series(frame, "CAD=X")
+        if close is not None:
+            close.index = pd.to_datetime(close.index).tz_localize(None).normalize()
+            close = close[close.map(lambda rate: _valid_fx_rate(rate) is not None)]
+        if close is not None and len(close):
+            for day in dates:
+                stamp = pd.Timestamp(day)
+                prior = close[close.index <= stamp]
+                cad_per_usd = float(prior.iloc[-1]) if len(prior) else float(close.iloc[0])
+                rates[day] = 1.0 / cad_per_usd
+            return rates, "Yahoo's daily USD/CAD rate on each date"
+    fallback = _stored_usd_per_cad()
+    if fallback:
+        return {day: fallback for day in dates}, "your saved USD/CAD rate (Yahoo's history was unavailable)"
+    raise ValueError(
+        "Could not load USD/CAD exchange rates from Yahoo, and no USD/CAD rate is saved. "
+        "Set one in Settings, then import again."
+    )
+
+
+def _convert_rbc_amounts_to_usd(parsed):
+    """Convert an RBC activity file's CAD rows to USD at each row's date.
+
+    Trades and dividends are stored in USD, the app's one currency, with the
+    CAD amount kept in the row's notes. Account activity keeps its CAD amount
+    and currency, and gets the USD figure as its base amount.
+    """
+    if parsed.get("source_variant") != "rbc":
+        return parsed
+    txns = parsed.get("transactions") or []
+    activity = parsed.get("account_activity") or []
+    foreign = [row for row in txns + activity if (row.get("_currency") or "USD") != "USD"]
+    unsupported = sorted({row["_currency"] for row in foreign} - {"CAD"})
+    if unsupported:
+        raise ValueError(f"RBC rows in {', '.join(unsupported)} cannot be converted to USD yet.")
+    if foreign:
+        rates, source = _usd_per_cad_by_date(row["date"] for row in foreign)
+        for row in txns:
+            if row.get("_currency") != "CAD":
+                continue
+            rate = rates[row["date"]]
+            native = (row.get("dividend_amount") if row["type"] == "DIVIDEND"
+                      else (row.get("shares") or 0) * (row.get("price_per_share") or 0))
+            if row.get("price_per_share") is not None:
+                row["price_per_share"] = round(row["price_per_share"] * rate, 6)
+            if row.get("dividend_amount") is not None:
+                row["dividend_amount"] = round(row["dividend_amount"] * rate, 2)
+            row["fees"] = round((row.get("fees") or 0.0) * rate, 4)
+            detail = f"C${native:,.2f} at {1 / rate:.4f} CAD/USD"
+            row["notes"] = f"{row['notes']} ({detail})" if row.get("notes") else detail
+        for row in activity:
+            if row.get("_currency") == "CAD" and row.get("amount") is not None:
+                row["base_amount"] = round(row["amount"] * rates[row["date"]], 2)
+        parsed["currency_note"] = f"CAD amounts were converted to USD at {source}."
+    for row in txns + activity:
+        row.pop("_currency", None)
     return parsed
 
 
@@ -12450,7 +12699,8 @@ def api_import_transactions_preview():
         result = TXN_PARSERS[fmt](path, f.filename)
         result = _filter_shear_group_result_for_profile(result, profile_id)
         result = _filter_fidelity_activity_for_profile(result, profile_id)
-        result = _apply_401k_investment_tickers(result, request.form.get("investment_tickers"))
+        result = _convert_rbc_amounts_to_usd(result)
+        result = _apply_investment_tickers(result, request.form.get("investment_tickers"))
         result = normalize_parsed_tickers(result)
         if result.get("format_type") in {"positions_multi", "transactions_multi"}:
             return jsonify(_annotate_multi_account_import(result))
@@ -13953,7 +14203,8 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
             parsed = TXN_PARSERS[fmt](path, f.filename)
             parsed = _filter_shear_group_result_for_profile(parsed, profile_id)
             parsed = _filter_fidelity_activity_for_profile(parsed, profile_id)
-            parsed = _apply_401k_investment_tickers(
+            parsed = _convert_rbc_amounts_to_usd(parsed)
+            parsed = _apply_investment_tickers(
                 parsed, request.form.get("investment_tickers"), commit=True,
             )
             # Before the split conversions: the preview showed, and keyed them
@@ -17373,8 +17624,8 @@ def _clear_dividend_actuals(conn, profile_id, ticker):
     )
 
 
-DIVIDEND_REPAIR_SOURCE_KEYS = ("schwab", "fidelity", "snowball", "etrade", "robinhood", "shear_group", "interactive_brokers", "imported", "snapshot", "yahoo", "none")
-IMPORTED_DIVIDEND_SOURCES = {"schwab", "fidelity", "snowball", "etrade", "robinhood", "shear_group", "interactive_brokers", "imported"}
+DIVIDEND_REPAIR_SOURCE_KEYS = ("schwab", "fidelity", "snowball", "etrade", "robinhood", "shear_group", "interactive_brokers", "rbc", "imported", "snapshot", "yahoo", "none")
+IMPORTED_DIVIDEND_SOURCES = {"schwab", "fidelity", "snowball", "etrade", "robinhood", "shear_group", "interactive_brokers", "rbc", "imported"}
 REFRESH_ESTIMATE_DIVIDEND_SOURCE = "refresh_estimate"
 
 
@@ -17400,6 +17651,8 @@ def _normalise_dividend_payment_source(source):
         or value.startswith("ibkr")
     ):
         return "interactive_brokers"
+    if value.startswith("rbc"):
+        return "rbc"
     return "imported"
 
 
@@ -29114,6 +29367,34 @@ def download_interactive_brokers_transactions_template():
         os.path.abspath(template_path),
         as_attachment=True,
         download_name='interactive_brokers_transactions_template.csv',
+        mimetype='text/csv',
+    )
+
+
+@app.route("/api/template/rbc-holdings-download", methods=["GET"])
+def download_rbc_holdings_template():
+    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'rbc_holdings_template.csv')
+    if not os.path.exists(template_path):
+        from create_template import create_rbc_holdings_template
+        create_rbc_holdings_template()
+    return send_file(
+        os.path.abspath(template_path),
+        as_attachment=True,
+        download_name='rbc_holdings_template.csv',
+        mimetype='text/csv',
+    )
+
+
+@app.route("/api/template/rbc-activity-download", methods=["GET"])
+def download_rbc_activity_template():
+    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'rbc_activity_template.csv')
+    if not os.path.exists(template_path):
+        from create_template import create_rbc_activity_template
+        create_rbc_activity_template()
+    return send_file(
+        os.path.abspath(template_path),
+        as_attachment=True,
+        download_name='rbc_activity_template.csv',
         mimetype='text/csv',
     )
 
