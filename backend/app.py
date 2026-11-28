@@ -14957,6 +14957,16 @@ def _compute_backfill_nav_rows(profile_id, existing_nav, anchor_to_current=False
             f"ORDER BY {_transaction_order_by(conn)}",
             (profile_id,),
         ).fetchall()
+        holding_rows = conn.execute(
+            "SELECT ticker, description, current_price, quantity FROM all_account_info WHERE profile_id = ?",
+            (profile_id,),
+        ).fetchall()
+        descriptions = {str(r[0] or "").upper(): r[1] for r in holding_rows}
+        # Today's price of each fund still held, for one Yahoo cannot price.
+        current_prices = {
+            r[0]: float(r[2]) for r in holding_rows
+            if r[0] and (r[2] or 0) > 0 and (r[3] or 0) > 0
+        }
         current_positions = {}
         if anchor_to_current:
             for r in conn.execute(
@@ -15017,6 +15027,23 @@ def _compute_backfill_nav_rows(profile_id, existing_nav, anchor_to_current=False
             price_df[app_ticker] = close[yahoo_sym]
 
     price_df = price_df.ffill()
+    # A money-market fund holds $1.00 a share, but Yahoo often has no history
+    # for one, so money exchanged into it was valued at zero until Yahoo's
+    # first price, and the chart showed a dip that never happened.
+    for ticker in all_tickers:
+        if _is_money_market_holding({"ticker": ticker, "description": descriptions.get(ticker.upper())}):
+            price_df[ticker] = price_df[ticker].fillna(1.0) if ticker in price_df.columns else 1.0
+        elif ticker not in price_df.columns or price_df[ticker].isna().all():
+            # No Yahoo history at all: a 401(k) plan's internal fund with no
+            # public ticker, or a delisted fund. Value it
+            # from its own trade prices (and today's price while it is held),
+            # so the shares count instead of vanishing from the chart.
+            fallback = _trade_price_series(
+                txns, ticker, price_df.index,
+                latest_price=current_prices.get(ticker), today=datetime.date.today(),
+            )
+            if fallback is not None:
+                price_df[ticker] = fallback
     dates = sorted(price_df.index)
     if not dates:
         return None, None, "No price data available for backfill.", 500
@@ -15119,6 +15146,40 @@ def _compute_backfill_nav_rows(profile_id, existing_nav, anchor_to_current=False
     return nav_rows, earliest, None, 200
 
 
+def _trade_price_series(txns, ticker, index, latest_price=None, today=None):
+    """Prices on each date of ``index`` from one ticker's own trades, or None.
+
+    Between two known prices the price moves in a straight line; before the
+    first it is the first, and after the last, the last. ``latest_price`` (a
+    held fund's current price) is a known price on ``today``, so a fund last
+    traded months ago does not keep that old price to the end of the chart.
+    """
+    known = {}
+    for row in txns:
+        if row[0] == ticker and row[2] and row[4] is not None and float(row[4]) > 0:
+            known[str(row[2])[:10]] = float(row[4])  # a day's last trade wins
+    if latest_price and latest_price > 0 and today is not None:
+        known[today.isoformat()] = float(latest_price)
+    if not known:
+        return None
+    points = sorted(
+        (datetime.date.fromisoformat(day).toordinal(), price) for day, price in known.items()
+    )
+    days = [day for day, _ in points]
+    prices = []
+    for stamp in index:
+        day = (stamp.date() if hasattr(stamp, "date") else datetime.date.fromisoformat(str(stamp)[:10])).toordinal()
+        after = bisect.bisect_right(days, day)
+        if after == 0:
+            prices.append(points[0][1])
+        elif after == len(points):
+            prices.append(points[-1][1])
+        else:
+            (day0, price0), (day1, price1) = points[after - 1], points[after]
+            prices.append(price0 + (price1 - price0) * (day - day0) / (day1 - day0))
+    return prices
+
+
 def _write_backfill_nav_rows(nav_rows):
     """Upsert replayed NAV rows, tagging them 'backfill' so a repair can regenerate them."""
     conn = get_connection()
@@ -15135,38 +15196,164 @@ def _write_backfill_nav_rows(nav_rows):
         conn.close()
 
 
+def _nav_replay_targets(conn):
+    """Accounts a backfill or repair replays: (profile ids, combined, owner_rollup).
+
+    An aggregate has no ledger of its own: its chart sums its member
+    accounts' rows (see api_nav_history), so the replay runs per member.
+    Before this, an aggregate fell back to profile 1 (Owner), which usually
+    holds nothing, and the backfill failed with nothing written. Owner, while
+    it combines member accounts, keeps its trades in those accounts too; its
+    chart reads Owner's own rows, which _fill_owner_nav_from_sources fills
+    from the replayed accounts.
+    """
+    agg_id = _request_aggregate_id()
+    if agg_id is not None:
+        return _get_aggregate_member_profile_ids(conn, agg_id), True, False
+    profile_id = get_profile_id()
+    if profile_id == 1:
+        source_ids = _get_owner_source_profile_ids(conn)
+        if source_ids:
+            return list(source_ids), True, True
+    return [profile_id], False, False
+
+
+def _fill_owner_nav_from_sources(conn, source_ids, today_str, rebuild=False):
+    """Give Owner a backfilled value on each past day all its accounts have one.
+
+    Owner's chart reads Owner's own rows (a snapshot records Owner beside its
+    accounts), so replaying the accounts alone leaves it unchanged. A day
+    Owner has no row for gets the accounts' sum; a recorded day is kept.
+    ``rebuild`` first drops Owner's earlier backfilled days, as Repair does
+    for an account. Commits, and returns the number of days written.
+    """
+    if rebuild:
+        conn.execute(
+            "DELETE FROM portfolio_nav WHERE profile_id = 1 AND nav_date < ? AND source = 'backfill'",
+            (today_str,),
+        )
+    placeholders = ",".join("?" * len(source_ids))
+    sums = conn.execute(
+        f"""SELECT nav_date, SUM(total_value) FROM portfolio_nav
+             WHERE profile_id IN ({placeholders}) AND nav_date < ?
+             GROUP BY nav_date HAVING COUNT(DISTINCT profile_id) = ?""",
+        [*source_ids, today_str, len(source_ids)],
+    ).fetchall()
+    owner_days = {
+        row[0] for row in conn.execute("SELECT nav_date FROM portfolio_nav WHERE profile_id = 1")
+    }
+    rows = [(1, day, round(total, 2)) for day, total in sums if day not in owner_days]
+    conn.executemany(
+        "INSERT INTO portfolio_nav (profile_id, nav_date, total_value, source) VALUES (?, ?, ?, 'backfill')",
+        rows,
+    )
+    conn.commit()
+    return len(rows)
+
+
+def _combined_nav_start(conn, profile_ids):
+    """First day every account has a value, and the account that starts last.
+
+    The aggregate chart only plots days all its members have, so this is
+    where the combined history begins.
+    """
+    if not profile_ids:
+        return None, None
+    placeholders = ",".join("?" * len(profile_ids))
+    row = conn.execute(
+        f"""SELECT MIN(nav_date) FROM (
+                SELECT nav_date FROM portfolio_nav WHERE profile_id IN ({placeholders})
+                GROUP BY nav_date HAVING COUNT(DISTINCT profile_id) = ?)""",
+        [*profile_ids, len(profile_ids)],
+    ).fetchone()
+    latest_start = conn.execute(
+        f"""SELECT profile_id, MIN(nav_date) AS first_day FROM portfolio_nav
+             WHERE profile_id IN ({placeholders})
+             GROUP BY profile_id ORDER BY first_day DESC, profile_id LIMIT 1""",
+        profile_ids,
+    ).fetchone()
+    return (row[0] if row else None), (latest_start[0] if latest_start else None)
+
+
+def _aggregate_nav_summary(conn, profile_ids, names, failures):
+    """Plain-English tail for an aggregate backfill or repair message."""
+    parts = []
+    start, limiting = _combined_nav_start(conn, profile_ids)
+    if start:
+        parts.append(
+            f"The combined chart starts {start}, the first day every account has a value"
+            + (f" ({names.get(limiting, f'Portfolio {limiting}')} starts last)." if limiting is not None else ".")
+        )
+    if failures:
+        parts.append("Skipped " + "; ".join(failures))
+    return " ".join(parts)
+
+
 @app.route("/api/nav/backfill", methods=["POST"])
 def api_nav_backfill():
     """Fill MISSING days in portfolio_nav by replaying transactions against actual prices.
 
     Never overwrites an existing row -- recorded snapshots and prior backfills are kept.
+    On an aggregate, or Owner combining its accounts, each member account is backfilled.
     """
-    profile_id = get_profile_id()
     conn = get_connection()
     try:
-        # Positions-managed (broker) profiles anchor to authoritative current
-        # holdings; pure transaction profiles replay forward from zero. Backfill
-        # only fills MISSING days and never deletes, so it is safe for both.
-        anchored = _profile_is_positions_managed(profile_id, conn)
-        existing_nav = set(
-            r[0] for r in conn.execute(
-                "SELECT nav_date FROM portfolio_nav WHERE profile_id = ?", (profile_id,)
-            ).fetchall()
-        )
+        targets, combined, owner_rollup = _nav_replay_targets(conn)
+        names = _load_profile_name_map(conn, targets)
+        plans = []
+        for pid in targets:
+            # Positions-managed (broker) profiles anchor to authoritative current
+            # holdings; pure transaction profiles replay forward from zero. Backfill
+            # only fills MISSING days and never deletes, so it is safe for both.
+            existing_nav = {
+                r[0] for r in conn.execute(
+                    "SELECT nav_date FROM portfolio_nav WHERE profile_id = ?", (pid,)
+                ).fetchall()
+            }
+            plans.append((pid, _profile_is_positions_managed(pid, conn), existing_nav))
     finally:
         conn.close()
+    if not targets:
+        return jsonify({"error": "This aggregate has no member portfolios to backfill."}), 400
 
-    nav_rows, earliest, error, status = _compute_backfill_nav_rows(
-        profile_id, existing_nav, anchor_to_current=anchored
-    )
-    if error:
-        return jsonify({"error": error}), status
+    added, starts, failures = 0, [], []
+    for pid, anchored, existing_nav in plans:
+        nav_rows, earliest, error, status = _compute_backfill_nav_rows(
+            pid, existing_nav, anchor_to_current=anchored
+        )
+        if error:
+            if not combined:
+                return jsonify({"error": error}), status
+            failures.append(f"{names.get(pid, f'Portfolio {pid}')}: {error}")
+            continue
+        _write_backfill_nav_rows(nav_rows)
+        added += len(nav_rows)
+        starts.append(earliest)
 
-    _write_backfill_nav_rows(nav_rows)
+    if not combined:
+        return jsonify({
+            "message": f"Backfilled {added} NAV snapshots from {starts[0]} to today.",
+            "rows_added": added,
+            "start_date": starts[0],
+        })
+    if not starts:
+        return jsonify({"error": "Nothing to backfill. " + "; ".join(failures)}), 400
+    conn = get_connection()
+    try:
+        if owner_rollup:
+            added += _fill_owner_nav_from_sources(conn, targets, datetime.date.today().isoformat())
+        combined_start, _ = _combined_nav_start(conn, targets)
+        summary = _aggregate_nav_summary(conn, targets, names, failures)
+    finally:
+        conn.close()
     return jsonify({
-        "message": f"Backfilled {len(nav_rows)} NAV snapshots from {earliest} to today.",
-        "rows_added": len(nav_rows),
-        "start_date": earliest,
+        "message": (
+            f"Backfilled {added} NAV snapshots across {len(starts)} "
+            f"account{'s' if len(starts) != 1 else ''}. {summary}"
+        ).strip(),
+        "rows_added": added,
+        "start_date": combined_start,
+        "skipped": failures,
     })
 
 
@@ -15177,11 +15364,96 @@ def api_nav_repair():
     Deletes only rows that are NOT authoritative snapshots (source 'backfill' or the
     untagged legacy rows an older buggy backfill wrote) and never today's live value,
     then replays the corrected (unadjusted-price) history. Recorded snapshots are kept.
-    A timestamped database backup is taken first.
+    A timestamped database backup is taken first. On an aggregate, or Owner
+    combining its accounts, each member account is repaired. A broker-position
+    account keeps its untagged points (see _plan_nav_repair).
     """
-    profile_id = get_profile_id()
     today_str = datetime.date.today().isoformat()
+    conn = get_connection()
+    try:
+        targets, combined, owner_rollup = _nav_replay_targets(conn)
+        names = _load_profile_name_map(conn, targets)
+    finally:
+        conn.close()
+    if not targets:
+        return jsonify({"error": "This aggregate has no member portfolios to repair."}), 400
 
+    # Compute every account's corrected history BEFORE deleting anything, so a
+    # price-download failure can never leave the chart with points removed
+    # but not regenerated.
+    plans, failures = [], []
+    for pid in targets:
+        plan, error, status = _plan_nav_repair(pid, today_str)
+        if error:
+            if not combined:
+                return jsonify({"error": error}), status
+            failures.append(f"{names.get(pid, f'Portfolio {pid}')}: {error}")
+            continue
+        plans.append(plan)
+    if not plans:
+        return jsonify({"error": "Nothing to repair. " + "; ".join(failures)}), 400
+
+    backup_path = _create_import_backup(profile_id=None if combined else targets[0])
+    backup_name = os.path.basename(backup_path) if backup_path else None
+
+    conn = get_connection()
+    try:
+        deleted = 0
+        for plan in plans:
+            replaced = "source = 'backfill'" if plan["keeps_untagged"] else "(source IS NULL OR source = 'backfill')"
+            cur = conn.execute(
+                f"DELETE FROM portfolio_nav WHERE profile_id = ? AND nav_date < ? AND {replaced}",
+                (plan["profile_id"], today_str),
+            )
+            deleted += cur.rowcount
+            for row in plan["nav_rows"]:
+                conn.execute(
+                    "INSERT INTO portfolio_nav (profile_id, nav_date, total_value, source) "
+                    "VALUES (?, ?, ?, 'backfill') ON CONFLICT(profile_id, nav_date) DO UPDATE SET "
+                    "total_value = excluded.total_value, source = 'backfill'",
+                    row,
+                )
+        conn.commit()
+        if owner_rollup:
+            _fill_owner_nav_from_sources(conn, targets, today_str, rebuild=True)
+        summary = _aggregate_nav_summary(conn, targets, names, failures) if combined else ""
+    finally:
+        conn.close()
+
+    added = sum(len(plan["nav_rows"]) for plan in plans)
+    if combined:
+        message = (
+            f"Repaired chart for {len(plans)} account{'s' if len(plans) != 1 else ''}: removed "
+            f"{deleted} distorted point(s) and regenerated {added} from actual prices. "
+            f"Recorded snapshots were preserved. {summary}"
+        ).strip()
+        start_date = min(plan["earliest"] for plan in plans)
+    else:
+        plan = plans[0]
+        message = (
+            f"Repaired chart: removed {deleted} distorted point(s) and regenerated "
+            f"{added} from actual prices ({plan['earliest']} to today). "
+            + ("History was anchored to your current holdings so it ends at the live "
+               "value. " if plan["anchored"] else "")
+            + "Recorded snapshots were preserved."
+        )
+        start_date = plan["earliest"]
+    return jsonify({
+        "message": message,
+        "deleted": deleted,
+        "rows_added": added,
+        "start_date": start_date,
+        "backup": backup_name,
+        "skipped": failures,
+    })
+
+
+def _plan_nav_repair(profile_id, today_str):
+    """One account's rebuilt history, computed without changing anything.
+
+    Returns (plan, error, status); plan holds the rows that replace the
+    account's replayed points.
+    """
     conn = get_connection()
     try:
         # Positions-managed (broker) profiles anchor the replay to authoritative
@@ -15212,6 +15484,15 @@ def api_nav_repair():
     finally:
         conn.close()
 
+    # A broker-position portfolio keeps its untagged points. The Dashboard
+    # used to hide Repair for these portfolios, so their untagged points are
+    # recorded values, not an old forward replay's distortion; only the
+    # points a backfill wrote are rebuilt.
+    keeps_untagged = anchored
+    if keeps_untagged:
+        protected.update(legacy_dates)
+        legacy_dates = []
+
     # Guard: never discard an established daily history that happens to be untagged.
     # Repair fixes a sparse/distorted chart -- it must not wipe months of genuine
     # recorded snapshots. If many legacy points already span a long window, refuse
@@ -15225,56 +15506,25 @@ def api_nav_repair():
         except ValueError:
             span_days = 0
         if span_days >= 60:
-            return jsonify({"error": (
+            return None, (
                 "This portfolio already has an established daily NAV history "
                 f"({len(legacy_dates)} points spanning {span_days} days). Repair "
                 "was skipped to avoid overwriting genuine recorded snapshots. Use "
                 "Backfill History to fill only the missing days."
-            )}), 400
+            ), 400
 
-    # Compute the corrected history BEFORE deleting anything, so a price-download
-    # failure can never leave the chart with points removed but not regenerated.
     nav_rows, earliest, error, status = _compute_backfill_nav_rows(
         profile_id, protected, anchor_to_current=anchored
     )
     if error:
-        return jsonify({"error": error}), status
-
-    backup_path = _create_import_backup(profile_id=profile_id)
-    backup_name = os.path.basename(backup_path) if backup_path else None
-
-    conn = get_connection()
-    try:
-        cur = conn.execute(
-            "DELETE FROM portfolio_nav WHERE profile_id = ? AND nav_date < ? "
-            "AND (source IS NULL OR source = 'backfill')",
-            (profile_id, today_str),
-        )
-        deleted = cur.rowcount
-        for row in nav_rows:
-            conn.execute(
-                "INSERT INTO portfolio_nav (profile_id, nav_date, total_value, source) "
-                "VALUES (?, ?, ?, 'backfill') ON CONFLICT(profile_id, nav_date) DO UPDATE SET "
-                "total_value = excluded.total_value, source = 'backfill'",
-                row,
-            )
-        conn.commit()
-    finally:
-        conn.close()
-
-    return jsonify({
-        "message": (
-            f"Repaired chart: removed {deleted} distorted point(s) and regenerated "
-            f"{len(nav_rows)} from actual prices ({earliest} to today). "
-            + ("History was anchored to your current holdings so it ends at the live "
-               "value. " if anchored else "")
-            + "Recorded snapshots were preserved."
-        ),
-        "deleted": deleted,
-        "rows_added": len(nav_rows),
-        "start_date": earliest,
-        "backup": backup_name,
-    })
+        return None, error, status
+    return {
+        "profile_id": profile_id,
+        "anchored": anchored,
+        "keeps_untagged": keeps_untagged,
+        "nav_rows": nav_rows,
+        "earliest": earliest,
+    }, None, 200
 
 
 def _normalise_dividend_repair_mode(raw_mode):
