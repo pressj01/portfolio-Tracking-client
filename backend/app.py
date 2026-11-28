@@ -118,6 +118,7 @@ from transaction_import import (
     TICKER_RE as _IMPORT_TICKER_RE,
     clean_security_description,
     fidelity_401k_investment_key,
+    is_schwab_dividend_action,
     normalize_parsed_tickers,
 )
 import tax_report
@@ -10414,6 +10415,151 @@ def _repair_slash_tickers(conn):
     return renamed, skipped
 
 
+def _store_imported_dividend_totals(conn, ticker, profile_id, source):
+    """Recount a holding's received and year-to-date dividends after an import.
+
+    Only the totals an import owns change; this month's income and the
+    current payment stay with the price refresh, which estimates them. A
+    ticker with dividend records but no holding row is left alone.
+    """
+    existing = conn.execute(
+        "SELECT 1 FROM all_account_info WHERE ticker = ? AND profile_id = ?",
+        (ticker, profile_id),
+    ).fetchone()
+    if not existing:
+        return
+
+    total = conn.execute(
+        "SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
+        "WHERE ticker = ? AND profile_id = ? "
+        "AND LOWER(COALESCE(source, '')) != 'refresh_estimate'",
+        (ticker, profile_id),
+    ).fetchone()[0]
+
+    ytd = conn.execute(
+        "SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
+        "WHERE ticker = ? AND profile_id = ? AND payment_date LIKE ? "
+        "AND LOWER(COALESCE(source, '')) != 'refresh_estimate'",
+        (ticker, profile_id, f"{datetime.date.today().year}%"),
+    ).fetchone()[0]
+
+    conn.execute(
+        "UPDATE all_account_info SET total_divs_received = ?, ytd_divs = ?, "
+        "paid_for_itself = CASE WHEN purchase_value > 0 THEN ? / purchase_value ELSE 0 END, "
+        "dividend_actuals_source = ? "
+        "WHERE ticker = ? AND profile_id = ?",
+        (total, ytd, total, source, ticker, profile_id),
+    )
+
+
+def _move_schwab_distribution_activity(conn, before_write=None):
+    """Move Schwab distributions stored as account activity into dividend history.
+
+    The Schwab importer's dividend list had the reinvested forms of return of
+    capital, special dividends and short-term gains but not the cash forms,
+    so those payments (STRC's "Return Of Capital", CSWC's quarterly "Special
+    Dividend") landed in account activity, which neither dividend history nor
+    income totals read. The importer now records them as dividends; this
+    moves the rows earlier imports left behind the way a re-import would:
+    summed per ticker and day, added to that day's payment when one exists,
+    and removed from account activity. A payment whose notes already name the
+    action already includes it, so only the activity copy goes.
+
+    ``before_write`` runs once, before the first change (the startup caller
+    takes a database backup there). Returns {profile_id: {tickers}} moved.
+    """
+    groups = {}
+    for row in conn.execute(
+        """SELECT id, profile_id, UPPER(TRIM(ticker)) AS ticker,
+                  SUBSTR(activity_date, 1, 10) AS day, amount, raw_type, source_format
+             FROM account_activity
+            WHERE activity_type = 'DISTRIBUTION'
+              AND source_format = 'schwab_transactions'
+              AND ticker IS NOT NULL AND TRIM(ticker) != ''
+              AND amount IS NOT NULL AND amount != 0
+            ORDER BY profile_id, ticker, activity_date, id"""
+    ):
+        if is_schwab_dividend_action(row["raw_type"]):
+            key = (row["profile_id"], row["ticker"], row["day"], row["source_format"])
+            groups.setdefault(key, []).append(row)
+    if not groups:
+        return {}
+    if before_write is not None:
+        before_write()
+
+    moved = {}
+    for (profile_id, ticker, day, source), rows in groups.items():
+        kinds = list(dict.fromkeys(str(row["raw_type"]).strip() for row in rows))
+        payment = conn.execute(
+            "SELECT id, amount, source, notes FROM dividend_payments "
+            "WHERE UPPER(ticker) = ? AND profile_id = ? AND SUBSTR(payment_date, 1, 10) = ? "
+            "ORDER BY id LIMIT 1",
+            (ticker, profile_id, day),
+        ).fetchone()
+        if payment is None:
+            total = round(sum(float(row["amount"]) for row in rows), 2)
+            if abs(total) >= 0.005:
+                payment_id = conn.execute(
+                    "INSERT INTO dividend_payments (ticker, profile_id, payment_date, amount, source, notes) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (ticker, profile_id, day, total, source, "; ".join(kinds)),
+                ).lastrowid
+            else:
+                payment_id = None
+        elif str(payment["source"] or "").strip().lower() == "refresh_estimate":
+            payment_id = payment["id"]
+            conn.execute(
+                "UPDATE dividend_payments SET amount = ?, source = ?, notes = ? WHERE id = ?",
+                (round(sum(float(row["amount"]) for row in rows), 2), source, "; ".join(kinds), payment_id),
+            )
+        else:
+            payment_id = payment["id"]
+            noted = {part.strip().lower() for part in str(payment["notes"] or "").split(";")}
+            extra = sum(
+                float(row["amount"]) for row in rows
+                if str(row["raw_type"]).strip().lower() not in noted
+            )
+            if extra:
+                conn.execute(
+                    "UPDATE dividend_payments SET amount = ?, notes = ? WHERE id = ?",
+                    (
+                        round(float(payment["amount"] or 0) + extra, 2),
+                        _merge_dividend_import_notes(payment["notes"], "; ".join(kinds)),
+                        payment_id,
+                    ),
+                )
+        if payment_id is not None:
+            covered = conn.execute(
+                "SELECT MIN(start_date), MAX(end_date) FROM account_activity_coverage "
+                "WHERE profile_id = ? AND source_format = ? AND start_date <= ? AND end_date >= ?",
+                (profile_id, source, day, day),
+            ).fetchone()
+            _update_dividend_payment_metadata(
+                conn,
+                payment_id,
+                ex_date=_resolve_imported_dividend_ex_date(conn, ticker, profile_id, day),
+                coverage_start_date=covered[0] if covered else None,
+                coverage_end_date=covered[1] if covered else None,
+            )
+            _prune_superseded_refresh_estimates(
+                conn, ticker, profile_id, day, _ticker_div_frequency(conn, ticker, profile_id),
+            )
+        conn.executemany(
+            "DELETE FROM account_activity WHERE id = ?", [(row["id"],) for row in rows],
+        )
+        moved.setdefault(profile_id, set()).add(ticker)
+
+    # The same recount an import of these rows would have run.
+    for profile_id, tickers in moved.items():
+        for ticker in tickers:
+            _store_imported_dividend_totals(conn, ticker, profile_id, "schwab_transactions")
+    source_ids = _get_owner_source_profile_ids(conn)
+    if source_ids and set(moved) & set(source_ids):
+        _sync_owner_dividend_actuals_from_sources(conn, source_ids)
+    conn.commit()
+    return moved
+
+
 @app.route("/api/profiles/<int:pid>/clear", methods=["POST"])
 def clear_profile_data(pid):
     """Empty a profile's holdings and transaction ledger, keeping the profile."""
@@ -14351,37 +14497,8 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
             conn.commit()
 
         # Recompute dividend totals from dividend_payments for affected tickers
-        current_year = str(_date.today().year)
         for ticker in tickers_with_divs:
-            # Ensure holding exists (might only have dividend records, no buy/sell)
-            existing = conn.execute(
-                "SELECT 1 FROM all_account_info WHERE ticker = ? AND profile_id = ?",
-                (ticker, profile_id),
-            ).fetchone()
-            if not existing:
-                continue
-
-            total = conn.execute(
-                "SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
-                "WHERE ticker = ? AND profile_id = ? "
-                "AND LOWER(COALESCE(source, '')) != 'refresh_estimate'",
-                (ticker, profile_id),
-            ).fetchone()[0]
-
-            ytd = conn.execute(
-                "SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
-                "WHERE ticker = ? AND profile_id = ? AND payment_date LIKE ? "
-                "AND LOWER(COALESCE(source, '')) != 'refresh_estimate'",
-                (ticker, profile_id, f"{current_year}%"),
-            ).fetchone()[0]
-
-            conn.execute(
-                "UPDATE all_account_info SET total_divs_received = ?, ytd_divs = ?, "
-                "paid_for_itself = CASE WHEN purchase_value > 0 THEN ? / purchase_value ELSE 0 END, "
-                "dividend_actuals_source = ? "
-                "WHERE ticker = ? AND profile_id = ?",
-                (total, ytd, total, fmt, ticker, profile_id),
-            )
+            _store_imported_dividend_totals(conn, ticker, profile_id, fmt)
 
         _preserve_standalone_owner_import(profile_id, conn)
         conn.commit()
@@ -68925,6 +69042,19 @@ if __name__ == "__main__":
         except Exception as _slash_problem:
             conn.rollback()
             print(f"Slash ticker repair failed: {_slash_problem}")
+        try:
+            _moved_distributions = _move_schwab_distribution_activity(
+                conn, before_write=_create_import_backup,
+            )
+            for _pid, _tickers in sorted(_moved_distributions.items()):
+                print(
+                    f"[startup] moved Schwab distributions for {', '.join(sorted(_tickers))} "
+                    f"(portfolio {_pid}) from account activity into dividend history"
+                )
+                populate_dividends(_pid)
+        except Exception as _distribution_problem:
+            conn.rollback()
+            print(f"Schwab distribution move failed: {_distribution_problem}")
     finally:
         conn.close()
     # The stored "reuse recent prices" preference has to reach the gateway

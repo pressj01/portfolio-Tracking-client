@@ -2610,10 +2610,20 @@ _SCHWAB_DIVIDEND_ACTIONS = {
     "Non-Qualified Dividend", "Non Qual Div Reinvest", "Non-Qual Div Reinvest",
     "Div Adjustment", "Long Term Cap Gain", "Long Term Cap Gain Reinvest",
     "Short Term Cap Gain Reinvest", "Ret Cap Reinvest",
+    # The cash forms of the reinvested actions above. Without them a fund that
+    # pays return of capital (STRC) or a quarterly special dividend (CSWC)
+    # landed in account activity, outside dividend history and income totals.
+    "Return Of Capital", "Special Dividend", "Short Term Cap Gain",
     "Pr Yr Cash Div", "Pr Yr Non Qual Div", "Pr Yr Non-Qual Div", "Pr Yr Div Reinvest",
     "Pr Yr Qual Div", "Pr Yr Qual Div Reinvest", "Dividend", "Dividends",
 }
 _SCHWAB_DIVIDEND_ACTION_KEYS = {action.lower() for action in _SCHWAB_DIVIDEND_ACTIONS}
+
+
+def is_schwab_dividend_action(action):
+    """True when a Schwab Action value imports as a dividend payment."""
+    return str(action or "").strip().lower() in _SCHWAB_DIVIDEND_ACTION_KEYS
+
 
 # Action types that represent share purchases from reinvested dividends/distributions
 _SCHWAB_DRIP_ACTIONS = {"Reinvest Shares"}
