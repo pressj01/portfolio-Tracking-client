@@ -470,7 +470,7 @@ function FundDefinitionsQuickHelp() {
       </p>
       <ul style={{ paddingLeft: '1.35rem', marginBottom: '0.75rem' }}>
         <li><strong>New positions are looked up for you.</strong> A fund bought since the last lookup
-          shows <em>Looking up…</em> while this page asks its sources. Only a fund that still has no
+          shows <em data-busy-label-off="">Looking up…</em> while this page asks its sources. Only a fund that still has no
           data afterwards lands in <em>Needs definition</em>.</li>
         <li><strong>Filters:</strong> <em>Needs definition</em> means no holdings data at all.{' '}
           <em>Partial coverage</em> means found, but under 90% of the fund is named, usually an issuer

@@ -5727,7 +5727,7 @@ function FundDefinitionsHelp() {
       <h3>New positions are looked up first</h3>
       <p style={{ marginBottom: '1rem' }}>
         A fund bought since the last lookup has not been checked against any source yet, so
-        opening this page looks it up straight away. It shows <em>Looking up…</em> in the
+        opening this page looks it up straight away. It shows <em data-busy-label-off="">Looking up…</em> in the
         meantime, and its Define button waits until the lookup finishes. Only a fund that still
         has no data afterwards stays in <em>Needs definition</em>. Overlay Shares funds (OVL,
         OVS, OVQ and the rest) are read from lsfunds.com this way. Each holds one index ETF
