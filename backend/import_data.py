@@ -5,6 +5,7 @@ from config import get_connection
 from database import ensure_tables_exist
 import yahoo_gateway
 import market_data_provider as market_data
+from market_symbols import stored_symbol_for_ticker
 
 # ── Column mapping for the owner's Excel spreadsheet (All Accounts sheet) ─────
 COLUMN_MAP = {
@@ -251,6 +252,8 @@ def import_from_excel(file_path, sheet_name="All Accounts", profile_id=1):
     df = df[df["ticker"].astype(str).str.strip().apply(
         lambda t: bool(_VALID_TICKER.match(t)) and t not in _EXCLUDED_TICKERS
     )]
+    # One spelling per share class: BRK/B and BRK.B -> BRKB, BF/B -> BF-B.
+    df["ticker"] = df["ticker"].astype(str).map(stored_symbol_for_ticker)
 
     # Coerce float columns to numeric
     float_sql_cols = [
@@ -825,6 +828,8 @@ def import_from_upload(df, profile_id):
     # Clean tickers
     df['ticker'] = df['ticker'].astype(str).str.strip().str.upper()
     df = df[df['ticker'].apply(lambda t: bool(_VALID_TICKER.match(t)))]
+    # One spelling per share class: BRK/B and BRK.B -> BRKB, BF/B -> BF-B.
+    df['ticker'] = df['ticker'].map(stored_symbol_for_ticker)
     df['quantity'] = pd.to_numeric(df['quantity'], errors='coerce')
     df = df[df['quantity'].notna() & (df['quantity'] > 0)]
 

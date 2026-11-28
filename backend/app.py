@@ -70,6 +70,7 @@ from transaction_identity import (
     insert_equity_transaction,
     refresh_transaction_dedupe_hash,
     stored_equity_hash,
+    transactions_have_dedupe_hash,
 )
 from cash_flow import (
     HOLDING_SCENARIO_PROFILES,
@@ -115,6 +116,7 @@ from normalize import (
 from transaction_import import (
     PARSERS as TXN_PARSERS,
     clean_security_description,
+    normalize_parsed_tickers,
 )
 import tax_report
 import tax_loss
@@ -153,6 +155,7 @@ from general_option_scanner import register_routes as register_general_option_sc
 from market_symbols import (
     accounting_aliases_for_ticker as _accounting_aliases_for_ticker,
     accounting_symbol_for_ticker as _accounting_symbol_for_ticker,
+    stored_symbol_for_ticker as _stored_symbol_for_ticker,
     yahoo_symbol_for_ticker as _yahoo_symbol_for_ticker,
 )
 from market_calendar import (
@@ -10125,18 +10128,22 @@ def _ticker_rename_has_profile_conflict(conn, table, column, old_ticker, new_tic
     return bool(row)
 
 
-def _rename_holding_ticker_records(conn, old_ticker, new_ticker):
+def _rename_holding_ticker_records(conn, old_ticker, new_ticker, profile_ids=None):
     """Rename one economic security everywhere it is currently held.
 
     A fund's symbol is security-level data, so the change follows the holding
     through every portfolio that currently owns it. All writes use the caller's
     transaction; a collision aborts before any row is changed.
+
+    `profile_ids` overrides "every portfolio that holds it" for a caller that
+    must also reach portfolios where only history remains (a sold position).
     """
-    affected_rows = conn.execute(
-        "SELECT DISTINCT profile_id FROM all_account_info WHERE ticker = ? ORDER BY profile_id",
-        (old_ticker,),
-    ).fetchall()
-    profile_ids = [int(row[0]) for row in affected_rows]
+    if profile_ids is None:
+        affected_rows = conn.execute(
+            "SELECT DISTINCT profile_id FROM all_account_info WHERE ticker = ? ORDER BY profile_id",
+            (old_ticker,),
+        ).fetchall()
+        profile_ids = [int(row[0]) for row in affected_rows]
     if not profile_ids:
         raise _TickerRenameConflict(f"{old_ticker} is not an active holding.")
 
@@ -10199,7 +10206,113 @@ def _rename_holding_ticker_records(conn, old_ticker, new_ticker):
         )
         changed += max(0, cursor.rowcount)
 
+    _refresh_ticker_dedupe_hashes(conn, new_ticker, profile_ids)
     return {"profile_ids": profile_ids, "records_changed": changed}
+
+
+def _refresh_ticker_dedupe_hashes(conn, ticker, profile_ids):
+    """Recompute the duplicate-check keys of ledger rows now filed under `ticker`.
+
+    Both ledgers hash the ticker into the key a re-import is matched against,
+    so after a rename the old keys would let the same file import its rows a
+    second time. Keys are reassigned in id order, the order the import that
+    created them numbered repeated identical rows.
+    """
+    if not profile_ids:
+        return
+    placeholders = ",".join("?" * len(profile_ids))
+    params = [ticker, *profile_ids]
+
+    if transactions_have_dedupe_hash(conn):
+        txn_ids = [
+            row[0] for row in conn.execute(
+                f"""SELECT id FROM transactions
+                     WHERE ticker = ? AND profile_id IN ({placeholders}) ORDER BY id""",
+                params,
+            )
+        ]
+        # Cleared first so no row's new key collides with another's stale one.
+        conn.executemany(
+            "UPDATE transactions SET dedupe_hash = NULL WHERE id = ?", [(i,) for i in txn_ids],
+        )
+        for txn_id in txn_ids:
+            refresh_transaction_dedupe_hash(conn, txn_id)
+
+    if not {"dedupe_hash", "ticker", "profile_id"}.issubset(_table_columns(conn, "account_activity")):
+        return
+    rows = conn.execute(
+        f"""SELECT id, profile_id, activity_date, amount, currency, ticker, quantity
+             FROM account_activity
+             WHERE ticker = ? AND profile_id IN ({placeholders}) ORDER BY id""",
+        params,
+    ).fetchall()
+    if not rows:
+        return
+    # The key is NOT NULL and unique per profile, so park each row on a
+    # placeholder no real (hex) key can equal before handing out new ones.
+    conn.executemany(
+        "UPDATE account_activity SET dedupe_hash = ? WHERE id = ?",
+        [(f"renaming:{row[0]}", row[0]) for row in rows],
+    )
+    used = {}
+    for row in rows:
+        profile_id = int(row[1])
+        if profile_id not in used:
+            used[profile_id] = {
+                r[0] for r in conn.execute(
+                    "SELECT dedupe_hash FROM account_activity WHERE profile_id = ?", (profile_id,),
+                )
+            }
+        identity_json = _account_activity_identity_json(_account_activity_values(profile_id, {
+            "date": row[2], "amount": row[3], "currency": row[4],
+            "ticker": row[5], "quantity": row[6],
+        }))
+        occurrence = 1
+        while _account_activity_dedupe_hash(identity_json, occurrence) in used[profile_id]:
+            occurrence += 1
+        new_hash = _account_activity_dedupe_hash(identity_json, occurrence)
+        used[profile_id].add(new_hash)
+        conn.execute("UPDATE account_activity SET dedupe_hash = ? WHERE id = ?", (new_hash, row[0]))
+
+
+def _repair_slash_tickers(conn):
+    """Rename stored share-class tickers such as BRK/B to BRK-B.
+
+    Imports used to keep Schwab's slash spelling, and a slash cannot travel in
+    the per-ticker URLs, so those positions could not be edited, renamed,
+    deleted or researched. Each symbol goes through the same rename as the
+    holdings editor, in every portfolio where it still has a row (sold
+    positions included, so re-importing the same file matches the history
+    rather than duplicating it). A rename that would collide with records
+    already stored under the new spelling is skipped and reported instead.
+
+    Returns (renamed [(old, new)], skipped [reason]).
+    """
+    found = {}
+    for table, column in _HOLDING_TICKER_RENAME_TABLES:
+        if not {column, "profile_id"}.issubset(_table_columns(conn, table)):
+            continue
+        for row in conn.execute(
+            f'SELECT DISTINCT "{column}", profile_id FROM "{table}" WHERE "{column}" LIKE ?',
+            ("%/%",),
+        ):
+            found.setdefault(row[0], set()).add(int(row[1]))
+
+    renamed, skipped = [], []
+    for old_ticker in sorted(found):
+        new_ticker = _stored_symbol_for_ticker(old_ticker)
+        if not new_ticker or new_ticker == old_ticker:
+            continue
+        try:
+            _rename_holding_ticker_records(
+                conn, old_ticker, new_ticker, profile_ids=sorted(found[old_ticker]),
+            )
+            conn.commit()
+            renamed.append((old_ticker, new_ticker))
+        except _TickerRenameConflict as exc:
+            conn.rollback()
+            skipped.append(str(exc))
+    return renamed, skipped
 
 
 @app.route("/api/profiles/<int:pid>/clear", methods=["POST"])
@@ -12238,6 +12351,7 @@ def api_import_transactions_preview():
         result = TXN_PARSERS[fmt](path, f.filename)
         result = _filter_shear_group_result_for_profile(result, profile_id)
         result = _filter_fidelity_activity_for_profile(result, profile_id)
+        result = normalize_parsed_tickers(result)
         if result.get("format_type") in {"positions_multi", "transactions_multi"}:
             return jsonify(_annotate_multi_account_import(result))
         if result.get("format_type") == "categories":
@@ -13739,6 +13853,9 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
             parsed = TXN_PARSERS[fmt](path, f.filename)
             parsed = _filter_shear_group_result_for_profile(parsed, profile_id)
             parsed = _filter_fidelity_activity_for_profile(parsed, profile_id)
+            # Before the split conversions: the preview showed, and keyed them
+            # by, the normalized symbols.
+            parsed = normalize_parsed_tickers(parsed)
             split_conversions = _apply_import_split_conversions(
                 parsed, request.form.get("split_conversions"),
             )
@@ -68682,6 +68799,15 @@ if __name__ == "__main__":
         except Exception as _lone_buy_problem:
             conn.rollback()
             print(f"Lone-buy realized gain replay failed: {_lone_buy_problem}")
+        try:
+            _slash_renamed, _slash_skipped = _repair_slash_tickers(conn)
+            for _old, _new in _slash_renamed:
+                print(f"[startup] renamed {_old} to {_new}; a slash cannot be used in a ticker")
+            for _reason in _slash_skipped:
+                print(f"[startup] {_reason}")
+        except Exception as _slash_problem:
+            conn.rollback()
+            print(f"Slash ticker repair failed: {_slash_problem}")
     finally:
         conn.close()
     # The stored "reuse recent prices" preference has to reach the gateway
