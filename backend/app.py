@@ -119,7 +119,9 @@ from normalize import (
 )
 from transaction_import import (
     PARSERS as TXN_PARSERS,
+    TICKER_RE as _IMPORT_TICKER_RE,
     clean_security_description,
+    fidelity_401k_investment_key,
     normalize_parsed_tickers,
 )
 import tax_report
@@ -8516,6 +8518,103 @@ def _filter_shear_group_result_for_profile(parsed, profile_id):
     return parsed
 
 
+FIDELITY_401K_TICKERS_KEY = "fidelity_401k_investment_tickers"
+
+
+def _load_401k_investment_tickers(conn):
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = ?", (FIDELITY_401K_TICKERS_KEY,)
+    ).fetchone()
+    try:
+        saved = json.loads(row["value"]) if row and row["value"] else {}
+    except ValueError:
+        saved = {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def _apply_401k_investment_tickers(parsed, raw_overrides, *, commit=False):
+    """Give each fund in a NetBenefits 401(k) history the ticker it imports under.
+
+    The plan's export names funds without symbols. A fund's ticker is, in
+    order: the one entered on this import (``raw_overrides``, a JSON object of
+    fund name -> ticker), the one saved from an earlier import, or one the
+    name itself carries ("... (FXAIX)"). The preview lists every fund with its
+    ticker so the user can fill in or correct them.
+
+    A fund left blank is skipped: some plan funds (stable value, collective
+    trusts) have no ticker and are not tracked. On ``commit`` a skipped fund's
+    trades are dropped together with the contributions and fees booked against
+    it, so the account's cash flows still match the holdings that were
+    imported, and the entered tickers and skips are saved for the next file
+    from the same plan.
+    """
+    if parsed.get("source_variant") != "fidelity_401k":
+        return parsed
+
+    overrides = {}
+    if raw_overrides:
+        try:
+            supplied = json.loads(raw_overrides)
+        except ValueError:
+            raise ValueError("investment_tickers must be a JSON object of fund name to ticker.")
+        if not isinstance(supplied, dict):
+            raise ValueError("investment_tickers must be a JSON object of fund name to ticker.")
+        for name, ticker in supplied.items():
+            key = fidelity_401k_investment_key(name)
+            if not key:
+                continue
+            symbol = str(ticker or "").strip().upper()
+            if symbol and not _IMPORT_TICKER_RE.match(symbol):
+                raise ValueError(f'"{ticker}" is not a valid ticker for {name}.')
+            overrides[key] = symbol  # "" skips the fund
+
+    conn = get_connection()
+    try:
+        saved = _load_401k_investment_tickers(conn)
+        investments = parsed.get("investments") or []
+        by_key = {}
+        for item in investments:
+            key = item["key"]
+            if key in overrides:
+                ticker, source = overrides[key], "entered"
+            elif key in saved:
+                ticker, source = saved[key], "saved"
+            else:
+                ticker = item.get("suggested_ticker")
+                source = "name" if ticker else None
+            item["ticker"] = ticker or None
+            item["ticker_source"] = source
+            item["skipped"] = not ticker
+            by_key[key] = item["ticker"]
+        skipped = [item["investment"] for item in investments if item["skipped"]]
+        parsed["skipped_investments"] = skipped
+        parsed["skipped_rows"] = sum(item["rows"] for item in investments if item["skipped"])
+
+        for txn in parsed.get("transactions") or []:
+            if "_investment_key" in txn:
+                txn["ticker"] = by_key.get(txn["_investment_key"])
+
+        if commit:
+            if overrides:
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    (FIDELITY_401K_TICKERS_KEY, json.dumps({**saved, **overrides}, sort_keys=True)),
+                )
+                conn.commit()
+
+            def kept(row):
+                key = row.pop("_investment_key", None)
+                return key is None or bool(by_key.get(key))
+
+            parsed["transactions"] = [t for t in parsed.get("transactions") or [] if kept(t)]
+            parsed["account_activity"] = [a for a in parsed.get("account_activity") or [] if kept(a)]
+            if not parsed["transactions"]:
+                raise ValueError("Every fund in this 401(k) history is skipped, so there is nothing to import.")
+    finally:
+        conn.close()
+    return parsed
+
+
 def _filter_fidelity_activity_for_profile(parsed, profile_id):
     """Keep one portfolio's account out of a Fidelity All Accounts history file.
 
@@ -12452,6 +12551,7 @@ def api_import_transactions_preview():
         result = TXN_PARSERS[fmt](path, f.filename)
         result = _filter_shear_group_result_for_profile(result, profile_id)
         result = _filter_fidelity_activity_for_profile(result, profile_id)
+        result = _apply_401k_investment_tickers(result, request.form.get("investment_tickers"))
         result = normalize_parsed_tickers(result)
         if result.get("format_type") in {"positions_multi", "transactions_multi"}:
             return jsonify(_annotate_multi_account_import(result))
@@ -13994,6 +14094,9 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
             parsed = TXN_PARSERS[fmt](path, f.filename)
             parsed = _filter_shear_group_result_for_profile(parsed, profile_id)
             parsed = _filter_fidelity_activity_for_profile(parsed, profile_id)
+            parsed = _apply_401k_investment_tickers(
+                parsed, request.form.get("investment_tickers"), commit=True,
+            )
             # Before the split conversions: the preview showed, and keyed them
             # by, the normalized symbols.
             parsed = normalize_parsed_tickers(parsed)
@@ -29341,6 +29444,20 @@ def download_fidelity_transactions_template():
         as_attachment=True,
         download_name='fidelity_transactions_template.xlsx',
         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+
+
+@app.route("/api/template/fidelity-401k-download", methods=["GET"])
+def download_fidelity_401k_template():
+    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'fidelity_401k_history_template.csv')
+    if not os.path.exists(template_path):
+        from create_template import create_fidelity_401k_template
+        create_fidelity_401k_template()
+    return send_file(
+        os.path.abspath(template_path),
+        as_attachment=True,
+        download_name='fidelity_401k_history_template.csv',
+        mimetype='text/csv',
     )
 
 

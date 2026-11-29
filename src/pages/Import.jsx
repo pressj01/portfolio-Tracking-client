@@ -73,6 +73,9 @@ const multiAccountSummaryText = (summary = {}) => {
   return `${summary.transactions || 0} transactions, ${summary.buys || 0} buys, ${summary.sells || 0} sells, ${summary.dividends || 0} dividends${activity}`
 }
 
+// The importer's ticker rule (transaction_import.TICKER_RE).
+const IMPORT_TICKER_RE = /^[A-Z][A-Z0-9.\-/]{0,10}$/
+
 const BROKER_FORMAT_KEY = 'portfolio_defaultBrokerImportFormat'
 
 // The Export page ships holdings and transactions in one workbook. Only the
@@ -522,6 +525,9 @@ export default function Import() {
   // Preview rows (by index) the user chose to import in post-split shares.
   // Empty by default: a split warning never converts anything on its own.
   const [splitConvert, setSplitConvert] = useState({})
+  // Fund name -> ticker for a NetBenefits 401(k) history, whose rows name
+  // funds instead of symbols. Filled from the preview, editable before import.
+  const [investmentTickers, setInvestmentTickers] = useState({})
   const [txnImporting, setTxnImporting] = useState(false)
   const [txnNavOnly, setTxnNavOnly] = useState(false)
   // Account key -> portfolio id (or 'new' / 'skip') for multi-account files
@@ -784,7 +790,29 @@ export default function Import() {
   const currentProfileRecordId = currentProfile?.id ?? null
   const currentProfileBrokerSource = currentProfile?.broker_source || ''
   const txnNeedsPositionsAck = needsPositionsSnapshotFirst(txnFormat) && !hasPositions && !txnIsMultiTransactionFormat
-  const txnImportBlocked = txnNeedsPositionsAck && !txnOrderAck
+  const txnPlanInvestments = txnPreview?.source_variant === 'fidelity_401k' ? (txnPreview.investments || []) : []
+  // A blank ticker skips that fund; only a mistyped one, or skipping them all, blocks the import.
+  const planTicker = (item) => (investmentTickers[item.investment] || '').trim().toUpperCase()
+  const txnPlanSkipped = txnPlanInvestments.filter((item) => !planTicker(item))
+  const txnPlanTickersInvalid = txnPlanInvestments.some(
+    (item) => planTicker(item) && !IMPORT_TICKER_RE.test(planTicker(item)),
+  )
+  const txnPlanAllSkipped = txnPlanInvestments.length > 0 && txnPlanSkipped.length === txnPlanInvestments.length
+  const txnPlanTickersMissing = txnPlanTickersInvalid || txnPlanAllSkipped
+  const txnImportBlocked = (txnNeedsPositionsAck && !txnOrderAck) || txnPlanTickersMissing
+
+  const setPlanInvestmentTicker = (item, value) => {
+    const ticker = value.toUpperCase()
+    setInvestmentTickers((prev) => ({ ...prev, [item.investment]: ticker }))
+    // Show the entered ticker in the preview rows straight away; the import
+    // applies the same mapping on the server.
+    setTxnPreview((prev) => prev && ({
+      ...prev,
+      transactions: (prev.transactions || []).map((t) => (
+        t._investment_key === item.key ? { ...t, ticker: ticker.trim() || null } : t
+      )),
+    }))
+  }
 
   const resetState = () => {
     setFile(null)
@@ -1168,6 +1196,10 @@ export default function Import() {
 
   const handleDownloadFidelityTransactionsTemplate = () => {
     window.open(`${API_BASE}/api/template/fidelity-transactions-download`, '_blank')
+  }
+
+  const handleDownloadFidelity401kTemplate = () => {
+    window.open(`${API_BASE}/api/template/fidelity-401k-download`, '_blank')
   }
 
   const handleDownloadRobinhoodHoldingsTemplate = () => {
@@ -1822,9 +1854,13 @@ export default function Import() {
           {txnFormat === 'fidelity_transactions' && (
             <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
               <strong>Fidelity transactions template available:</strong> the downloadable XLSX keeps the transaction header row where this parser expects it and only includes the fields this importer reads. CSV exports with the same fields are also supported. Deposits, withdrawals, and transfers in the file are also kept for the Dashboard&apos;s Account Alpha, so export every activity type for the full date range.
-              <div style={{ marginTop: '0.75rem' }}>
+              {' '}Workplace plan history from NetBenefits (401(k), 403(b): Date, Investment, Transaction Type, Shares/Unit, Amount) is recognized too; the preview asks for each fund&apos;s ticker. The 401(k) history template shows that layout.
+              <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <button className="btn btn-secondary" onClick={handleDownloadFidelityTransactionsTemplate}>
                   Download Fidelity Transactions Template
+                </button>
+                <button className="btn btn-secondary" onClick={handleDownloadFidelity401kTemplate}>
+                  Download Fidelity 401(k) History Template
                 </button>
               </div>
             </div>
@@ -1970,6 +2006,9 @@ export default function Import() {
                   const data = await res.json()
                   if (!res.ok) throw new Error(data.error || 'Preview failed')
                   setSplitConvert({})
+                  setInvestmentTickers(Object.fromEntries(
+                    (data.investments || []).map((item) => [item.investment, item.ticker || '']),
+                  ))
                   setTxnPreview(data)
                   if (data.as_of) {
                     setNavSnapshotDate(data.as_of)
@@ -2024,6 +2063,11 @@ export default function Import() {
                   if (txnIsMultiAccount) formData.append('account_map', JSON.stringify(txnAccountMap))
                   const splitConversions = (txnPreview?.split_warnings || []).filter((w) => splitConvert[w.index])
                   if (splitConversions.length) formData.append('split_conversions', JSON.stringify(splitConversions))
+                  if (txnPlanInvestments.length) {
+                    formData.append('investment_tickers', JSON.stringify(Object.fromEntries(
+                      txnPlanInvestments.map((item) => [item.investment, (investmentTickers[item.investment] || '').trim().toUpperCase()]),
+                    )))
+                  }
                   try {
                     await waitForRefreshBeforeImport()
                     const res = await pf(`/api/import/transactions`, { method: 'POST', body: formData })
@@ -2433,6 +2477,64 @@ export default function Import() {
                   </>
                 )}
               </div>
+
+              {txnPlanInvestments.length > 0 && (
+                <div className={`alert ${txnPlanTickersMissing ? 'alert-warning' : 'alert-info'}`} style={{ marginBottom: '0.75rem' }}>
+                  <strong>401(k) plan history:</strong> NetBenefits names each fund instead of giving its symbol,
+                  so enter the ticker each fund should import under. Leave a fund blank to skip it (for example a
+                  stable value fund or collective trust with no ticker): its trades, and the contributions and fees
+                  booked to it, are left out. Tickers and skips are remembered for this plan&apos;s next import.
+                  <table className="data-table" style={{ fontSize: '0.8rem', marginTop: '0.6rem' }}>
+                    <thead>
+                      <tr>
+                        <th>Investment</th>
+                        <th style={{ textAlign: 'right' }}>Rows</th>
+                        <th>Ticker</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {txnPlanInvestments.map((item) => {
+                        const value = investmentTickers[item.investment] || ''
+                        const skipped = !value.trim()
+                        const valid = skipped || IMPORT_TICKER_RE.test(value.trim().toUpperCase())
+                        return (
+                          <tr key={item.key} style={skipped ? { opacity: 0.6 } : undefined}>
+                            <td>{item.investment}</td>
+                            <td style={{ textAlign: 'right' }}>{item.rows}</td>
+                            <td>
+                              <input
+                                type="text"
+                                value={value}
+                                onChange={(e) => setPlanInvestmentTicker(item, e.target.value)}
+                                placeholder="blank = skip"
+                                aria-label={`Ticker for ${item.investment}`}
+                                aria-invalid={!valid}
+                                maxLength={11}
+                                style={{ width: '7rem', textTransform: 'uppercase' }}
+                              />
+                              {skipped && <span style={{ marginLeft: '0.4rem' }}>Skipped</span>}
+                              {!skipped && item.ticker_source === 'saved' && value === item.ticker && (
+                                <span style={{ marginLeft: '0.4rem', opacity: 0.75 }}>saved</span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                  {txnPlanSkipped.length > 0 && !txnPlanAllSkipped && (
+                    <div style={{ marginTop: '0.4rem' }}>
+                      Skipping {txnPlanSkipped.length} fund{txnPlanSkipped.length === 1 ? '' : 's'} ({txnPlanSkipped.reduce((sum, item) => sum + (item.rows || 0), 0)} rows): {txnPlanSkipped.map((item) => item.investment).join(', ')}.
+                    </div>
+                  )}
+                  {txnPlanTickersInvalid && (
+                    <div style={{ marginTop: '0.4rem' }}>A ticker is a letter, then up to 10 letters, digits, dots or dashes. Fix the highlighted entry, or clear it to skip that fund.</div>
+                  )}
+                  {txnPlanAllSkipped && (
+                    <div style={{ marginTop: '0.4rem' }}>Every fund is skipped, so there is nothing to import. Enter a ticker for at least one fund.</div>
+                  )}
+                </div>
+              )}
 
               {(txnPreview.split_warnings || []).length > 0 && (
                 <div className="alert alert-warning" style={{ marginBottom: '0.75rem' }}>
