@@ -237,6 +237,33 @@ class TransactionImportParserTest(unittest.TestCase):
         self.assertIn("DRIP", buys[0]["notes"])
         self.assertEqual(result["summary"]["filtered"], 0)
 
+    def test_schwab_cash_return_of_capital_special_and_short_term_gain_are_dividends(self):
+        # These used to fall through to account activity, outside dividend
+        # history: STRC pays return of capital, CSWC a quarterly special.
+        content = "\n".join([
+            "Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount",
+            "11/14/2026,Return Of Capital,STRC,STRATEGY INC VAR RATE SER A PERP STR,,,,$9.00",
+            "09/25/2026,Special Dividend,CSWC,CAPITAL SOUTHWEST CORP,,,,$30.00",
+            "09/25/2026,Cash Dividend,CSWC,CAPITAL SOUTHWEST CORP,,,,$120.00",
+            "12/27/2024,Short Term Cap Gain,MAXI,SIMPLIFY BITCOIN STRATEGY PLUS,,,,$2.25",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "schwab-distributions.csv"
+            path.write_text(content, encoding="utf-8")
+            result = parse_schwab_transactions_csv(str(path), path.name)
+
+        self.assertEqual(
+            [(t["type"], t["ticker"], t["date"], t["dividend_amount"], t["notes"]) for t in result["transactions"]],
+            [
+                ("DIVIDEND", "STRC", "2026-11-14", 9.0, "Return Of Capital"),
+                ("DIVIDEND", "CSWC", "2026-09-25", 30.0, "Special Dividend"),
+                ("DIVIDEND", "CSWC", "2026-09-25", 120.0, "Cash Dividend"),
+                ("DIVIDEND", "MAXI", "2024-12-27", 2.25, "Short Term Cap Gain"),
+            ],
+        )
+        self.assertEqual(result["account_activity"], [])
+        self.assertEqual(result["summary"]["dividends"], 4)
+
     def test_schwab_captures_optional_account_activity_without_changing_trades(self):
         content = "\n".join([
             "Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount",
