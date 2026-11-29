@@ -1972,8 +1972,10 @@ export default function Import() {
                   setTxnPreview(data)
                   if (data.as_of) {
                     setNavSnapshotDate(data.as_of)
+                    // Only a file dated before today defaults to Record NAV only;
+                    // importing an older snapshot would replace current holdings.
                     if (
-                      data.as_of !== dateInputToday
+                      data.as_of !== dateInputToday()
                       && (data.format_type === 'positions' || data.format_type === 'positions_multi')
                       && data.source_format !== 'interactive_brokers'
                     ) {
