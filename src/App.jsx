@@ -11,6 +11,7 @@ import MenuOrderProvider, { useMenuOrder } from './context/MenuOrderContext'
 import TickerResearchProvider from './context/TickerResearchContext'
 import CommandPalette from './components/CommandPalette'
 import HiddenPageBanner from './components/HiddenPageBanner'
+import PendingRequestsIndicator from './components/PendingRequestsIndicator'
 import AdviceAcknowledgement from './components/AdviceAcknowledgement'
 import LicenseGate from './components/LicenseGate'
 import { NotFinancialAdviceBanner } from './components/NotFinancialAdviceNotice'
@@ -162,6 +163,7 @@ function AppFrame() {
   return (
     <TickerResearchProvider>
       <AppHeader />
+      <PendingRequestsIndicator />
       <AdviceAcknowledgement />
       <HiddenPageBanner />
       <CommandPalette />
