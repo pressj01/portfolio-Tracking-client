@@ -122,5 +122,68 @@ class SchwabDistributionMoveTest(unittest.TestCase):
         self.assertEqual(self.payments(), expected)
 
 
+class OlderImportCopiesTest(SchwabDistributionMoveTest):
+    """Activity copies of actions an older importer also recorded as dividends.
+
+    The shapes older Schwab imports left behind: the payment's notes are the
+    security's name rather than the actions, and the dividend is also in
+    account activity. Those copies must not be added a second time.
+    """
+
+    def setUp(self):
+        super().setUp()
+        conn = self.connect()
+        conn.execute("DELETE FROM dividend_payments")
+        conn.execute("DELETE FROM account_activity")
+        for ticker, day, amount in (
+            ("AAAA", "2026-02-13", 60.00),   # exactly the activity copy
+            ("BBBB", "2026-03-06", 40.00),   # regular + the special below
+            ("CCCC", "2026-02-26", 50.00),   # the cash dividend only
+        ):
+            conn.execute(
+                "INSERT INTO dividend_payments (ticker, profile_id, payment_date, amount, source, notes) "
+                "VALUES (?, 2, ?, ?, 'schwab', ?)",
+                (ticker, day, amount, f"{ticker} INC"),
+            )
+        for index, (ticker, day, amount, raw_type) in enumerate((
+            ("AAAA", "2026-02-13", 60.00, "Qualified Dividend"),
+            ("BBBB", "2026-03-06", 6.00, "Special Qual Div"),
+            ("CCCC", "2026-02-26", 25.00, "Return Of Capital"),
+            # No payment on file for this one at all: it moves.
+            ("DDDD", "2026-05-08", 12.50, "Qualified Dividend"),
+        )):
+            conn.execute(
+                "INSERT INTO account_activity (profile_id, activity_date, activity_type, direction, "
+                "performance_treatment, amount, currency, ticker, raw_type, source_format, dedupe_hash) "
+                "VALUES (2, ?, 'DISTRIBUTION', 'IN', 'INCOME', ?, 'USD', ?, ?, 'schwab_transactions', ?)",
+                (day, amount, ticker, raw_type, f"old-{index}"),
+            )
+        conn.commit()
+        conn.close()
+
+    def test_moves_once_without_counting_anything_twice(self):
+        moved, backups = self.move()
+        self.assertEqual(moved, {2: {"AAAA", "BBBB", "CCCC", "DDDD"}})
+        self.assertEqual(backups, 1)
+        amounts = {(row[0], row[1]): row[2] for row in self.payments()}
+        self.assertEqual(amounts, {
+            ("AAAA", "2026-02-13"): 60.00,
+            ("BBBB", "2026-03-06"): 40.00,
+            ("CCCC", "2026-02-26"): 75.00,
+            ("DDDD", "2026-05-08"): 12.50,
+        })
+        conn = self.connect()
+        try:
+            left = conn.execute("SELECT COUNT(*) FROM account_activity").fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(left, 0)
+        self.assertEqual(self.move(), ({}, 0))
+
+    def test_newly_recorded_actions_are_importer_dividend_actions(self):
+        for action in app_module._SCHWAB_NEWLY_DIVIDEND_ACTIONS:
+            self.assertTrue(app_module.is_schwab_dividend_action(action), action)
+
+
 if __name__ == "__main__":
     unittest.main()

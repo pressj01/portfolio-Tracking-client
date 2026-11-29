@@ -10452,6 +10452,11 @@ def _store_imported_dividend_totals(conn, ticker, profile_id, source):
     )
 
 
+# The cash distribution actions the Schwab importer used to leave in account
+# activity and now records as dividends (transaction_import._SCHWAB_DIVIDEND_ACTIONS).
+_SCHWAB_NEWLY_DIVIDEND_ACTIONS = frozenset({"return of capital", "special dividend", "short term cap gain"})
+
+
 def _move_schwab_distribution_activity(conn, before_write=None):
     """Move Schwab distributions stored as account activity into dividend history.
 
@@ -10463,7 +10468,9 @@ def _move_schwab_distribution_activity(conn, before_write=None):
     moves the rows earlier imports left behind the way a re-import would:
     summed per ticker and day, added to that day's payment when one exists,
     and removed from account activity. A payment whose notes already name the
-    action already includes it, so only the activity copy goes.
+    action already includes it, so only the activity copy goes. So does the
+    activity copy of an action that was already imported as a dividend
+    (a "Qualified Dividend" an older importer also stored as activity).
 
     ``before_write`` runs once, before the first change (the startup caller
     takes a database backup there). Returns {profile_id: {tickers}} moved.
@@ -10515,9 +10522,15 @@ def _move_schwab_distribution_activity(conn, before_write=None):
         else:
             payment_id = payment["id"]
             noted = {part.strip().lower() for part in str(payment["notes"] or "").split(";")}
+            # Only the actions the importer newly records can be missing from
+            # a payment already on file. Any other dividend action was already
+            # imported as a dividend, so its activity row is a stale copy an
+            # older importer left: that day's payment includes it even when an
+            # older import's notes name the security rather than the action.
             extra = sum(
                 float(row["amount"]) for row in rows
-                if str(row["raw_type"]).strip().lower() not in noted
+                if str(row["raw_type"]).strip().lower() in _SCHWAB_NEWLY_DIVIDEND_ACTIONS
+                and str(row["raw_type"]).strip().lower() not in noted
             )
             if extra:
                 conn.execute(
