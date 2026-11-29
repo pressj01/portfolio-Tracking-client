@@ -10624,7 +10624,7 @@ def _refresh_ticker_dedupe_hashes(conn, ticker, profile_ids):
 
 
 def _repair_slash_tickers(conn):
-    """Rename stored share-class tickers such as BRK/B to BRK-B.
+    """Rename stored share-class tickers such as BRK/B to BRKB, BF/B to BF-B.
 
     Imports used to keep Schwab's slash spelling, and a slash cannot travel in
     the per-ticker URLs, so those positions could not be edited, renamed,

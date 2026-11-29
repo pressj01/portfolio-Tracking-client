@@ -50,8 +50,8 @@ _PARSED_TICKER_KEYS = frozenset({"ticker", "suggested_ticker"})
 def normalize_parsed_tickers(parsed):
     """Store share classes one way throughout a parse result.
 
-    BRK/B, BRK.B and BRK-B all become BRKB; any other slash becomes a hyphen
-    (see market_symbols.stored_symbol_for_ticker).
+    BRK/B becomes BRKB and any other slash a hyphen; spellings without a slash
+    are kept (see market_symbols.stored_symbol_for_ticker).
 
     Every parser's output passes through here before it is previewed or saved,
     whatever its shape: flat position and transaction lists, per-account blocks
