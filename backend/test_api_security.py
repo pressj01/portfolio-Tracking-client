@@ -98,7 +98,10 @@ class ResolveTokenTest(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), token)
             self.assertGreaterEqual(len(token), 32)
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            if os.name == "posix":
+                # Windows has no owner-only mode bits (os.stat reports 0o666);
+                # there the file takes its folder's permissions.
+                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
             self.assertEqual(os.environ[api_security.TOKEN_ENV], token)
 
 
