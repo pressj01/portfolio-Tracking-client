@@ -9252,9 +9252,21 @@ def _holding_payload_subcategory_id(conn, profile_id, category_id, data):
         "SELECT category_id FROM subcategories WHERE id = ? AND profile_id = ?",
         (subcategory_id, profile_id),
     ).fetchone()
-    if not owner or int(owner["category_id"]) != int(category_id):
+    if owner and int(owner["category_id"]) == int(category_id):
+        return subcategory_id
+    # An aggregate lists each combined sub-category under one member account's
+    # id (_combined_category_view); the account being edited keeps its own
+    # sub-category of the same name.
+    named = conn.execute("SELECT name FROM subcategories WHERE id = ?", (subcategory_id,)).fetchone()
+    if not named:
         return None
-    return subcategory_id
+    row = conn.execute(
+        "SELECT id FROM subcategories "
+        "WHERE category_id = ? AND profile_id = ? AND lower(name) = lower(?) "
+        "ORDER BY id LIMIT 1",
+        (category_id, profile_id, named["name"]),
+    ).fetchone()
+    return int(row["id"]) if row else None
 
 
 def _apply_holding_category_payload(conn, profile_id, ticker, data, *, force=False):
@@ -37007,12 +37019,13 @@ def _subcategory_ticker_set(conn, profile_ids, sub_ids):
     return {r["ticker"] for r in rows}
 
 
-@app.route("/api/categories/data", methods=["GET"])
-def categories_data():
-    """Return categories with assigned tickers, unallocated tickers, and total value."""
-    profile_id = get_profile_id()
-    conn = get_connection()
+def _account_category_view(conn, profile_id):
+    """One account's categories, active holdings, assignments and sub-categories.
 
+    Seeds the account's categories from its holdings' classification types
+    on its first visit. Returns (categories, holdings, assignments,
+    subcategories_by_category), the inputs categories_data builds from.
+    """
     # Auto-seed categories from classification_type on a profile's first visit.
     # The marker is what makes this one-time: gated on the row count alone,
     # deleting every category silently rebuilt them on the very next load.
@@ -37084,18 +37097,6 @@ def categories_data():
            WHERE profile_id = ? AND quantity > 0""",
         (profile_id,),
     ).fetchall()
-    total_value = sum(float(h["current_value"] or 0) for h in all_holdings)
-    total_monthly_income = sum(float(h["approx_monthly_income"] or 0) for h in all_holdings)
-    weekly_value = sum(
-        float(h["current_value"] or 0)
-        for h in all_holdings
-        if str(h["div_frequency"] or "").strip().upper() in {"W", "52", "WEEKLY"}
-    )
-    weekly_income = sum(
-        float(h["approx_monthly_income"] or 0)
-        for h in all_holdings
-        if str(h["div_frequency"] or "").strip().upper() in {"W", "52", "WEEKLY"}
-    )
 
     # Fetch ticker-category assignments
     assignments = conn.execute(
@@ -37117,6 +37118,151 @@ def categories_data():
             "parent_id": s["parent_id"],
             "depth": s["depth"],
         })
+    return cats, all_holdings, assignments, subcats_by_category
+
+
+def _combined_category_view(conn, profile_ids):
+    """Several accounts' categories combined into one view, in the same shapes.
+
+    An aggregate has no categories of its own: each member account keeps its
+    own, and they are edited there. Categories with the same name are one
+    category here, and sub-categories with the same path of names one
+    sub-category; each takes its first account's id, and every account's
+    assignments point at it. A target stands only when every account sets
+    the same one. A holding in several accounts is one row (shares, value and
+    income summed, gain weighted by value), and a ticker filed under
+    different categories goes with the account holding the most of it.
+    Nothing is written, so an aggregate never seeds categories.
+    """
+    if not profile_ids:
+        return [], [], [], {}
+    ph = ",".join("?" * len(profile_ids))
+
+    merged_cats, cat_target, targets = {}, {}, {}
+    for row in conn.execute(
+        f"SELECT id, name, target_pct, sort_order FROM categories WHERE profile_id IN ({ph}) "
+        "ORDER BY sort_order, name, profile_id",
+        list(profile_ids),
+    ):
+        key = str(row["name"] or "").strip().casefold()
+        if key not in merged_cats:
+            merged_cats[key] = {
+                "id": row["id"], "name": row["name"],
+                "target_pct": row["target_pct"], "sort_order": row["sort_order"],
+            }
+        targets.setdefault(key, set()).add(row["target_pct"])
+        cat_target[row["id"]] = merged_cats[key]["id"]
+    for key, cat in merged_cats.items():
+        cat["target_pct"] = next(iter(targets[key])) if len(targets[key]) == 1 else None
+    cats = list(merged_cats.values())
+
+    sub_rows = _subcategory_rows(conn, profile_ids, columns="id, category_id, name, target_pct, sort_order")
+    sub_by_id = {s["id"]: s for s in sub_rows}
+
+    def name_path(sub):
+        names, node, guard = [], sub, 0
+        while node is not None and guard < 1000:
+            names.append(str(node["name"] or "").strip().casefold())
+            node = sub_by_id.get(node["parent_id"]) if node["parent_id"] is not None else None
+            guard += 1
+        return tuple(reversed(names))
+
+    merged_subs, sub_target = {}, {}
+    for sub in sub_rows:  # tree order: a parent comes before its children
+        cat_id = cat_target.get(sub["category_id"])
+        if cat_id is None:
+            continue
+        key = (cat_id, name_path(sub))
+        if key not in merged_subs:
+            merged_subs[key] = {
+                "id": sub["id"], "category_id": cat_id, "name": sub["name"],
+                "target_pct": sub["target_pct"], "sort_order": sub["sort_order"],
+                "parent_id": sub_target.get(sub["parent_id"]),
+            }
+        sub_target[sub["id"]] = merged_subs[key]["id"]
+    subcats_by_category = {}
+    for sub in _subcategory_tree_order(merged_subs.values()):
+        subcats_by_category.setdefault(sub["category_id"], []).append({
+            key: sub[key] for key in ("id", "name", "target_pct", "sort_order", "parent_id", "depth")
+        })
+
+    holdings, held_value, gain_weight = {}, {}, {}
+    for row in conn.execute(
+        f"""SELECT profile_id, ticker, description, classification_type, quantity, current_price,
+                   current_value, approx_monthly_income, current_annual_yield, div_frequency,
+                   nav_erosion_scope, gain_or_loss_percentage
+              FROM all_account_info
+             WHERE profile_id IN ({ph}) AND quantity > 0
+             ORDER BY profile_id""",
+        list(profile_ids),
+    ):
+        ticker, value = row["ticker"], float(row["current_value"] or 0)
+        held_value[(ticker, row["profile_id"])] = value
+        holding = holdings.get(ticker)
+        if holding is None:
+            holding = holdings[ticker] = dict(row)
+            holding.update(quantity=0.0, current_value=0.0, approx_monthly_income=0.0)
+        for key in ("description", "classification_type", "div_frequency", "nav_erosion_scope"):
+            if holding[key] in (None, ""):
+                holding[key] = row[key]
+        holding["quantity"] += float(row["quantity"] or 0)
+        holding["current_value"] += value
+        holding["approx_monthly_income"] += float(row["approx_monthly_income"] or 0)
+        gain_weight[ticker] = gain_weight.get(ticker, 0.0) + float(row["gain_or_loss_percentage"] or 0) * value
+    for ticker, holding in holdings.items():
+        value = holding["current_value"]
+        holding["gain_or_loss_percentage"] = gain_weight[ticker] / value if value else 0
+        if holding["quantity"]:
+            holding["current_price"] = value / holding["quantity"]
+
+    chosen = {}
+    for row in conn.execute(
+        f"SELECT ticker, category_id, subcategory_id, profile_id FROM ticker_categories WHERE profile_id IN ({ph})",
+        list(profile_ids),
+    ):
+        cat_id = cat_target.get(row["category_id"])
+        if cat_id is None:
+            continue
+        weight = held_value.get((row["ticker"], row["profile_id"]), -1.0)
+        if row["ticker"] not in chosen or weight > chosen[row["ticker"]][0]:
+            chosen[row["ticker"]] = (weight, {
+                "ticker": row["ticker"],
+                "category_id": cat_id,
+                "subcategory_id": sub_target.get(row["subcategory_id"]),
+            })
+    assignments = [assignment for _weight, assignment in chosen.values()]
+    return cats, list(holdings.values()), assignments, subcats_by_category
+
+
+@app.route("/api/categories/data", methods=["GET"])
+def categories_data():
+    """Return categories with assigned tickers, unallocated tickers, and total value.
+
+    On an aggregate, its member accounts' categories are combined by name
+    (see _combined_category_view).
+    """
+    profile_id = get_profile_id()
+    conn = get_connection()
+    aggregate_id = _request_aggregate_id()
+    if aggregate_id is not None:
+        cats, all_holdings, assignments, subcats_by_category = _combined_category_view(
+            conn, _get_aggregate_member_profile_ids(conn, aggregate_id),
+        )
+    else:
+        cats, all_holdings, assignments, subcats_by_category = _account_category_view(conn, profile_id)
+    total_value = sum(float(h["current_value"] or 0) for h in all_holdings)
+    total_monthly_income = sum(float(h["approx_monthly_income"] or 0) for h in all_holdings)
+    weekly_value = sum(
+        float(h["current_value"] or 0)
+        for h in all_holdings
+        if str(h["div_frequency"] or "").strip().upper() in {"W", "52", "WEEKLY"}
+    )
+    weekly_income = sum(
+        float(h["approx_monthly_income"] or 0)
+        for h in all_holdings
+        if str(h["div_frequency"] or "").strip().upper() in {"W", "52", "WEEKLY"}
+    )
+
     # Build response
     holding_map = {h["ticker"]: h for h in all_holdings}
     categories = []

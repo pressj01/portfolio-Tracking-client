@@ -599,7 +599,7 @@ export default function HoldingTargets() {
       <div><h1>Holding Targets</h1><p>Plan ticker-level buys and sales, then preview how allocation and portfolio income change together.</p></div>
       <div className="holding-targets-links"><NavLink className="btn btn-secondary" to="/categories">Category & Subcategory Targets</NavLink><NavLink className="btn btn-secondary" to="/rebalance-wizard">Rebalance Wizard</NavLink></div>
     </div>
-    {isAggregate && <div className="info-banner">Targets are saved for this aggregate view. Category assignments come from its primary portfolio.</div>}
+    {isAggregate && <div className="info-banner">Targets are saved for this aggregate view. Categories combine its accounts&apos; categories of the same name; assign them on each account.</div>}
     <div className="card holding-target-controls">
       <div><label>Set every holding to</label><div className="holding-target-inline"><input type="number" min="0" max="100" step="0.1" value={globalTarget} onChange={e => setGlobalTarget(e.target.value)} /><span>% of portfolio</span><button className="btn btn-primary" onClick={applyGlobal}>Apply</button></div></div>
       <div className="holding-target-entrymode">
