@@ -2,9 +2,10 @@
 
 A slash cannot travel in the per-ticker URLs, so a holding stored as BRK/B
 could not be edited, renamed, deleted or researched. Imports now store
-Berkshire as Fidelity's BRKB, so one stock is one symbol across accounts, and
-any other slash as a hyphen (BF/B -> BF-B). A startup repair renames what
-earlier imports stored with a slash.
+Schwab's BRK/B as Fidelity's BRKB, so one stock is one symbol across those
+accounts, and any other slash as a hyphen (BF/B -> BF-B); spellings without a
+slash are kept. A startup repair renames what earlier imports stored with a
+slash.
 """
 
 import io
@@ -20,17 +21,23 @@ import config
 import database
 import test_schwab_all_accounts_import as schwab
 from market_symbols import stored_symbol_for_ticker, yahoo_symbol_for_ticker
-from transaction_identity import equity_dedupe_hash
+from transaction_identity import equity_dedupe_hash, insert_equity_transaction
 from transaction_import import normalize_parsed_tickers, parse_schwab_csv
 
 
 class StoredSymbolTest(unittest.TestCase):
-    def test_every_berkshire_spelling_is_stored_as_fidelity_writes_it(self):
-        for ticker in (" brk/b ", "BRK.B", "BRK-B", "BRK B", "BRKB"):
+    def test_schwabs_berkshire_is_stored_as_fidelity_writes_it(self):
+        for ticker in (" brk/b ", "BRK/B", "BRKB"):
             self.assertEqual(stored_symbol_for_ticker(ticker), "BRKB", ticker)
         self.assertEqual(stored_symbol_for_ticker("BRK/A"), "BRKA")
         # ...and is still asked of Yahoo the way Yahoo spells it.
         self.assertEqual(yahoo_symbol_for_ticker("BRKB"), "BRK-B")
+
+    def test_berkshire_spellings_without_a_slash_are_kept(self):
+        # Databases already hold these, and the duplicate check keys a trade by
+        # its ticker: respelling them would re-add trades from an earlier file.
+        for ticker in ("BRK.B", "BRK-B", "BRK B", "BRK-A", "BRK.A"):
+            self.assertEqual(stored_symbol_for_ticker(ticker), ticker)
 
     def test_any_other_slash_becomes_yahoos_hyphen(self):
         self.assertEqual(stored_symbol_for_ticker("BF/B"), "BF-B")
@@ -53,7 +60,7 @@ class NormalizeParsedTickersTest(unittest.TestCase):
         }
         normalize_parsed_tickers(parsed)
         self.assertEqual(parsed["positions"][0], {"ticker": "BRKB", "description": "A/B TESTING FUND"})
-        self.assertEqual(parsed["positions"][1]["ticker"], "BRKB")
+        self.assertEqual(parsed["positions"][1]["ticker"], "BRK.B")
         self.assertEqual(parsed["accounts"][0]["positions"][0]["ticker"], "BF-B")
         self.assertEqual(parsed["accounts"][0]["transactions"][0]["ticker"], "SPYI")
         self.assertEqual(parsed["investments"][0]["ticker"], "LEN-B")
@@ -281,6 +288,44 @@ class RepairSlashTickersTest(_DatabaseTest):
         # to keep; only an unusable slash is renamed for them.
         self._seed([self._holding(2, "BRKB", 5), self._holding(3, "BRK-B", 5)])
         self.assertEqual(self._repair(), ([], []))
+
+
+class ExistingSpellingReimportTest(_DatabaseTest):
+    """A trade an earlier import stored as BRK-B is still found by a re-import."""
+
+    HISTORY = (
+        "Run Date,Action,Symbol,Description,Type,Price ($),Quantity,Commission ($),Fees ($),Amount ($)\n"
+        "03/14/2024,YOU BOUGHT BERKSHIRE HATHAWAY INC CLASS B (BRK-B) (Cash),BRK-B,"
+        "BERKSHIRE HATHAWAY INC CLASS B,Cash,400,10,,,-4000\n"
+    )
+
+    def test_reimporting_a_brk_b_trade_adds_nothing(self):
+        conn = self._get_connection()
+        conn.execute(
+            "INSERT INTO profiles (id, name, broker_source, include_in_owner, display_order) "
+            "VALUES (4, 'Fidelity Brokerage', 'fidelity', 1, 4)"
+        )
+        insert_equity_transaction(
+            conn, "BRK-B", 4, "BUY", "2024-03-14", 10.0, 400.0,
+            notes="BERKSHIRE HATHAWAY INC CLASS B",
+        )
+        conn.commit()
+        conn.close()
+
+        res = self.client.post(
+            "/api/import/transactions?profile_id=4",
+            data={
+                "file": (io.BytesIO(self.HISTORY.encode("utf-8")), "History.csv"),
+                "format": "fidelity_transactions",
+            },
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(res.status_code, 200, res.get_json())
+        self.assertEqual(
+            self._rows("SELECT ticker, shares FROM transactions WHERE profile_id = 4"),
+            [("BRK-B", 10.0)],
+        )
 
 
 if __name__ == "__main__":
