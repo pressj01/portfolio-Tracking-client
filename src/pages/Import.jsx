@@ -76,6 +76,25 @@ const multiAccountSummaryText = (summary = {}) => {
 // The importer's ticker rule (transaction_import.TICKER_RE).
 const IMPORT_TICKER_RE = /^[A-Z][A-Z0-9.\-/]{0,10}$/
 
+// Files whose rows need a ticker chosen per security before they import
+// (app.py _INVESTMENT_TICKER_TABLES), by the preview's source_variant.
+const INVESTMENT_TABLE_COPY = {
+  fidelity_401k: {
+    title: '401(k) plan history',
+    intro: 'NetBenefits names each fund instead of giving its symbol, so enter the ticker each fund should import under. Leave a fund blank to skip it (for example a stable value fund or collective trust with no ticker): its trades, and the contributions and fees booked to it, are left out. Tickers and skips are remembered for this plan\'s next import.',
+    itemLabel: 'Investment',
+    tickerLabel: 'Ticker',
+    noun: 'fund',
+  },
+  rbc: {
+    title: 'US listings for RBC symbols',
+    intro: 'This app keeps every amount in USD and prices holdings from Yahoo, so each RBC symbol imports under the US ticker for the same shares. Suggestions are checked against RBC\'s CAD price at the current USD/CAD rate. Correct any that are wrong, or leave one blank to skip that holding with its trades and dividends. Your choices are remembered for the next RBC import.',
+    itemLabel: 'RBC symbol',
+    tickerLabel: 'US ticker',
+    noun: 'holding',
+  },
+}
+
 const BROKER_FORMAT_KEY = 'portfolio_defaultBrokerImportFormat'
 
 // The Export page ships holdings and transactions in one workbook. Only the
@@ -525,8 +544,10 @@ export default function Import() {
   // Preview rows (by index) the user chose to import in post-split shares.
   // Empty by default: a split warning never converts anything on its own.
   const [splitConvert, setSplitConvert] = useState({})
-  // Fund name -> ticker for a NetBenefits 401(k) history, whose rows name
-  // funds instead of symbols. Filled from the preview, editable before import.
+  // Security key -> ticker for files whose rows need a ticker chosen per
+  // security: a NetBenefits 401(k) history names funds, and RBC Direct
+  // Investing gives Toronto symbols that import under their US listings.
+  // Filled from the preview, editable before import.
   const [investmentTickers, setInvestmentTickers] = useState({})
   const [txnImporting, setTxnImporting] = useState(false)
   const [txnNavOnly, setTxnNavOnly] = useState(false)
@@ -790,9 +811,11 @@ export default function Import() {
   const currentProfileRecordId = currentProfile?.id ?? null
   const currentProfileBrokerSource = currentProfile?.broker_source || ''
   const txnNeedsPositionsAck = needsPositionsSnapshotFirst(txnFormat) && !hasPositions && !txnIsMultiTransactionFormat
-  const txnPlanInvestments = txnPreview?.source_variant === 'fidelity_401k' ? (txnPreview.investments || []) : []
-  // A blank ticker skips that fund; only a mistyped one, or skipping them all, blocks the import.
-  const planTicker = (item) => (investmentTickers[item.investment] || '').trim().toUpperCase()
+  const txnPlanTable = INVESTMENT_TABLE_COPY[txnPreview?.source_variant] || null
+  const txnPlanInvestments = txnPlanTable ? (txnPreview.investments || []) : []
+  const txnPlanNoun = txnPlanTable?.noun || 'fund'
+  // A blank ticker skips that security; only a mistyped one, or skipping them all, blocks the import.
+  const planTicker = (item) => (investmentTickers[item.key] || '').trim().toUpperCase()
   const txnPlanSkipped = txnPlanInvestments.filter((item) => !planTicker(item))
   const txnPlanTickersInvalid = txnPlanInvestments.some(
     (item) => planTicker(item) && !IMPORT_TICKER_RE.test(planTicker(item)),
@@ -803,14 +826,16 @@ export default function Import() {
 
   const setPlanInvestmentTicker = (item, value) => {
     const ticker = value.toUpperCase()
-    setInvestmentTickers((prev) => ({ ...prev, [item.investment]: ticker }))
+    setInvestmentTickers((prev) => ({ ...prev, [item.key]: ticker }))
     // Show the entered ticker in the preview rows straight away; the import
     // applies the same mapping on the server.
+    const retag = (rows) => rows && rows.map((row) => (
+      row._investment_key === item.key ? { ...row, ticker: ticker.trim() || null } : row
+    ))
     setTxnPreview((prev) => prev && ({
       ...prev,
-      transactions: (prev.transactions || []).map((t) => (
-        t._investment_key === item.key ? { ...t, ticker: ticker.trim() || null } : t
-      )),
+      transactions: retag(prev.transactions),
+      positions: retag(prev.positions),
     }))
   }
 
@@ -1216,6 +1241,14 @@ export default function Import() {
 
   const handleDownloadInteractiveBrokersTransactionsTemplate = () => {
     window.open(`${API_BASE}/api/template/interactive-brokers-transactions-download`, '_blank')
+  }
+
+  const handleDownloadRbcHoldingsTemplate = () => {
+    window.open(`${API_BASE}/api/template/rbc-holdings-download`, '_blank')
+  }
+
+  const handleDownloadRbcActivityTemplate = () => {
+    window.open(`${API_BASE}/api/template/rbc-activity-download`, '_blank')
   }
 
   const handleDownloadWatchlistTemplate = () => {
@@ -1719,6 +1752,10 @@ export default function Import() {
                     ? <>Import every Shear Group account from one combined <strong>Activity CSV or Excel</strong> export. Preview uses the same account mapping as the All Accounts Positions import.</>
                   : txnFormat === 'interactive_brokers'
                     ? <>Import current positions from an Interactive Brokers <strong>Activity Statement CSV</strong>. In IBKR, go to Performance &amp; Reports {'>'} Statements, generate an Activity Statement, and download CSV. The importer reads the Open Positions section for shares and cost basis, converts non-USD rows, and skips option contracts.</>
+                  : txnFormat === 'rbc'
+                    ? <>Import current holdings from an RBC Direct Investing <strong>Holdings CSV</strong>. In RBC Direct Investing, open Holdings and choose Export. Amounts are converted from CAD to USD at the export&apos;s own exchange rate, and the preview asks which US listing each RBC symbol should import under.</>
+                  : txnFormat === 'rbc_transactions'
+                    ? <>Import history from an RBC Direct Investing <strong>Account Activity CSV</strong>. In RBC Direct Investing, open Account Activity, choose the date range, and choose Export. Imports buys, sells, cash dividends and DRIP reinvestments (with RBC&apos;s DRIP price corrections), converted from CAD to USD at each date&apos;s USD/CAD rate. RBC keeps 15 months of activity, so import Holdings first.</>
                   : txnFormat === 'interactive_brokers_transactions'
                     ? <>Import transaction history from an Interactive Brokers <strong>Transaction History CSV</strong>. In IBKR, go to Performance &amp; Reports {'>'} Transaction History and download CSV. An Activity Statement CSV also works: Trades become buys/sells and Dividends become payments. Imports buys, sells, assignments, cash dividends, payment in lieu, and DRIP reinvestments.</>
                  : <>Import BUY/SELL transactions and dividend payments from your broker or tracking app.
@@ -1726,7 +1763,7 @@ export default function Import() {
             }
           </p>
 
-          {['generic_transactions', 'snowball', 'schwab_transactions', 'etrade_transactions', 'fidelity_transactions', 'robinhood_transactions', 'shear_group_activity', 'shear_group_all_accounts_activity', 'interactive_brokers_transactions'].includes(txnFormat) && (
+          {['generic_transactions', 'snowball', 'schwab_transactions', 'etrade_transactions', 'fidelity_transactions', 'robinhood_transactions', 'shear_group_activity', 'shear_group_all_accounts_activity', 'interactive_brokers_transactions', 'rbc_transactions'].includes(txnFormat) && (
             <div className="alert alert-warning" style={{ marginBottom: '1rem' }}>
               <strong>Partial history warning:</strong> If this file does not cover the full account history
               (e.g. only the last 1–2 years), imported buy/sell transactions will recalculate your share
@@ -1735,7 +1772,7 @@ export default function Import() {
                 {' '}Snowball Analytics exports may also not exactly match the broker's live positions or account value.
               </>)}
               <br /><br />
-              <strong>Recommended approach:</strong> Import a <em>Positions</em> file first (Schwab, E*TRADE, Fidelity, Robinhood, Shear Group, or Interactive Brokers)
+              <strong>Recommended approach:</strong> Import a <em>Positions</em> file first (Schwab, E*TRADE, Fidelity, Robinhood, Shear Group, Interactive Brokers, or RBC Direct Investing)
               to set accurate current holdings, then import transaction history for dividend tracking and
               realized gain records. When a Positions import has been done first, transaction imports store
               history without overwriting your holdings data.
@@ -1913,6 +1950,28 @@ export default function Import() {
             </div>
           )}
 
+          {txnFormat === 'rbc' && (
+            <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+              <strong>RBC Direct Investing holdings template available:</strong> the downloadable CSV matches the Holdings export this importer reads: the balances, whose combined CAD and USD totals set the exchange rate the import converts at, and one row per holding. Options are skipped.
+              <div style={{ marginTop: '0.75rem' }}>
+                <button className="btn btn-secondary" onClick={handleDownloadRbcHoldingsTemplate}>
+                  Download RBC Holdings Template
+                </button>
+              </div>
+            </div>
+          )}
+
+          {txnFormat === 'rbc_transactions' && (
+            <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+              <strong>RBC Direct Investing activity template available:</strong> the downloadable CSV matches the Account Activity export this importer reads for buys, sells, dividends and their reinvestments, withholding tax, and contributions. Amounts convert to USD at each date&apos;s USD/CAD rate.
+              <div style={{ marginTop: '0.75rem' }}>
+                <button className="btn btn-secondary" onClick={handleDownloadRbcActivityTemplate}>
+                  Download RBC Activity Template
+                </button>
+              </div>
+            </div>
+          )}
+
           {txnFormat !== 'generic_transactions' && txnFormat !== 'portfolio_export' && workflowStep !== 'refresh' && !isSnowballFormat(txnFormat) && (
             <div className="form-group" style={{ marginBottom: '1rem' }}>
               <label>Format</label>
@@ -2007,7 +2066,7 @@ export default function Import() {
                   if (!res.ok) throw new Error(data.error || 'Preview failed')
                   setSplitConvert({})
                   setInvestmentTickers(Object.fromEntries(
-                    (data.investments || []).map((item) => [item.investment, item.ticker || '']),
+                    (data.investments || []).map((item) => [item.key, item.ticker || '']),
                   ))
                   setTxnPreview(data)
                   if (data.as_of) {
@@ -2065,7 +2124,7 @@ export default function Import() {
                   if (splitConversions.length) formData.append('split_conversions', JSON.stringify(splitConversions))
                   if (txnPlanInvestments.length) {
                     formData.append('investment_tickers', JSON.stringify(Object.fromEntries(
-                      txnPlanInvestments.map((item) => [item.investment, (investmentTickers[item.investment] || '').trim().toUpperCase()]),
+                      txnPlanInvestments.map((item) => [item.key, (investmentTickers[item.key] || '').trim().toUpperCase()]),
                     )))
                   }
                   try {
@@ -2289,6 +2348,8 @@ export default function Import() {
                     {txnPreview.summary.account_activity > 0 && <> {txnPreview.summary.account_activity} account-level cash/activity records found.</>}
                     {txnPreview.summary.filtered > 0 && <> {txnPreview.summary.filtered} rows filtered out.</>}
                     {txnPreview.summary.drip_detected > 0 && <> {txnPreview.summary.drip_detected} DRIP reinvestments detected.</>}
+                    {txnPreview.summary.drip_reversals_cancelled > 0 && <> {txnPreview.summary.drip_reversals_cancelled} DRIP reinvestment{txnPreview.summary.drip_reversals_cancelled === 1 ? '' : 's'} the broker reversed and rebooked at a corrected price left out.</>}
+                    {txnPreview.currency_note && <> {txnPreview.currency_note}</>}
                   </>
                 )}
               </div>
@@ -2400,6 +2461,7 @@ export default function Import() {
                 {txnPreview.summary.cash != null && Number(txnPreview.summary.cash) !== 0 && (
                   <> Cash: <strong>{formatMoney(txnPreview.summary.cash)}</strong></>
                 )}
+                {txnPreview.currency_note && <> {txnPreview.currency_note}</>}
                 {txnPreview.summary.cash_reported === false && (
                   <> This file lists no cash, so the portfolio&apos;s current cash balance is kept.</>
                 )}
@@ -2480,21 +2542,18 @@ export default function Import() {
 
               {txnPlanInvestments.length > 0 && (
                 <div className={`alert ${txnPlanTickersMissing ? 'alert-warning' : 'alert-info'}`} style={{ marginBottom: '0.75rem' }}>
-                  <strong>401(k) plan history:</strong> NetBenefits names each fund instead of giving its symbol,
-                  so enter the ticker each fund should import under. Leave a fund blank to skip it (for example a
-                  stable value fund or collective trust with no ticker): its trades, and the contributions and fees
-                  booked to it, are left out. Tickers and skips are remembered for this plan&apos;s next import.
+                  <strong>{txnPlanTable.title}:</strong> {txnPlanTable.intro}
                   <table className="data-table" style={{ fontSize: '0.8rem', marginTop: '0.6rem' }}>
                     <thead>
                       <tr>
-                        <th>Investment</th>
+                        <th>{txnPlanTable.itemLabel}</th>
                         <th style={{ textAlign: 'right' }}>Rows</th>
-                        <th>Ticker</th>
+                        <th>{txnPlanTable.tickerLabel}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {txnPlanInvestments.map((item) => {
-                        const value = investmentTickers[item.investment] || ''
+                        const value = investmentTickers[item.key] || ''
                         const skipped = !value.trim()
                         const valid = skipped || IMPORT_TICKER_RE.test(value.trim().toUpperCase())
                         return (
@@ -2516,6 +2575,9 @@ export default function Import() {
                               {!skipped && item.ticker_source === 'saved' && value === item.ticker && (
                                 <span style={{ marginLeft: '0.4rem', opacity: 0.75 }}>saved</span>
                               )}
+                              {item.note && item.ticker_source !== 'saved' && (
+                                <div style={{ marginTop: '0.2rem', opacity: 0.75 }}>{item.note}</div>
+                              )}
                             </td>
                           </tr>
                         )
@@ -2524,14 +2586,14 @@ export default function Import() {
                   </table>
                   {txnPlanSkipped.length > 0 && !txnPlanAllSkipped && (
                     <div style={{ marginTop: '0.4rem' }}>
-                      Skipping {txnPlanSkipped.length} fund{txnPlanSkipped.length === 1 ? '' : 's'} ({txnPlanSkipped.reduce((sum, item) => sum + (item.rows || 0), 0)} rows): {txnPlanSkipped.map((item) => item.investment).join(', ')}.
+                      Skipping {txnPlanSkipped.length} {txnPlanNoun}{txnPlanSkipped.length === 1 ? '' : 's'} ({txnPlanSkipped.reduce((sum, item) => sum + (item.rows || 0), 0)} rows): {txnPlanSkipped.map((item) => item.investment).join(', ')}.
                     </div>
                   )}
                   {txnPlanTickersInvalid && (
-                    <div style={{ marginTop: '0.4rem' }}>A ticker is a letter, then up to 10 letters, digits, dots or dashes. Fix the highlighted entry, or clear it to skip that fund.</div>
+                    <div style={{ marginTop: '0.4rem' }}>A ticker is a letter, then up to 10 letters, digits, dots or dashes. Fix the highlighted entry, or clear it to skip that {txnPlanNoun}.</div>
                   )}
                   {txnPlanAllSkipped && (
-                    <div style={{ marginTop: '0.4rem' }}>Every fund is skipped, so there is nothing to import. Enter a ticker for at least one fund.</div>
+                    <div style={{ marginTop: '0.4rem' }}>Every {txnPlanNoun} is skipped, so there is nothing to import. Enter a ticker for at least one {txnPlanNoun}.</div>
                   )}
                 </div>
               )}

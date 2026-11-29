@@ -2215,7 +2215,7 @@ def _fidelity_activity_account_tag(account_name, account_number):
 #   Date, Investment, Transaction Type, Shares/Unit, Amount ($)
 # There is no symbol (the fund is named, and collective trusts have no public
 # ticker) and no price, so the price is Amount / Shares and the ticker comes
-# from the user, once per fund, at import (see app._apply_401k_investment_tickers);
+# from the user, once per fund, at import (see app._apply_investment_tickers);
 # a fund left without one is skipped.
 # Plans word their transaction types differently, so the direction of each row
 # is read from the sign of Shares/Unit and the words only pick the category.
@@ -3795,6 +3795,8 @@ def _parse_date(raw):
         "%m/%d/%Y %H:%M:%S",
         "%m/%d/%Y %H:%M",
         "%b-%d-%Y",
+        "%B %d, %Y",  # RBC Direct Investing: "November 13, 2026"
+        "%b %d, %Y",
     ):
         try:
             return datetime.strptime(raw, fmt).date()
@@ -4657,6 +4659,450 @@ def parse_interactive_brokers_transactions(file_path, filename):
     return result
 
 
+# ── RBC Direct Investing ──────────────────────────────────────────────────────
+#
+# RBC exports a CAD account: Toronto listings in CAD, and US listings with their
+# prices converted to CAD. The app keeps every amount in USD and prices through
+# Yahoo, where a bare Toronto symbol can be a different US security (PEY is an
+# Invesco ETF there, not Peyto). So the parsers keep RBC's symbol as each row's
+# `_investment_key` and leave `ticker` blank; the import step fills in the US
+# listing per symbol (see app.py `_suggest_rbc_us_listings`) and converts
+# amounts to USD. Holdings convert here, at the export's own exchange rate.
+
+_RBC_HOLDINGS_ALIASES = {
+    "Product": [],
+    "Symbol": [],
+    "Name": [],
+    "Quantity": [],
+    "Last Price": [],
+    "Currency": [],
+    "Total Book Cost": [],
+    "Total Market Value": [],
+    "Unrealized Gain/Loss $": ["Unrealized Gain/Loss"],
+}
+_RBC_HOLDINGS_REQUIRED = {
+    "Product", "Symbol", "Name", "Quantity", "Last Price", "Currency", "Total Book Cost",
+    "Total Market Value",
+}
+_RBC_ACTIVITY_ALIASES = {
+    "Date": [],
+    "Activity": [],
+    "Symbol": [],
+    "Symbol Description": [],
+    "Quantity": [],
+    "Price": [],
+    "Value": [],
+    "Currency": [],
+    "Description": [],
+    "Account": [],
+}
+_RBC_ACTIVITY_REQUIRED = {
+    "Date", "Activity", "Symbol", "Quantity", "Price", "Value", "Currency", "Description",
+}
+# The Holdings export's currency block and combined totals, above the holdings.
+_RBC_CURRENCY_ALIASES = {"Currency": [], "Cash": [], "Total": [], "Exchange Rate to CAD": []}
+_RBC_COMBINED_TOTAL_ALIASES = {"Combined Total in CAD": [], "Combined Total in USD": []}
+# RBC's tables sit under a summary block, further down than most exports'.
+_RBC_HEADER_SCAN = 80
+_RBC_REINVEST_PRICE_RE = re.compile(r"REINV@\s*(?:C\$|US\$|\$)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)", re.I)
+_RBC_EXCHANGE_RATE_RE = re.compile(r"EXCHANGE RATE\s+([0-9]+(?:\.[0-9]+)?)", re.I)
+_RBC_EXPORT_DATE_RE = re.compile(r"as of\s+([A-Za-z]{3,9}\.? \d{1,2},? \d{4})", re.I)
+# Tax RBC takes out of a dividend (US withholding on a non-registered account).
+_RBC_WITHHOLDING_RE = re.compile(r"\bTAX\b|WITHHOLD|WITHHELD|\bW/H\b|\bNR TAX\b")
+# Holdings RBC cannot be priced as shares: contracts, bonds and GICs.
+_RBC_SKIPPED_PRODUCTS = ("option", "fixed income", "bond", "gic", "strip", "debenture")
+
+
+def _rbc_find_header(rows, aliases, required=None):
+    return _find_header_row(rows, aliases, required or set(aliases), max_scan=_RBC_HEADER_SCAN)
+
+
+def _rbc_table(rows, header_idx, header):
+    """Records of the table under `header_idx`, ending at its first blank row.
+
+    An RBC export stacks several tables in one file; the shared readers skip
+    blank rows and would run on into the next table.
+    """
+    records = []
+    for row in rows[header_idx + 1:]:
+        if not _row_has_values(row):
+            break
+        records.append(_row_record(header, row))
+    return records
+
+
+def _rbc_export_date(rows):
+    for row in rows[:5]:
+        for cell in row:
+            match = _RBC_EXPORT_DATE_RE.search(str(cell or ""))
+            if match:
+                return _parse_date_str(match.group(1).replace(".", ""))
+    return None
+
+
+def _rbc_account_from_filename(filename):
+    match = re.search(r"(\d{6,})", str(filename or ""))
+    return match.group(1) if match else ""
+
+
+def _rbc_symbol(value):
+    symbol = str(value or "").strip().upper()
+    return symbol if symbol and TICKER_RE.match(symbol) else None
+
+
+def _rbc_usd_per_unit(rows):
+    """USD per unit of each currency in a Holdings export.
+
+    The currency block names each currency's rate to CAD; failing a USD row
+    there, the summary's combined totals (stated in both CAD and USD) give it.
+    """
+    to_cad = {}
+    idx, header = _rbc_find_header(rows, _RBC_CURRENCY_ALIASES)
+    if idx is not None:
+        for rec in _rbc_table(rows, idx, header):
+            currency = str(rec.get("Currency") or "").strip().upper()
+            rate = _safe_float(rec.get("Exchange Rate to CAD"))
+            if re.fullmatch(r"[A-Z]{3}", currency) and rate:
+                to_cad[currency] = rate
+    if "USD" in to_cad and "CAD" in to_cad:
+        usd_per_cad = to_cad["CAD"] / to_cad["USD"]
+    else:
+        usd_per_cad = None
+        idx, header = _rbc_find_header(rows, _RBC_COMBINED_TOTAL_ALIASES)
+        if idx is not None and idx + 1 < len(rows):
+            values = _row_record(header, rows[idx + 1])
+            cad = _safe_float(values.get("Combined Total in CAD"))
+            usd = _safe_float(values.get("Combined Total in USD"))
+            if cad and usd:
+                usd_per_cad = usd / cad
+    if not usd_per_cad:
+        return None
+    rates = {"USD": 1.0, "CAD": usd_per_cad}
+    for currency, rate in to_cad.items():
+        rates.setdefault(currency, rate * usd_per_cad)
+    return rates
+
+
+def _rbc_cash_usd(rows, rates):
+    idx, header = _rbc_find_header(rows, _RBC_CURRENCY_ALIASES)
+    if idx is None:
+        return 0.0
+    total = 0.0
+    for rec in _rbc_table(rows, idx, header):
+        currency = str(rec.get("Currency") or "").strip().upper()
+        cash = _safe_float(rec.get("Cash")) or 0.0
+        if currency in rates:
+            total += cash * rates[currency]
+    return round(total, 2)
+
+
+def _rbc_investment_list(rows_by_key, names, currencies, native_prices=None):
+    return [
+        {
+            "key": key,
+            "investment": f"{key} — {names[key]}" if names.get(key) else key,
+            "name": names.get(key) or "",
+            "currency": currencies.get(key) or "CAD",
+            "native_price": (native_prices or {}).get(key),
+            "suggested_ticker": None,
+            "rows": rows_by_key[key],
+        }
+        for key in rows_by_key
+    ]
+
+
+def parse_rbc_holdings(file_path, filename):
+    """Parse an RBC Direct Investing Holdings export as current positions, in USD."""
+    rows = _read_table_rows(file_path, filename)
+    if not rows:
+        raise ValueError("The file is empty.")
+    header_idx, header = _rbc_find_header(rows, _RBC_HOLDINGS_ALIASES, _RBC_HOLDINGS_REQUIRED)
+    if header_idx is None:
+        if _rbc_find_header(rows, _RBC_ACTIVITY_ALIASES, _RBC_ACTIVITY_REQUIRED)[0] is not None:
+            raise ValueError(
+                "This is an RBC Direct Investing Activity export. "
+                "Import it with 'RBC Direct Investing (Activity)'."
+            )
+        raise ValueError(
+            "Could not find RBC's holdings table (Product, Symbol, Name, Quantity, Last Price, "
+            "Currency, Total Book Cost, Total Market Value). In RBC Direct Investing, open "
+            "Holdings and choose Export."
+        )
+    rates = _rbc_usd_per_unit(rows)
+    if not rates:
+        raise ValueError(
+            "Could not find the exchange rate in this RBC export (the Combined Total in CAD and "
+            "USD at the top of the file). Export Holdings again without editing the file."
+        )
+
+    positions, names, currencies, native_prices, counts = [], {}, {}, {}, {}
+    filtered = 0
+    for rec in _rbc_table(rows, header_idx, header):
+        product = str(rec.get("Product") or "").strip().lower()
+        symbol = _rbc_symbol(rec.get("Symbol"))
+        qty = _safe_float(rec.get("Quantity"))
+        currency = str(rec.get("Currency") or "CAD").strip().upper() or "CAD"
+        if (not symbol or not qty or qty <= 0 or currency not in rates
+                or any(word in product for word in _RBC_SKIPPED_PRODUCTS)):
+            filtered += 1
+            continue
+        fx = rates[currency]
+        last_price = _safe_float(rec.get("Last Price")) or 0.0
+        book = _safe_float(rec.get("Total Book Cost")) or 0.0
+        value = _safe_float(rec.get("Total Market Value")) or qty * last_price
+        gain = _safe_float(rec.get("Unrealized Gain/Loss $"))
+        gain = (value - book) if gain is None else gain
+        name = str(rec.get("Name") or "").strip()
+        positions.append({
+            "ticker": None,
+            "description": name,
+            "quantity": qty,
+            "cost_per_share": round(book * fx / qty, 4) if qty else 0,
+            "current_price": round(last_price * fx, 4),
+            "purchase_value": round(book * fx, 2),
+            "current_value": round(value * fx, 2),
+            "gain_or_loss": round(gain * fx, 2),
+            "dividend_yield": None,
+            "reinvest_dividends": None,
+            "asset_type": str(rec.get("Product") or "").strip(),
+            "_investment_key": symbol,
+        })
+        names[symbol] = name
+        currencies[symbol] = currency
+        native_prices[symbol] = last_price
+        counts[symbol] = counts.get(symbol, 0) + 1
+
+    cash = _rbc_cash_usd(rows, rates)
+    account_number = _rbc_account_from_filename(filename)
+    return {
+        "positions": positions,
+        "account_name": "RBC Direct Investing",
+        "account_number": account_number,
+        "summary": {
+            "holdings": len(positions),
+            "filtered": filtered,
+            "options": 0,
+            "options_value": 0.0,
+            "cash": cash,
+            "account_value": round(sum(p["current_value"] for p in positions) + cash, 2),
+        },
+        "as_of": _rbc_export_date(rows),
+        "format_type": "positions",
+        "source_format": "rbc",
+        "source_variant": "rbc",
+        "usd_per_cad": round(rates["CAD"], 6),
+        "currency_note": (
+            f"CAD amounts were converted to USD at this export's rate "
+            f"(1 CAD = {rates['CAD']:.4f} USD)."
+        ),
+        "investments": _rbc_investment_list(counts, names, currencies, native_prices),
+    }
+
+
+def _rbc_txn(kind, key, date_str, currency, *, shares=None, price=None, fees=0.0,
+             dividend_amount=None, notes=""):
+    return {
+        "type": kind,
+        "ticker": None,
+        "date": date_str,
+        "shares": shares,
+        "price_per_share": price,
+        "fees": round(fees or 0.0, 4),
+        "dividend_amount": dividend_amount,
+        "notes": notes,
+        "_investment_key": key,
+        "_currency": currency,
+    }
+
+
+def _rbc_cancel_reversals(kept, reversals):
+    """Drop each DRIP reinvestment RBC reversed, or record the reversal as a sale.
+
+    RBC corrects a DRIP price by reversing the original reinvestment (negative
+    quantity, "INCORRECT DRIP PRICE") and booking it again. The reversal is
+    matched to the reinvestment with the same symbol, shares and amount within
+    a week, and to the one at the reversed price when RBC's correction differs
+    from the original by a cent. One whose original falls outside the export
+    still took shares out.
+    """
+    cancelled = 0
+    for rev in reversals:
+        rev_date = _parse_date(rev["date"])
+        match, best = None, None
+        for txn in kept:
+            if not (txn.get("_drip") and txn["_investment_key"] == rev["key"]
+                    and abs(txn["shares"] - rev["shares"]) < 1e-6
+                    and abs(txn["_cost"] - rev["amount"]) < 0.015):
+                continue
+            txn_date = _parse_date(txn["date"])
+            if not (rev_date and txn_date and abs((txn_date - rev_date).days) <= 7):
+                continue
+            rank = (
+                0 if rev.get("price") and abs((txn["price_per_share"] or 0) - rev["price"]) < 1e-6 else 1,
+                abs(txn["_cost"] - rev["amount"]),
+                abs((txn_date - rev_date).days),
+            )
+            if best is None or rank < best:
+                match, best = txn, rank
+        if match is not None:
+            kept.remove(match)
+            cancelled += 1
+        else:
+            kept.append(_rbc_txn("SELL", rev["key"], rev["date"], rev["currency"],
+                                 shares=rev["shares"], price=rev["amount"] / rev["shares"],
+                                 notes="[DRIP] Reinvestment reversed"))
+    return cancelled
+
+
+def parse_rbc_activity(file_path, filename):
+    """Parse an RBC Direct Investing Account Activity export.
+
+    Buys and sells become trades. RBC books each dividend as a cash row (DIV)
+    and, under DRIP, a reinvestment row (REI) buying whole shares; the leftover
+    cash stays in the account. Amounts stay in the row's currency, flagged in
+    `_currency`, for the import step to convert to USD on each row's date. A
+    trade in a US listing carries RBC's exchange rate in its description and
+    its price in USD, so it is converted here.
+    """
+    rows = _read_table_rows(file_path, filename)
+    if not rows:
+        raise ValueError("The file is empty.")
+    header_idx, header = _rbc_find_header(rows, _RBC_ACTIVITY_ALIASES, _RBC_ACTIVITY_REQUIRED)
+    if header_idx is None:
+        if _rbc_find_header(rows, _RBC_HOLDINGS_ALIASES, _RBC_HOLDINGS_REQUIRED)[0] is not None:
+            raise ValueError(
+                "This is an RBC Direct Investing Holdings export. "
+                "Import it with 'RBC Direct Investing (Holdings)'."
+            )
+        raise ValueError(
+            "Could not find RBC's activity table (Date, Activity, Symbol, Quantity, Price, Value, "
+            "Currency, Description). In RBC Direct Investing, open Account Activity and choose Export."
+        )
+
+    kept, account_activity, reversals = [], [], []
+    names, currencies, counts = {}, {}, {}
+    filtered = 0
+    account_number = ""
+
+    def note_symbol(key, name, currency):
+        names.setdefault(key, name)
+        currencies.setdefault(key, currency)
+
+    for rec in _rbc_table(rows, header_idx, header):
+        date_str = _parse_date_str(rec.get("Date"))
+        activity = str(rec.get("Activity") or "").strip()
+        kind = activity.lower()
+        key = _rbc_symbol(rec.get("Symbol"))
+        name = str(rec.get("Symbol Description") or "").strip()
+        qty = _safe_float(rec.get("Quantity"))
+        price = _safe_float(rec.get("Price"))
+        value = _safe_float(rec.get("Value"))
+        currency = str(rec.get("Currency") or "CAD").strip().upper() or "CAD"
+        description = str(rec.get("Description") or "").strip()
+        upper_desc = description.upper()
+        account_number = account_number or str(rec.get("Account") or "").strip()
+        if not date_str:
+            filtered += 1
+            continue
+
+        if kind in {"buy", "sell"} and key and qty:
+            shares = abs(qty)
+            gross = shares * (price or 0.0)
+            rate = _RBC_EXCHANGE_RATE_RE.search(upper_desc)
+            if rate and value is not None and float(rate.group(1)) > 0:
+                # A US listing bought or sold from the CAD account: RBC states
+                # the price in USD and the cash in CAD at this rate.
+                net = abs(value) / float(rate.group(1))
+                row_currency = "USD"
+            else:
+                net = abs(value) if value is not None else gross
+                row_currency = currency
+            fees = (net - gross) if kind == "buy" else (gross - net)
+            if not price and shares:
+                price = net / shares
+            note_symbol(key, name, row_currency)
+            kept.append(_rbc_txn("BUY" if kind == "buy" else "SELL", key, date_str, row_currency,
+                                 shares=shares, price=price, fees=max(0.0, fees)))
+            continue
+
+        if kind.startswith("dividend") and key:
+            note_symbol(key, name, currency)
+            if upper_desc.startswith("REI") and qty:
+                shares = abs(qty)
+                reinvest = _RBC_REINVEST_PRICE_RE.search(upper_desc)
+                cost = abs(value) if value is not None else 0.0
+                unit = _safe_float(reinvest.group(1)) if reinvest else None
+                unit = unit or (cost / shares if shares else None)
+                if qty < 0:
+                    reversals.append({"key": key, "date": date_str, "shares": shares,
+                                      "amount": cost, "price": unit, "currency": currency})
+                    continue
+                txn = _rbc_txn("BUY", key, date_str, currency, shares=shares, price=unit,
+                               notes="[DRIP] Reinvestment")
+                txn["_drip"], txn["_cost"] = True, cost
+                kept.append(txn)
+                continue
+            withheld = bool(value and value < 0 and _RBC_WITHHOLDING_RE.search(upper_desc))
+            if value and not qty and not withheld:
+                # A negative cash dividend is RBC reversing one; booked as a
+                # negative payment it comes back out of dividend history.
+                if value > 0:
+                    label = "Dividend" if upper_desc.startswith("DIV") else (description.split(" - ")[0] or "Dividend")
+                else:
+                    label = "Dividend reversal"
+                kept.append(_rbc_txn("DIVIDEND", key, date_str, currency,
+                                     dividend_amount=value, notes=label))
+                continue
+            if withheld:
+                activity = "Withholding Tax"
+
+        # The symbol classifies the row as a security's (an in-kind transfer
+        # is a valued external flow, not a cash row to review); the import
+        # step then swaps it for the US listing the user picks.
+        row = _account_activity_row(
+            activity or "Other", date_str, amount=value, currency=currency, ticker=key,
+            quantity=qty, price_per_share=price, description=description or name,
+        )
+        if row is None:
+            filtered += 1
+            continue
+        if key:
+            note_symbol(key, name, currency)
+            row["_investment_key"] = key
+        row["_currency"] = currency
+        account_activity.append(row)
+
+    cancelled = _rbc_cancel_reversals(kept, reversals)
+    for txn in kept:
+        txn.pop("_drip", None)
+        txn.pop("_cost", None)
+        counts[txn["_investment_key"]] = counts.get(txn["_investment_key"], 0) + 1
+    for row in account_activity:
+        if row.get("_investment_key"):
+            counts[row["_investment_key"]] = counts.get(row["_investment_key"], 0) + 1
+    kept.sort(key=lambda t: (t["date"], 0 if t["type"] == "DIVIDEND" else 1))
+
+    return {
+        "account_name": "RBC Direct Investing",
+        "account_number": account_number or _rbc_account_from_filename(filename),
+        "transactions": kept,
+        "account_activity": account_activity,
+        "source_format": "rbc_transactions",
+        "source_variant": "rbc",
+        "investments": _rbc_investment_list(counts, names, currencies),
+        "summary": {
+            "buys": sum(1 for t in kept if t["type"] == "BUY"),
+            "sells": sum(1 for t in kept if t["type"] == "SELL"),
+            "dividends": sum(1 for t in kept if t["type"] == "DIVIDEND"),
+            "account_activity": len(account_activity),
+            "filtered": filtered,
+            "drip_detected": sum(1 for t in kept if t["type"] == "BUY" and "[DRIP]" in (t["notes"] or "")),
+            "drip_reversals_cancelled": cancelled,
+            "splits_applied": 0,
+        },
+    }
+
+
 PARSERS = {
     "generic_transactions": parse_generic_transactions,
     "snowball": parse_snowball_csv,
@@ -4678,6 +5124,8 @@ PARSERS = {
     "shear_group_all_accounts_activity": parse_shear_group_all_accounts_activity,
     "interactive_brokers": parse_interactive_brokers_positions,
     "interactive_brokers_transactions": parse_interactive_brokers_transactions,
+    "rbc": parse_rbc_holdings,
+    "rbc_transactions": parse_rbc_activity,
 }
 
 # Labels shown in the UI format dropdown
@@ -4702,4 +5150,6 @@ PARSER_LABELS = {
     "shear_group_all_accounts_activity": "Shear Group (All Accounts Activity)",
     "interactive_brokers": "Interactive Brokers (Positions)",
     "interactive_brokers_transactions": "Interactive Brokers (Transactions)",
+    "rbc": "RBC Direct Investing (Holdings)",
+    "rbc_transactions": "RBC Direct Investing (Activity)",
 }

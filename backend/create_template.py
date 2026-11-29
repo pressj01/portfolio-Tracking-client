@@ -21,6 +21,8 @@ ROBINHOOD_TRANSACTIONS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '
 ROBINHOOD_HOLDINGS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'robinhood_holdings_template.csv')
 IB_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'interactive_brokers_positions_template.csv')
 IB_TRANSACTIONS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'interactive_brokers_transactions_template.csv')
+RBC_HOLDINGS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'rbc_holdings_template.csv')
+RBC_ACTIVITY_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'rbc_activity_template.csv')
 
 
 def _write_csv_template(path, rows):
@@ -1047,6 +1049,88 @@ def create_interactive_brokers_transactions_template():
     return _write_csv_template(IB_TRANSACTIONS_TEMPLATE_PATH, rows)
 
 
+def create_rbc_holdings_template():
+    """Create a CSV template matching an RBC Direct Investing Holdings export.
+
+    Amounts are in CAD. The import converts them at the rate the export's
+    combined CAD and USD totals give (0.72 here); the option is skipped.
+    """
+    holding_columns = [
+        "", "Product", "Symbol", "Name", "Quantity", "Last Price", "Currency", "Change $", "Change %",
+        "Total Book Cost", "Total Market Value", "Unrealized Gain/Loss $", "Unrealized Gain/Loss %",
+        "Average Cost", "Annual Dividend Amount $", "Dividend Ex Date", "Load Type", "RSP Eligibility",
+        "Automatic Investment Plan", "DRIP Eligibility", "Coupon Rate", "Maturity Date", "Expiration Date",
+        "Open Interest",
+    ]
+    rows = [
+        ["Holdings Export as of Mar 31, 2026 4:00:00 PM ET"],
+        ["Balances as of Mar 31, 2026"],
+        [],
+        ["", "Trailing 12 Mo Return", "Unrealized Gain/Loss in CAD", "Unrealized Gain/Loss in CAD (%)",
+         "Combined Book Cost in CAD", "Combined Book Cost in USD", "Combined Total in CAD", "Combined Total in USD"],
+        ["", "9.50%", "800.00", "7.27", "11000.00", "7920.00", "12000.00", "8640.00"],
+        [],
+        ["Currency", "Cash", "Investments", "Total", "Exchange Rate to CAD"],
+        ["CAD", "200.00", "11800.00", "12000.00", "1"],
+        [],
+        holding_columns,
+        ["CAD Holdings", "Common Shares", "RY", "ROYAL BANK OF CANADA", "20", "160.00", "CAD", "1.20", "0.76%",
+         "2800.00", "3200.00", "400.00", "14.29%", "140.00", "6.16", "Apr 24, 2026", "", "", "", "Yes", "", "", "", ""],
+        ["CAD Holdings", "Common Shares", "BCE", "BCE INC", "100", "32.00", "CAD", "-0.10", "-0.31%",
+         "4000.00", "3200.00", "-800.00", "-20.00%", "40.00", "1.75", "Mar 13, 2026", "", "", "", "Yes", "", "", "", ""],
+        ["CAD Holdings", "Common Shares", "FTS", "FORTIS INC", "40", "65.00", "CAD", "0.35", "0.54%",
+         "2200.00", "2600.00", "400.00", "18.18%", "55.00", "2.46", "May 19, 2026", "", "", "", "Yes", "", "", "", ""],
+        ["CAD Holdings", "ETFs and ETNs", "QQQ", "INVESCO QQQ TRUST", "4", "700.00", "CAD", "5.00", "0.72%",
+         "2000.00", "2800.00", "800.00", "40.00%", "500.00", "", "", "", "", "", "Yes", "", "", "", ""],
+        ["CAD Holdings", "Equity Options", "RY JUN 170 C", "RY CALL", "1", "2.00", "CAD", "0", "0%",
+         "200.00", "200.00", "0", "0%", "2.00", "", "", "", "", "", "", "", "", "", ""],
+        [],
+        ["Important Information"],
+        ["Quotes are delayed."],
+    ]
+    return _write_csv_template(RBC_HOLDINGS_TEMPLATE_PATH, rows)
+
+
+def create_rbc_activity_template():
+    """Create a CSV template matching an RBC Direct Investing Account Activity export.
+
+    Newest first, as RBC writes it: a CAD buy with its commission, a US
+    listing sold at RBC's exchange rate, dividends with a reinvestment and
+    US withholding tax, and a contribution.
+    """
+    account = "12345678"
+    rows = [
+        ["Activity Export as of Mar 31, 2026 at 4:00:00 pm ET"],
+        [],
+        ["Trades this month: 1"],
+        [],
+        ["8 Activities"],
+        [],
+        ["Date", "Activity", "Symbol", "Symbol Description", "Quantity", "Price", "Settlement Date", "Account",
+         "Value", "Currency", "Description"],
+        ["March 27, 2026", "Buy", "RY", "ROYAL BANK OF CANADA", "10", "160.00", "March 30, 2026", account,
+         "-1609.95", "CAD", "ROYAL BANK OF CANADA UNSOLICITED"],
+        ["March 16, 2026", "Sell", "QQQ", "INVESCO QQQ TRUST", "-2", "500.00", "March 17, 2026", account,
+         "1370.05", "CAD", "INVESCO QQQ TRUST UNSOLICITED CA EXCHANGE RATE       1.38000000"],
+        ["March 2, 2026", "Dividends", "FTS", "FORTIS INC", "", "", "March 2, 2026", account,
+         "24.60", "CAD", "DIV - FORTIS INC CASH DIV  ON      40 SHS REC 02/17/26 PAY 03/02/26"],
+        ["February 2, 2026", "Deposits & Contributions", "", "", "", "", "February 2, 2026", account,
+         "1000.00", "CAD", "CONTRIBUTION"],
+        ["January 30, 2026", "Dividends", "QQQ", "INVESCO QQQ TRUST", "", "", "January 30, 2026", account,
+         "-0.63", "USD", "DIV - INVESCO QQQ TRUST NON-RES TAX WITHHELD"],
+        ["January 30, 2026", "Dividends", "QQQ", "INVESCO QQQ TRUST", "", "", "January 30, 2026", account,
+         "4.20", "USD", "DIV - INVESCO QQQ TRUST CASH DIV  ON       6 SHS REC 12/22/25 PAY 01/30/26"],
+        ["January 15, 2026", "Dividends", "BCE", "BCE INC", "1", "", "January 15, 2026", account,
+         "-32.00", "CAD", "REI - BCE INC REINV@C$32.00 REC 12/15/25 PAY 01/15/26"],
+        ["January 15, 2026", "Dividends", "BCE", "BCE INC", "", "", "January 15, 2026", account,
+         "43.75", "CAD", "DIV - BCE INC CASH DIV  ON     100 SHS REC 12/15/25 PAY 01/15/26"],
+        [],
+        ["Disclaimers"],
+        ["Account Activity displays up to 15 months of transactions that have occurred on your account."],
+    ]
+    return _write_csv_template(RBC_ACTIVITY_TEMPLATE_PATH, rows)
+
+
 if __name__ == "__main__":
     path = create_template()
     print(f"Template created at: {path}")
@@ -1076,3 +1160,7 @@ if __name__ == "__main__":
     print(f"Interactive Brokers positions template created at: {ib_path}")
     ib_txn_path = create_interactive_brokers_transactions_template()
     print(f"Interactive Brokers transactions template created at: {ib_txn_path}")
+    rbc_path = create_rbc_holdings_template()
+    print(f"RBC Direct Investing holdings template created at: {rbc_path}")
+    rbc_activity_path = create_rbc_activity_template()
+    print(f"RBC Direct Investing activity template created at: {rbc_activity_path}")
