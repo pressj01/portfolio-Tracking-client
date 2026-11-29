@@ -34,6 +34,10 @@ backend/uploads/
 # Per-computer license activation
 backend/license.json
 
+# Per-run local API token (backend/api_security.py)
+.backend-token
+.backend-token.tmp
+
 # IDE
 .vscode/
 .idea/

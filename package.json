@@ -11,7 +11,7 @@
     "dev": "vite",
     "lint": "eslint .",
     "dev:all": "concurrently --kill-others \"py backend/app.py\" \"vite\"",
-    "start": "concurrently --kill-others \"py backend/app.py\" \"wait-on http://localhost:5001/api/profiles && electron .\"",
+    "start": "concurrently --kill-others \"py backend/app.py\" \"wait-on http://127.0.0.1:5001/api/health && electron .\"",
     "prebuild": "npm run icons",
     "build": "vite build",
     "build:backend": "powershell -ExecutionPolicy Bypass -File scripts/build-backend.ps1",

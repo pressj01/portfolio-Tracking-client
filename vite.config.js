@@ -1,5 +1,23 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+
+// The backend refuses /api calls without its per-run token (backend/api_security.py).
+// Run from source, it writes the token to .backend-token beside its database,
+// which is backend/ unless PORTFOLIO_DB_DIR points elsewhere.
+const ROOT = path.dirname(fileURLToPath(import.meta.url))
+const TOKEN_FILE = path.join(process.env.PORTFOLIO_DB_DIR || path.join(ROOT, 'backend'), '.backend-token')
+const DEV_UI_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173'])
+
+function readBackendToken() {
+  try {
+    return fs.readFileSync(TOKEN_FILE, 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
 
 export default defineConfig({
   plugins: [react()],
@@ -7,7 +25,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:5001',
+        // 127.0.0.1, not localhost: Flask listens on IPv4 only, and on macOS
+        // Node resolves localhost to ::1 first, so every proxied call failed.
+        target: 'http://127.0.0.1:5001',
         // Long scanner force-refresh requests (500+ tickers × yfinance
         // rate-limited batches) can take ~5–10 minutes.  Bump both timeouts
         // — `timeout` is the socket read timeout to the target, and
@@ -16,6 +36,17 @@ export default defineConfig({
         // "<!doctype" HTML error page instead of the Flask JSON.
         timeout: 900000,       // 15 min
         proxyTimeout: 900000,  // 15 min
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq, req) => {
+            // Only the dev UI's own requests get the token. Another site can
+            // send requests through this proxy too; those carry its Origin or
+            // a cross-site fetch marker and go on without the token.
+            const origin = req.headers.origin
+            if ((origin && !DEV_UI_ORIGINS.has(origin)) || req.headers['sec-fetch-site'] === 'cross-site') return
+            const token = readBackendToken()
+            if (token) proxyReq.setHeader('X-Portfolio-Token', token)
+          })
+        },
       },
     },
   },

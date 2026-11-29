@@ -1,4 +1,5 @@
-const { app, BrowserWindow, dialog, nativeImage, shell } = require('electron')
+const { app, BrowserWindow, dialog, nativeImage, shell, session } = require('electron')
+const fs = require('fs')
 const path = require('path')
 const http = require('http')
 const { spawn, execSync } = require('child_process')
@@ -19,6 +20,43 @@ const BACKEND_DIR = path.join(PROJECT_ROOT, 'backend')
 const APP_ICON = path.join(PROJECT_ROOT, 'public', process.platform === 'win32' ? 'app-icon.ico' : 'app-icon.png')
 const FLASK_HEALTH_URL = 'http://127.0.0.1:5001/api/profiles'
 const VITE_URL = 'http://localhost:5173'
+const BACKEND_ORIGINS = ['http://127.0.0.1:5001', 'http://localhost:5001']
+
+// A backend run from source writes its API token to .backend-token beside its
+// database (backend/api_security.py). In dev the Vite proxy adds it to /api
+// calls; when this shell loads the built UI from disk it adds it here instead.
+let backendTokenDir = process.env.PORTFOLIO_DB_DIR || BACKEND_DIR
+
+function readBackendToken() {
+  if (process.env.PORTFOLIO_BACKEND_TOKEN) return process.env.PORTFOLIO_BACKEND_TOKEN.trim()
+  try {
+    return fs.readFileSync(path.join(backendTokenDir, '.backend-token'), 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+
+function isBackendUrl(url) {
+  return BACKEND_ORIGINS.some((origin) => url === origin || url.startsWith(`${origin}/`))
+}
+
+function isAppUrl(url) {
+  return url.startsWith('file://') || url === VITE_URL || url.startsWith(`${VITE_URL}/`) || isBackendUrl(url)
+}
+
+function attachBackendToken() {
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: BACKEND_ORIGINS.map((origin) => `${origin}/*`) },
+    (details, callback) => {
+      const pageUrl = details.webContents ? details.webContents.getURL() : ''
+      const token = readBackendToken()
+      if (token && (!pageUrl || isAppUrl(pageUrl))) {
+        details.requestHeaders['X-Portfolio-Token'] = token
+      }
+      callback({ requestHeaders: details.requestHeaders })
+    },
+  )
+}
 
 let mainWindow
 // Only set when WE spawned the process — so we don't kill a server the user
@@ -68,6 +106,7 @@ function startFlask() {
   const env = { ...process.env }
   if (!isDev) {
     env.PORTFOLIO_DB_DIR = app.getPath('userData')
+    backendTokenDir = env.PORTFOLIO_DB_DIR
   }
   flaskProcess = spawn('py', ['app.py'], { cwd: BACKEND_DIR, env })
   flaskProcess.stdout.on('data', (data) => console.log(`Flask: ${data}`))
@@ -134,15 +173,17 @@ function createWindow() {
     }
   })
 
-  // The comparer charts' "Download to Google Sheets" opens a new blank sheet.
-  // Send Google Sheets links to the user's browser, where they are signed in,
-  // rather than a bare app window; every other window.open keeps its behavior.
+  // App windows only show app content: web links (Google Sheets included) open
+  // in the user's browser, and API downloads (the import templates) download
+  // from this window, which carries the backend token.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/(sheets\.new|docs\.google\.com)(\/|$)/i.test(url)) {
-      shell.openExternal(url)
+    if (isBackendUrl(url) || url.startsWith(`${VITE_URL}/api/`)) {
+      mainWindow.webContents.downloadURL(url)
       return { action: 'deny' }
     }
-    return { action: 'allow' }
+    if (isAppUrl(url)) return { action: 'allow' }
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
   })
 
   mainWindow.on('closed', () => {
@@ -188,6 +229,7 @@ async function boot() {
     return
   }
 
+  attachBackendToken()
   createWindow()
 }
 

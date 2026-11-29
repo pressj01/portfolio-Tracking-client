@@ -1,4 +1,4 @@
-const { app, BrowserWindow, nativeImage, dialog, shell } = require('electron')
+const { app, BrowserWindow, nativeImage, dialog, shell, session } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const http = require('http')
@@ -131,7 +131,9 @@ function startFlask() {
   const exePath = getBackendPath()
   const cwd = getBackendCwd()
   const databaseDir = getDatabaseDir()
-  backendInstanceToken = crypto.randomUUID()
+  // A token already in the environment is kept so a test harness can call the
+  // API; otherwise every launch gets a new one.
+  backendInstanceToken = String(process.env.PORTFOLIO_BACKEND_TOKEN || '').trim() || crypto.randomUUID()
   logStartup(`Starting backend: ${exePath}`)
   logStartup(`Working directory: ${cwd}`)
   logStartup(`Database directory: ${databaseDir}`)
@@ -162,6 +164,61 @@ function startFlask() {
   flaskProcess.on('exit', (code) => logStartup(`Backend exited with code: ${code}`))
 }
 
+function tokenFingerprint(token) {
+  return crypto.createHash('sha256').update(String(token), 'utf8').digest('hex')
+}
+
+// The backend refuses API calls without this run's token (backend/api_security.py).
+// The app's pages never see it: it is added here, to requests the app's own
+// windows make to the backend, and only those.
+const BACKEND_ORIGINS = ['http://127.0.0.1:5001', 'http://localhost:5001']
+
+function isBackendUrl(url) {
+  return BACKEND_ORIGINS.some((origin) => url === origin || url.startsWith(`${origin}/`))
+}
+
+function isAppUrl(url) {
+  return url.startsWith('file://') || isBackendUrl(url)
+}
+
+function attachBackendToken() {
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: BACKEND_ORIGINS.map((origin) => `${origin}/*`) },
+    (details, callback) => {
+      const pageUrl = details.webContents ? details.webContents.getURL() : ''
+      if (!pageUrl || isAppUrl(pageUrl)) {
+        details.requestHeaders['X-Portfolio-Token'] = backendInstanceToken
+      }
+      callback({ requestHeaders: details.requestHeaders })
+    },
+  )
+}
+
+// Keep every app window on app content. Before this, a plain link replaced the
+// main window with the linked site and window.open made app windows for any
+// URL; a site shown that way would now be sent the backend token, so web
+// links open in the user's browser instead.
+function lockDownContents(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isBackendUrl(url)) {
+      // Template downloads open an API URL in a new window. Download it from
+      // this window instead, which carries the token and leaves no blank window.
+      contents.downloadURL(url)
+      return { action: 'deny' }
+    }
+    if (url.startsWith('file://')) return { action: 'allow' }
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  contents.on('will-navigate', (event, url) => {
+    if (isAppUrl(url)) return
+    event.preventDefault()
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+  })
+}
+
+app.on('web-contents-created', (_event, contents) => lockDownContents(contents))
+
 function waitForBackend(port, timeout) {
   return new Promise((resolve, reject) => {
     const start = Date.now()
@@ -183,7 +240,7 @@ function waitForBackend(port, timeout) {
         res.on('end', () => {
           try {
             const health = JSON.parse(body)
-            if (res.statusCode === 200 && health.ok && health.instance_token === backendInstanceToken) {
+            if (res.statusCode === 200 && health.ok && health.instance_token_sha256 === tokenFingerprint(backendInstanceToken)) {
               resolve()
               return
             }
@@ -230,17 +287,8 @@ function createWindow() {
     ? path.join(__dirname, '..', 'dist', 'index.html')
     : path.join(__dirname, '..', 'dist', 'index.html')
   mainWindow.loadFile(distPath)
-
-  // The comparer charts' "Download to Google Sheets" opens a new blank sheet.
-  // Send Google Sheets links to the user's browser, where they are signed in,
-  // rather than a bare app window; every other window.open keeps its behavior.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/(sheets\.new|docs\.google\.com)(\/|$)/i.test(url)) {
-      shell.openExternal(url)
-      return { action: 'deny' }
-    }
-    return { action: 'allow' }
-  })
+  // Window-open and navigation rules come from lockDownContents; the comparer
+  // charts' "Download to Google Sheets" link opens in the browser through them.
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -314,6 +362,7 @@ app.whenReady().then(async () => {
     // Gatekeeper, or another security product scans the bundled backend.
     await waitForBackend(5001, 60000)
     logStartup('Backend is ready')
+    attachBackendToken()
     createWindow()
   } catch (err) {
     const logLocation = startupLogPath || 'the application user-data folder'
