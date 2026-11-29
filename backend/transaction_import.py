@@ -36,10 +36,49 @@ from collections import defaultdict
 from datetime import datetime
 from datetime import time as dt_time
 
+from market_symbols import stored_symbol_for_ticker
 from snowball_assign import parse_snowball_category_label
 
+# Accepts a slash so share classes such as Schwab's BRK/B are read rather than
+# dropped; normalize_parsed_tickers then stores them as BRKB.
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-/]{0,10}$")
 ADJUSTMENT_NOTE = "Automatically generated transaction to adjust"
+
+_PARSED_TICKER_KEYS = frozenset({"ticker", "suggested_ticker"})
+
+
+def normalize_parsed_tickers(parsed):
+    """Store share classes one way throughout a parse result.
+
+    BRK/B becomes BRKB and any other slash a hyphen; spellings without a slash
+    are kept (see market_symbols.stored_symbol_for_ticker).
+
+    Every parser's output passes through here before it is previewed or saved,
+    whatever its shape: flat position and transaction lists, per-account blocks
+    of a multi-account export, or the 401(k) investment table. Returns `parsed`.
+    """
+    def fix(value):
+        if isinstance(value, str):
+            stored = stored_symbol_for_ticker(value)
+            if stored and stored != value.strip().upper():
+                return stored
+        return value
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in _PARSED_TICKER_KEYS:
+                    node[key] = fix(value)
+                elif key == "tickers" and isinstance(value, list):
+                    node[key] = [fix(v) for v in value]
+                else:
+                    walk(value)
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                walk(item)
+
+    walk(parsed)
+    return parsed
 
 
 def _activity_words(value):
