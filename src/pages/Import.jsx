@@ -3,6 +3,7 @@ import { API_BASE } from '../config'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useMarketRefresh } from '../context/MarketRefreshContext'
 import ImportWorkflowPicker, { TransactionOrderWarning } from '../components/ImportWorkflowPicker'
+import RecordsCheck from '../components/RecordsCheck'
 import { clearAllDashboardCache } from '../utils/dashboardCache'
 import { convertMoneyText, formatMoney as formatDisplayMoney } from '../utils/money'
 import {
@@ -2793,6 +2794,9 @@ export default function Import() {
           </div>
         )}
       </div>
+
+      {/* ── Records check ─────────────────────────────────────────────── */}
+      <RecordsCheck />
 
       {/* ── Backup / Restore ──────────────────────────────────────────── */}
       {backups.length > 0 && (
