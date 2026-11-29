@@ -1158,6 +1158,18 @@ function safeJson(r) {
   return r.json()
 }
 
+// Each account's whole price history is downloaded from Yahoo: about 20
+// seconds per account, so a combined view of several accounts takes minutes.
+const NAV_REPLAY_WAIT_NOTE = 'This can take several minutes, longer for a combined view of several accounts. Keep this page open until it finishes.'
+
+// Backfill and repair explain a refusal ("No transactions found to backfill
+// from."); surface that instead of a bare status code.
+async function navActionJson(r) {
+  const body = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(body?.error || `request failed (${r.status})`)
+  return body
+}
+
 function gradeDataKey(cacheKey, period, customStart, customEnd) {
   const rangeKey = period === 'custom'
     ? `${period}:${customStart || ''}:${customEnd || ''}`
@@ -1169,7 +1181,7 @@ export default function Dashboard() {
   const pf = useProfileFetch()
   const { isDark } = useTheme()
   const { runMarketRefresh } = useMarketRefresh()
-  const { profileId, profiles, isAggregate, selection, currentProfileName, basisMode, profileQueryString } = useProfile()
+  const { isAggregate, selection, currentProfileName, basisMode, profileQueryString } = useProfile()
   const [holdings, setHoldings] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshStatus, setRefreshStatus] = useState(null)
@@ -1223,6 +1235,17 @@ export default function Dashboard() {
   const [navSnapping, setNavSnapping] = useState(false)
   const [navBackfilling, setNavBackfilling] = useState(false)
   const [navRepairing, setNavRepairing] = useState(false)
+  // Backfill and Repair report on their own line beside the chart buttons,
+  // with their own timer: another action's pending clear cannot remove the
+  // long-wait note, and a running price refresh keeps its own status.
+  const [navActionStatus, setNavActionStatus] = useState(null)
+  const navActionStatusTimer = useRef(null)
+  const showNavActionStatus = useCallback((message, clearAfterMs = 0) => {
+    clearTimeout(navActionStatusTimer.current)
+    setNavActionStatus(message)
+    if (clearAfterMs) navActionStatusTimer.current = setTimeout(() => setNavActionStatus(null), clearAfterMs)
+  }, [])
+  useEffect(() => () => clearTimeout(navActionStatusTimer.current), [])
   const [actionCenter, setActionCenter] = useState(null)
   const navChartRef = useRef(null)
   const gradeFetchInFlightRef = useRef(false)
@@ -1257,20 +1280,6 @@ export default function Dashboard() {
     () => gradeResultsAreCurrent ? portfolioGrade : {},
     [gradeResultsAreCurrent, portfolioGrade],
   )
-  const currentProfile = useMemo(
-    () => profiles.find(p => p.id === profileId) || null,
-    [profiles, profileId],
-  )
-  const brokerPositionNavBackfillBlocked = !isAggregate && [
-    'schwab',
-    'etrade',
-    'fidelity',
-    'shear_group',
-    'interactive_brokers',
-    'generic',
-    'other',
-  ].includes(String(currentProfile?.broker_source || '').toLowerCase())
-
   useSharedPerformanceRange(gradePeriod, gradeCustomStart, gradeCustomEnd, (next) => {
     setGradePeriod(next.period)
     setGradeCustomStart(next.start)
@@ -2999,61 +3008,66 @@ export default function Dashboard() {
           <button
             className="btn btn-secondary"
             style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
-            disabled={navBackfilling || brokerPositionNavBackfillBlocked}
+            disabled={navBackfilling}
             title={
-              brokerPositionNavBackfillBlocked
-                ? 'Use Record NAV or position-file imports for broker-position portfolios'
-                : 'Fill any missing days in the chart by replaying transactions against actual closing prices (recorded days are never changed)'
+              (isAggregate
+                ? "Fill any missing days in each member account's chart by replaying its transactions against actual closing prices (recorded days are never changed)."
+                : 'Fill any missing days in the chart by replaying transactions against actual closing prices (recorded days are never changed).')
+              + ' ' + NAV_REPLAY_WAIT_NOTE
             }
             onClick={() => {
               setNavBackfilling(true)
+              showNavActionStatus(`Backfilling history. ${NAV_REPLAY_WAIT_NOTE}`)
               pf('/api/nav/backfill', { method: 'POST' })
-                .then(safeJson)
+                .then(navActionJson)
                 .then(d => {
-                  setRefreshStatus(d?.message || `Backfilled ${d?.rows_added || 0} snapshots.`)
-                  setTimeout(() => setRefreshStatus(null), 5000)
+                  showNavActionStatus(d?.message || `Backfilled ${d?.rows_added || 0} snapshots.`, 12000)
                   return pf('/api/nav/history').then(safeJson).then(history => { if (Array.isArray(history)) setNavHistory(history) })
                 })
-                .catch(() => {
-                  setRefreshStatus('NAV backfill failed.')
-                  setTimeout(() => setRefreshStatus(null), 3000)
+                .catch((e) => {
+                  showNavActionStatus(`NAV backfill failed: ${e.message}`, 12000)
                 })
                 .finally(() => setNavBackfilling(false))
             }}
           >
             {navBackfilling ? 'Backfilling...' : 'Backfill History'}
           </button>
-          {navHistory.length > 0 && !brokerPositionNavBackfillBlocked && (
+          {navHistory.length > 0 && (
             <button
               className="btn btn-secondary"
               style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
               disabled={navRepairing || navBackfilling}
-              title="Rebuild a distorted chart: regenerate previously backfilled points from actual prices. Your recorded snapshots and today's value are kept, and a database backup is made first."
+              title={`Rebuild a distorted chart: regenerate previously backfilled points from actual prices. Your recorded snapshots and today's value are kept, and a database backup is made first. ${NAV_REPLAY_WAIT_NOTE}`}
               onClick={() => {
                 if (!window.confirm(
                   'Repair the NAV chart?\n\n' +
                   'This rebuilds previously backfilled points using actual closing prices to remove distortion. ' +
-                  "Your recorded snapshots and today's value are preserved, and a database backup is taken first."
+                  "Your recorded snapshots and today's value are preserved, and a database backup is taken first.\n\n" +
+                  NAV_REPLAY_WAIT_NOTE
                 )) {
                   return
                 }
                 setNavRepairing(true)
+                showNavActionStatus(`Repairing the chart. ${NAV_REPLAY_WAIT_NOTE}`)
                 pf('/api/nav/repair', { method: 'POST' })
-                  .then(safeJson)
+                  .then(navActionJson)
                   .then(d => {
-                    setRefreshStatus(d?.message || `Repaired chart (${d?.rows_added || 0} points regenerated).`)
-                    setTimeout(() => setRefreshStatus(null), 6000)
+                    showNavActionStatus(d?.message || `Repaired chart (${d?.rows_added || 0} points regenerated).`, 12000)
                     return pf('/api/nav/history').then(safeJson).then(history => { if (Array.isArray(history)) setNavHistory(history) })
                   })
-                  .catch(() => {
-                    setRefreshStatus('NAV repair failed.')
-                    setTimeout(() => setRefreshStatus(null), 3000)
+                  .catch((e) => {
+                    showNavActionStatus(`NAV repair failed: ${e.message}`, 12000)
                   })
                   .finally(() => setNavRepairing(false))
               }}
             >
               {navRepairing ? 'Repairing...' : 'Repair Chart'}
             </button>
+          )}
+          {navActionStatus && (
+            <span role="status" style={{ color: 'var(--text-dim-2)', fontSize: '0.75rem', flexBasis: '100%', textAlign: 'right' }}>
+              {navActionStatus}
+            </span>
           )}
         </div>
         {navReturnMode === 'total' && totalReturnGaps.length > 0 && !totalReturnWarningHidden && navHistory.length >= 1 && (
