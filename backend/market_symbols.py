@@ -28,16 +28,22 @@ def accounting_symbol_for_ticker(ticker):
 def stored_symbol_for_ticker(ticker):
     """The spelling a broker's symbol is stored under.
 
-    Brokers disagree on share classes: Fidelity writes BRKB, Schwab BRK/B,
-    Robinhood BRK.B, Yahoo BRK-B. Berkshire is stored as Fidelity's BRKB
-    whatever the broker wrote, so one stock is one symbol across accounts; the
-    app prices it as BRK-B. Any other slash becomes Yahoo's hyphen (BF/B ->
-    BF-B): a slash cannot travel in the app's per-ticker URLs, so a holding
-    stored with one could not be edited, renamed, deleted or researched.
+    Only a slash changes: it cannot travel in the app's per-ticker URLs, so a
+    holding stored with one could not be edited, renamed, deleted or
+    researched. Schwab's BRK/B is stored as Fidelity's BRKB, so a Schwab and a
+    Fidelity account hold one symbol (the app prices it as BRK-B); any other
+    slash becomes Yahoo's hyphen (BF/B -> BF-B).
+
+    Every spelling without a slash is kept as written (BRK-B, BRK.B, BRK B
+    included). Those already work, and databases hold them: a transaction's
+    duplicate-check key includes its ticker, so respelling them would make a
+    re-import of an earlier file add every such trade a second time.
     """
     symbol = str(ticker or "").strip().upper()
+    if "/" not in symbol:
+        return symbol
     compact = _SHARE_CLASS_SEPARATORS.sub("", symbol)
-    if compact != symbol and compact in _SHARE_CLASS_SYMBOLS:
+    if compact in _SHARE_CLASS_SYMBOLS:
         return compact
     return symbol.replace("/", "-")
 

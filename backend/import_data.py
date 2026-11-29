@@ -252,7 +252,7 @@ def import_from_excel(file_path, sheet_name="All Accounts", profile_id=1):
     df = df[df["ticker"].astype(str).str.strip().apply(
         lambda t: bool(_VALID_TICKER.match(t)) and t not in _EXCLUDED_TICKERS
     )]
-    # One spelling per share class: BRK/B and BRK.B -> BRKB, BF/B -> BF-B.
+    # No slash in a stored ticker: BRK/B -> BRKB, BF/B -> BF-B (other spellings kept).
     df["ticker"] = df["ticker"].astype(str).map(stored_symbol_for_ticker)
 
     # Coerce float columns to numeric
@@ -828,7 +828,7 @@ def import_from_upload(df, profile_id):
     # Clean tickers
     df['ticker'] = df['ticker'].astype(str).str.strip().str.upper()
     df = df[df['ticker'].apply(lambda t: bool(_VALID_TICKER.match(t)))]
-    # One spelling per share class: BRK/B and BRK.B -> BRKB, BF/B -> BF-B.
+    # No slash in a stored ticker: BRK/B -> BRKB, BF/B -> BF-B (other spellings kept).
     df['ticker'] = df['ticker'].map(stored_symbol_for_ticker)
     df['quantity'] = pd.to_numeric(df['quantity'], errors='coerce')
     df = df[df['quantity'].notna() & (df['quantity'] > 0)]
