@@ -9,6 +9,7 @@ import { prorateAnnualYield, returnVsYield } from '../utils/returnVsYield'
 import { readDashboardCache, writeDashboardCache, dashboardCacheKey as buildDashboardCacheKey } from '../utils/dashboardCache'
 import { formatMoney } from '../utils/money'
 import { distributionsSinceImportLine, distributionsSinceImportTitle } from '../utils/distributionsSinceImport'
+import { forwardIncomeTotals } from '../utils/forwardIncome'
 import {
   formatShare,
   indentedName,
@@ -295,6 +296,12 @@ function DismissibleBanner({ storageKey, signature, collapsedContent, initiallyC
     </div>
   )
 }
+
+const FORWARD_INCOME_TITLE = (
+  'Every payment the Dividend Calendar expects over the next 12 months: each fund\'s latest declared '
+  + 'distribution on its own pay dates (weekly funds 52 times, quarterly funds in their months), '
+  + 'counting only shares held before each ex-date. A one-off special counts once, not every month.'
+)
 
 function SummaryCard({ label, value, sub, note, color, className, title, action }) {
   return (
@@ -1209,6 +1216,7 @@ export default function Dashboard() {
   const [weekPayments, setWeekPayments] = useState([])
   const [weekToday, setWeekToday] = useState('')
   const [weekLoading, setWeekLoading] = useState(false)
+  const [forwardIncome, setForwardIncome] = useState(null)
   const [incomeSummary, setIncomeSummary] = useState(null)
   const [portfolioValue, setPortfolioValue] = useState(null)
   const [irrExcludedTickers, setIrrExcludedTickers] = useState([])
@@ -1371,6 +1379,7 @@ export default function Dashboard() {
       setWeekPayments(cached.weekPayments || [])
       setWeekToday(cached.weekToday || '')
       setWeekLoading(false)
+      setForwardIncome(cached.forwardIncome || null)
       setTickerGrades(cached.tickerGrades || {})
       setTickerRisk(cached.tickerRisk || {})
       setTickerClosureRisk(cached.tickerClosureRisk || {})
@@ -1395,6 +1404,7 @@ export default function Dashboard() {
       setWeekPayments([])
       setWeekToday('')
       setWeekLoading(false)
+      setForwardIncome(null)
       setTickerGrades({})
       setTickerRisk({})
       setTickerClosureRisk({})
@@ -1409,6 +1419,15 @@ export default function Dashboard() {
     }
     setRefreshStatus(null)
     setGradeStatus(null)
+    // The income cards read the Month calendar's next twelve months. A failed
+    // read keeps whatever is showing; with nothing, the cards fall back to the
+    // holdings' annual estimate / 12.
+    const loadForwardIncome = () => pf('/api/div-calendar/forward-income')
+      .then(safeJson)
+      .then(d => {
+        if (!stale && d && !d.error && Number.isFinite(Number(d.annual_income))) setForwardIncome(d)
+      })
+      .catch(() => {})
     pf('/api/holdings')
       .then(safeJson)
       .then(data => {
@@ -1417,6 +1436,7 @@ export default function Dashboard() {
         setHoldings(normalized)
         setLoading(false)
         if (normalized.length > 0) {
+          loadForwardIncome()
           // Fetch this week's Month-calendar payments immediately (no refresh needed)
           setWeekLoading(true)
           loadDashboardWeek(pf)
@@ -1540,6 +1560,8 @@ export default function Dashboard() {
               setHoldings(normalizeDashboardHoldings(updated))
               if (summary) setIncomeSummary(summary)
               if (valueSummary) setPortfolioValue(valueSummary)
+              // The refresh may have changed declared amounts and dates.
+              loadForwardIncome()
               // Grades and ratios come from daily history, not the last tick
               // this refresh just wrote. Restarting the in-flight request aborts
               // it in the browser while the backend keeps running, so the next
@@ -1755,6 +1777,7 @@ export default function Dashboard() {
       portfolioValue,
       weekPayments,
       weekToday,
+      forwardIncome,
       tickerGrades: canStoreGrades ? activeTickerGrades : (previousCached.tickerGrades || {}),
       tickerRisk: canStoreGrades ? activeTickerRisk : (previousCached.tickerRisk || {}),
       tickerClosureRisk: canStoreGrades ? activeTickerClosureRisk : (previousCached.tickerClosureRisk || {}),
@@ -1772,6 +1795,7 @@ export default function Dashboard() {
     portfolioValue,
     weekPayments,
     weekToday,
+    forwardIncome,
     activeTickerGrades,
     activeTickerRisk,
     activeTickerClosureRisk,
@@ -1821,10 +1845,14 @@ export default function Dashboard() {
     const totalDivs = sum('total_divs_received')
     const rawYtd = sum('ytd_divs')
     const ytdDivs = incomeSummary?.ytd_income ?? rawYtd ?? 0
-    const monthlyIncome = sum('approx_monthly_income')
-    const monthlyReinvested = sum('monthly_income_reinvested')
-    const monthlyNotReinvested = sum('monthly_income_not_reinvested')
-    const annualIncome = sum('estim_payment_per_year')
+    // Forward income comes from the Month calendar's next twelve months when it
+    // has loaded; until then (or if it fails) the holdings' annual estimate.
+    const calendarIncome = forwardIncomeTotals(forwardIncome, holdings)
+    const incomeFromCalendar = Boolean(calendarIncome)
+    const monthlyIncome = calendarIncome ? calendarIncome.monthlyIncome : sum('approx_monthly_income')
+    const monthlyReinvested = calendarIncome ? calendarIncome.monthlyReinvested : sum('monthly_income_reinvested')
+    const monthlyNotReinvested = calendarIncome ? calendarIncome.monthlyNotReinvested : sum('monthly_income_not_reinvested')
+    const annualIncome = calendarIncome ? calendarIncome.annualIncome : sum('estim_payment_per_year')
     const dividendPaid = sum('dividend_paid')
     const withdraw8Annual = sum('withdraw_8pct_cost_annually')
     const withdraw8Monthly = sum('withdraw_8pct_per_month')
@@ -1862,8 +1890,8 @@ export default function Dashboard() {
       : Number(portfolioValue.account_value)
 
     const lifetimeIncome = incomeSummary?.lifetime_income ?? totalDivs
-    return { lifetimeIncome, ytdDivs, monthlyIncome, monthlyReinvested, monthlyNotReinvested, reinvestPct, annualIncome, dividendPaid, withdraw8Annual, withdraw8Monthly, cashNotReinvested, totalCashReinvested, sharesBoughtFromDividend, sharesBoughtInYear, sharesInMonth, dripSharesMonthly, dripSharesYearly, currentValue, cashValue, distributionsSinceImport, accountValue, avgYoc, currentYield, priceReturn, totalReturn, purchaseValue, gainLoss, currentMonthIncome, currentMonthIncomeDelta, currentMonthReinvested, currentMonthNotReinvested, currentMonthReinvestPct }
-  }, [holdings, incomeSummary, portfolioValue])
+    return { lifetimeIncome, ytdDivs, incomeFromCalendar, monthlyIncome,monthlyReinvested, monthlyNotReinvested, reinvestPct, annualIncome, dividendPaid, withdraw8Annual, withdraw8Monthly, cashNotReinvested, totalCashReinvested, sharesBoughtFromDividend, sharesBoughtInYear, sharesInMonth, dripSharesMonthly, dripSharesYearly, currentValue, cashValue, distributionsSinceImport, accountValue, avgYoc, currentYield, priceReturn, totalReturn, purchaseValue, gainLoss, currentMonthIncome, currentMonthIncomeDelta, currentMonthReinvested, currentMonthNotReinvested, currentMonthReinvestPct }
+  }, [holdings, incomeSummary, portfolioValue, forwardIncome])
 
   const marketExposure = useMemo(() => {
     const betas = activePortfolioGrade?.benchmark_betas || {}
@@ -2089,6 +2117,7 @@ export default function Dashboard() {
 
   const gradeColor = (v) => v >= 0 ? 'var(--pos)' : 'var(--neg)'
   const currentMonth = new Date().toLocaleString('default', { month: 'long' })
+  const forwardIncomeSub = totals.incomeFromCalendar ? 'Calendar, next 12 months' : 'Forward run-rate'
 
   const currentMonthSub = useMemo(() => {
     if (!incomeSummary) return null
@@ -2740,10 +2769,16 @@ export default function Dashboard() {
         />
         <SummaryCard label="YTD Dividends" value={fmt(totals.ytdDivs)} color="var(--pos)" />
         <SummaryCard label={`${currentMonth} Income`} value={fmt(totals.currentMonthIncome)} color="var(--pos)" sub={currentMonthSub} />
-        <SummaryCard label="Est. Monthly Income" value={fmt(totals.monthlyIncome)} color="var(--pos)" sub="Annual estimate / 12" />
-        <SummaryCard label="Est. Mo$ Reinvested" value={fmt(totals.monthlyReinvested)} color="var(--accent-bright)" sub="Forward run-rate" />
-        <SummaryCard label="Est. Mo$ Not Reinvested" value={fmt(totals.monthlyNotReinvested)} color="var(--warning-money)" sub="Forward run-rate" />
-        <SummaryCard label="Est. % Reinvested" value={pct(totals.reinvestPct)} color="var(--pos-muted)" sub="Forward run-rate" />
+        <SummaryCard
+          label="Est. Monthly Income"
+          value={fmt(totals.monthlyIncome)}
+          color="var(--pos)"
+          sub={totals.incomeFromCalendar ? 'Next 12 months on the calendar / 12' : 'Annual estimate / 12'}
+          title={totals.incomeFromCalendar ? FORWARD_INCOME_TITLE : undefined}
+        />
+        <SummaryCard label="Est. Mo$ Reinvested" value={fmt(totals.monthlyReinvested)} color="var(--accent-bright)" sub={forwardIncomeSub} />
+        <SummaryCard label="Est. Mo$ Not Reinvested" value={fmt(totals.monthlyNotReinvested)} color="var(--warning-money)" sub={forwardIncomeSub} />
+        <SummaryCard label="Est. % Reinvested" value={pct(totals.reinvestPct)} color="var(--pos-muted)" sub={forwardIncomeSub} />
         <SummaryCard
           label={`${currentMonth} Reinvested`}
           value={fmt(totals.currentMonthReinvested)}
@@ -2765,7 +2800,13 @@ export default function Dashboard() {
           sub={currentMonthSub}
           title="Share of this month's recorded payments that were actually reinvested, from the DRIP purchases, not from the current DRIP checkboxes."
         />
-        <SummaryCard label="Est. Annual Income" value={fmt(totals.annualIncome)} color="var(--pos)" />
+        <SummaryCard
+          label="Est. Annual Income"
+          value={fmt(totals.annualIncome)}
+          color="var(--pos)"
+          sub={totals.incomeFromCalendar ? 'Next 12 months on the calendar' : null}
+          title={totals.incomeFromCalendar ? FORWARD_INCOME_TITLE : undefined}
+        />
         <SummaryCard
           label={appliedIrrExclusions.length ? 'Filtered IRR' : 'Portfolio IRR'}
           value={irrExclusionLoading ? 'Updating…' : hasPortfolioIrr ? pct(portfolioIrr) : 'Unavailable'}

@@ -1,0 +1,188 @@
+"""The Month calendar's forward income and its handling of one-off specials.
+
+The Dashboard's Est. Monthly Income is the calendar's next twelve months / 12,
+so a special the calendar repeats every cycle inflates it by the special each
+month. Figures are made up.
+"""
+
+import datetime
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import app as app_module
+
+
+def _monthly_holding(**overrides):
+    # Regular $0.20 a month on 100 shares ($240 a year); Div/Share is a
+    # declared $3.00 special that went ex on 25 November.
+    holding = {
+        "ticker": "SPCL",
+        "description": "Special Payer Fund",
+        "date": "2026-11-25",
+        "pay_date": "2026-12-02",
+        "amount": 3.0,
+        "freq": "M",
+        "quantity": 100.0,
+        "current_price": 10.0,
+        "current_value": 1000.0,
+        "annual_income": 240.0,
+        "payment_income": 300.0,
+        "payment_history": [
+            "2026-06-30", "2026-07-31", "2026-08-31", "2026-09-30", "2026-10-30",
+        ],
+    }
+    holding.update(overrides)
+    return holding
+
+
+def _event_for(holding):
+    event = dict(holding)
+    event.update({"pay_estimated": True, "amount_estimated": True})
+    return event
+
+
+def _payments(holding, months):
+    rows = []
+    for month in months:
+        rows.extend(
+            row for row in app_module._project_dividend_payments_for_month(
+                [holding], [_event_for(holding)], month
+            )
+            if row["ticker"] == holding["ticker"]
+        )
+    return [(row["calendar_pay_date"], row["payment_income"]) for row in rows]
+
+
+class CalendarSpecialDistributionTest(unittest.TestCase):
+    def test_unpaid_special_is_projected_once(self):
+        payments = _payments(_monthly_holding(), ["2026-11", "2026-12", "2027-01", "2027-02"])
+
+        self.assertEqual(len(payments), 4)
+        amounts = sorted(amount for _date, amount in payments)
+        self.assertEqual(amounts, [20.0, 20.0, 20.0, 300.0])
+        # The first payment after the ex-date is the special's.
+        self.assertEqual(payments[0], ("2026-11-30", 300.0))
+
+    def test_paid_special_is_not_projected_again(self):
+        holding = _monthly_holding(
+            payment_history=_monthly_holding()["payment_history"] + ["2026-11-30"],
+            payment_cash_by_date={"2026-11-30": 300.0},
+        )
+
+        payments = _payments(holding, ["2026-11", "2026-12", "2027-01"])
+
+        self.assertEqual(payments, [
+            ("2026-11-30", 300.0),  # recorded cash
+            ("2026-12-31", 20.0),
+            ("2027-01-29", 20.0),
+        ])
+
+    def test_lower_declared_payment_still_drives_the_projection(self):
+        # A cut is the newest evidence of the rate: the calendar keeps it rather
+        # than falling back to the trailing-year estimate.
+        holding = _monthly_holding(amount=0.1, payment_income=10.0)
+
+        payments = _payments(holding, ["2026-12", "2027-01"])
+
+        self.assertEqual([amount for _date, amount in payments], [10.0, 10.0])
+
+    def test_issuer_declared_rows_keep_their_own_amounts(self):
+        holding = _monthly_holding()
+        special = app_module._calendar_declared_special(holding)
+        self.assertIsNotNone(special)
+        self.assertEqual(special["regular"], 20.0)
+        self.assertFalse(special["paid"])
+
+        ordinary = _monthly_holding(amount=0.25, payment_income=25.0)
+        self.assertIsNone(app_module._calendar_declared_special(ordinary))
+
+
+class ForwardCalendarIncomeTest(unittest.TestCase):
+    TODAY = datetime.date(2026, 11, 30)
+
+    @staticmethod
+    def _weekly():
+        return {
+            "ticker": "WKLY",
+            "description": "Weekly Income Fund",
+            "date": "2026-11-26",
+            "pay_date": "2026-11-27",
+            "amount": 0.1,
+            "freq": "W",
+            "quantity": 100.0,
+            "current_price": 10.0,
+            "current_value": 1000.0,
+            "annual_income": 520.0,
+            "payment_income": 10.0,
+            "payment_history": [],
+        }
+
+    @staticmethod
+    def _quarterly():
+        return {
+            "ticker": "QTRL",
+            "description": "Quarterly Fund",
+            "date": "2026-10-30",
+            "pay_date": "2026-11-24",
+            "amount": 0.5,
+            "freq": "Q",
+            "quantity": 100.0,
+            "current_price": 40.0,
+            "current_value": 4000.0,
+            "annual_income": 200.0,
+            "payment_income": 50.0,
+            "payment_history": [],
+        }
+
+    def test_next_twelve_months_by_ticker(self):
+        holdings = [self._weekly(), self._quarterly()]
+        events = [_event_for(holding) for holding in holdings]
+
+        result = app_module._forward_calendar_income(holdings, events, today=self.TODAY)
+
+        self.assertEqual(result["start_date"], "2026-12-01")
+        self.assertEqual(result["end_date"], "2027-11-30")
+        weekly = result["ticker_income"]["WKLY"]
+        self.assertIn(round(weekly / 10), (52, 53))
+        # Quarterly: Feb, May, Aug and Nov 2027; this November's is past.
+        self.assertEqual(result["ticker_income"]["QTRL"], 200.0)
+        self.assertEqual(result["annual_income"], round(weekly + 200.0, 2))
+        self.assertEqual(result["monthly_income"], round((weekly + 200.0) / 12, 2))
+
+    def test_special_counts_once_in_the_year(self):
+        holding = _monthly_holding(
+            date="2026-12-24", pay_date="2026-12-31",
+            payment_history=_monthly_holding()["payment_history"] + ["2026-11-30"],
+        )
+
+        result = app_module._forward_calendar_income(
+            [holding], [_event_for(holding)], today=self.TODAY,
+        )
+
+        # Eleven regular months at $20 plus the December special.
+        self.assertEqual(result["ticker_income"]["SPCL"], 11 * 20.0 + 300.0)
+
+    def test_endpoint_returns_the_view_total(self):
+        holdings = [self._quarterly()]
+        events = [_event_for(holding) for holding in holdings]
+        # The view function itself: the per-request database setup is not
+        # what is under test, and the connection here is a stand-in.
+        with patch.object(app_module, "get_profile_filter", return_value=(False, [1])), \
+             patch.object(app_module, "get_connection"), \
+             patch.object(app_module, "_dividend_calendar_holdings_for_view", return_value=holdings), \
+             patch.object(app_module, "_build_cal_events", return_value=events), \
+             app_module.app.test_request_context("/api/div-calendar/forward-income"):
+            response = app_module.div_calendar_forward_income()
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertIn("QTRL", payload["ticker_income"])
+        self.assertAlmostEqual(payload["monthly_income"], payload["annual_income"] / 12, places=2)
+
+
+if __name__ == "__main__":
+    unittest.main()
