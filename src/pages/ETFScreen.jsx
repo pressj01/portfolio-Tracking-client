@@ -100,6 +100,19 @@ const CANDLE_ARROW_PX = 16
 const CANDLE_LABEL_PX = 15
 // The technical chart's base margins; level labels widen the sides from here.
 const PLOT_MARGIN = { l: 60, r: 30, t: 40, b: 40 }
+// The technical chart's height with no lower panes, and what each volume or
+// indicator pane adds. The chart grows past this to fill the screen.
+const TECH_CHART_BASE_PX = 500
+const TECH_CHART_PANE_PX = 130
+
+/** The element that scrolls `el` (a Split View pane), or null when the window does. */
+function scrollParentOf(el) {
+  for (let node = el.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+    const overflowY = getComputedStyle(node).overflowY
+    if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return node
+  }
+  return null
+}
 const PLOTLY_FONT_FAMILY = '"Open Sans", verdana, arial, sans-serif'
 let labelMeasureCtx = null
 
@@ -2192,6 +2205,10 @@ export default function ETFScreen() {
   // The technical chart's width in px (0 until measured), so labels can be kept off
   // each other in screen terms.
   const [techPlotWidth, setTechPlotWidth] = useState(0)
+  // Height in px the technical chart can take and still end at the bottom of the
+  // screen with the page scrolled to the top (0 until measured).
+  const [techFitHeight, setTechFitHeight] = useState(0)
+  const techPlotBoxRef = useRef(null)
 
   // Price-level overlays: percent up/down levels and support / resistance.
   const [showPctLevels, setShowPctLevels] = useState(() => localStorage.getItem('etf_showPctLevels') === 'true')
@@ -2890,17 +2907,46 @@ export default function ETFScreen() {
   // Only the side(s) the user chose to show; S1/R1 labels keep their ranking either way.
   const srShown = useMemo(() => srLevelsForSides(srLevels, srSides), [srLevels, srSides])
 
-  // Watch the technical chart's width (its container mounts once bars are loaded).
+  // Watch the technical chart's width (its container mounts once bars are loaded)
+  // and the room left below its top, so a chart with few panes can fill the screen.
   const techPlotShown = tab !== 'returns' && records.length > 0
   useEffect(() => {
     const el = plotRef.current
     if (!techPlotShown || !el || typeof ResizeObserver === 'undefined') return undefined
+    const scroller = scrollParentOf(el)
+    const page = el.closest('.page')
+    const measureFit = () => {
+      const box = techPlotBoxRef.current
+      if (!box) return
+      // Offsets in the scrolled content, so the answer is the same at any scroll position.
+      const viewTop = scroller ? scroller.getBoundingClientRect().top + scroller.clientTop : 0
+      const scrollTop = scroller ? scroller.scrollTop : window.scrollY
+      const viewHeight = scroller ? scroller.clientHeight : document.documentElement.clientHeight
+      const boxTop = box.getBoundingClientRect().top - viewTop + scrollTop
+      const padBottom = page ? parseFloat(getComputedStyle(page).paddingBottom) || 0 : 0
+      // A few px spare so rounding never adds a scrollbar.
+      const fit = Math.max(0, Math.floor(viewHeight - boxTop - padBottom - 8))
+      setTechFitHeight(prev => (Math.abs(prev - fit) >= 4 ? fit : prev))
+    }
     const observer = new ResizeObserver(entries => {
-      const w = Math.round(entries[0]?.contentRect?.width || 0)
-      setTechPlotWidth(prev => (Math.abs(prev - w) >= 8 ? w : prev))
+      const own = entries.find(entry => entry.target === el)
+      if (own) {
+        const w = Math.round(own.contentRect?.width || 0)
+        setTechPlotWidth(prev => (Math.abs(prev - w) >= 8 ? w : prev))
+      }
+      measureFit()
     })
     observer.observe(el)
-    return () => observer.disconnect()
+    // Anything above the chart that changes height moves it: watch the page (and the
+    // Split View pane, whose height is the screen there).
+    if (page) observer.observe(page)
+    if (scroller) observer.observe(scroller)
+    window.addEventListener('resize', measureFit)
+    measureFit()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measureFit)
+    }
   }, [techPlotShown])
 
   // Chart patterns in the loaded bars: found for every type (so the menu can count
@@ -2937,10 +2983,14 @@ export default function ETFScreen() {
     const dates = records.map(r => r.date)
     const hasVolume = showVolume && records.some(r => r.volume > 0)
     const lowerCount = subplots.length + (hasVolume ? 1 : 0)
-    const chartHeight = 500 + lowerCount * 130
+    const baseChartHeight = TECH_CHART_BASE_PX + lowerCount * TECH_CHART_PANE_PX
+    const chartHeight = Math.max(baseChartHeight, techFitHeight)
     const totalRows = 1 + lowerCount
     const priceWeight = 3, volWeight = 1, subWeight = 1
     const totalWeight = priceWeight + (hasVolume ? volWeight : 0) + subplots.length * subWeight
+    // Pane sizes are set at the base height; on a taller chart the volume and
+    // indicator panes keep their pixel height and the price pane takes the rest.
+    const paneScale = (baseChartHeight - PLOT_MARGIN.t - PLOT_MARGIN.b) / (chartHeight - PLOT_MARGIN.t - PLOT_MARGIN.b)
     const traces = []
 
     const chartLabel = ticker.trim().toUpperCase()
@@ -2990,19 +3040,21 @@ export default function ETFScreen() {
       sub.traces.forEach(t => traces.push({ ...t, xaxis: 'x', yaxis: `y${axisIdx}` }))
     })
 
-    const gap = 0.03, domains = []
+    const gap = 0.03 * paneScale, domains = []
+    const volH = (volWeight / totalWeight) * paneScale
+    const subH = (subWeight / totalWeight) * paneScale
     let cursor = 1
-    const priceH = priceWeight / totalWeight
+    const priceH = 1 - (hasVolume ? volH : 0) - subplots.length * subH
     domains.push([cursor - priceH + (totalRows > 1 ? gap / 2 : 0), cursor])
     cursor -= priceH
     if (hasVolume) {
-      const h = volWeight / totalWeight
+      const h = volH
       const top = cursor, bottom = cursor - h
       domains.push([Math.max(0, bottom + gap / 2), top - gap / 2])
       cursor -= h
     }
     subplots.forEach((_, i) => {
-      const h = subWeight / totalWeight, top = cursor
+      const h = subH, top = cursor
       const bottom = cursor - h + (i < subplots.length - 1 ? gap / 2 : 0)
       domains.push([Math.max(0, bottom), top - gap / 2])
       cursor -= h
@@ -3361,7 +3413,8 @@ export default function ETFScreen() {
         range: chartScale !== 'log' ? [yLo, yHi] : undefined,
         showspikes: true, spikemode: 'across', spikethickness: 1, spikecolor: '#888', spikedash: 'dot',
       },
-      legend: { orientation: 'h', y: 1.08, x: 0.5, xanchor: 'center', font: { size: 11 } },
+      // Same gap above the price pane at any chart height.
+      legend: { orientation: 'h', y: 1 + 0.08 * paneScale, x: 0.5, xanchor: 'center', font: { size: 11 } },
       hovermode: 'closest',
       newshape: { line: { color: drawColor, width: 2, dash: drawDash }, fillcolor: `${drawColor}26`, opacity: 0.8 },
       modebar: { orientation: 'v', bgcolor: 'rgba(30,30,47,0.8)', color: '#aaa', activecolor: '#FFD740' },
@@ -3727,7 +3780,7 @@ export default function ETFScreen() {
     const extraAnnotations = [...levelAnnotations, ...hiLoAnnotations, ...patternAnnotations, ...candleAnnotations, ...pctGutter, ...srGutter, ...axisTagAnnotations, ...fibAnnotations]
     if (extraAnnotations.length) layout.annotations = [...(layout.annotations || []), ...extraAnnotations]
     return { data: traces, layout, regimeShapes, levelShapes }
-  }, [records, chartType, chartScale, yExpandTopNum, yExpandBotNum, xExpandNum, tickerName, mainTraces, maTraces, subplots, showVolume, indicatorShapes, regimeRuns, drawColor, drawDash, drawMode, drawnShapes, fibSets, showPctLevels, pctLevelKeys, pctLevelBase, pctLevelColors, pctLevelCustom, srShown, srColors, showOffHigh, showHighLow, patternsShown, candlesShown, techPlotWidth, isDark, liveQuote, recordsSource])
+  }, [records, chartType, chartScale, yExpandTopNum, yExpandBotNum, xExpandNum, tickerName, mainTraces, maTraces, subplots, showVolume, indicatorShapes, regimeRuns, drawColor, drawDash, drawMode, drawnShapes, fibSets, showPctLevels, pctLevelKeys, pctLevelBase, pctLevelColors, pctLevelCustom, srShown, srColors, showOffHigh, showHighLow, patternsShown, candlesShown, techPlotWidth, techFitHeight, isDark, liveQuote, recordsSource])
 
   // ── Return chart traces ────────────────────────────────────────────────────
 
@@ -4814,7 +4867,7 @@ export default function ETFScreen() {
                     {fibClicks.length === 0 ? 'Click the first point (swing high or low)' : 'Click the second point to complete Fibonacci retracement'}
                   </div>
                 )}
-                <div style={{ position: 'relative' }}>
+                <div ref={techPlotBoxRef} style={{ position: 'relative' }}>
                   <Plot data={techData} layout={themedPlotlyLayout(techLayout, isDark)} config={{
                     responsive: true, displayModeBar: true, displaylogo: false,
                     modeBarButtonsToAdd: ['eraseshape'],
