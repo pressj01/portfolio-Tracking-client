@@ -188,6 +188,12 @@ const persistNavHistoryInterval = (interval) => {
 
 
 const fmt = (v, d = 2) => formatMoney(v, { digits: d, zeroIfInvalid: true })
+// Risk ratios arrive rounded to two decimals. Show both, so a real zero reads
+// "0.00" rather than a bare "0" that looks like missing data.
+const fmtRatio = (v) => {
+  const n = v == null || v === '' ? NaN : Number(v)
+  return Number.isFinite(n) ? n.toFixed(2) : '—'
+}
 // Hover text for the chart's last point, which shows the Portfolio Value figure.
 const navLiveNote = (point) => {
   if (point.source !== 'live') return ''
@@ -2742,20 +2748,20 @@ export default function Dashboard() {
           exposure={marketExposure.betaAdjustedExposure}
         />
         {accountAlphaShown && <AccountAlphaCard data={accountAlpha} />}
-        <SummaryCard label="Ulcer Index" value={activePortfolioGrade.ulcer_index ?? '—'} />
-        <SummaryCard label="Calmar Ratio" value={activePortfolioGrade.calmar ?? '—'} />
-        <SummaryCard label="Omega Ratio" value={activePortfolioGrade.omega ?? '—'} />
-        <SummaryCard label="Sortino Ratio" value={activePortfolioGrade.sortino ?? '—'} />
-        <SummaryCard label="Sharpe Ratio" value={activePortfolioGrade.sharpe ?? '—'} />
+        <SummaryCard label="Ulcer Index" value={fmtRatio(activePortfolioGrade.ulcer_index)} />
+        <SummaryCard label="Calmar Ratio" value={fmtRatio(activePortfolioGrade.calmar)} />
+        <SummaryCard label="Omega Ratio" value={fmtRatio(activePortfolioGrade.omega)} />
+        <SummaryCard label="Sortino Ratio" value={fmtRatio(activePortfolioGrade.sortino)} />
+        <SummaryCard label="Sharpe Ratio" value={fmtRatio(activePortfolioGrade.sharpe)} />
         <SummaryCard
           label="Diversification Ratio"
-          value={activePortfolioGrade.diversification_ratio ?? '—'}
+          value={fmtRatio(activePortfolioGrade.diversification_ratio)}
           sub={activePortfolioGrade.effective_n != null ? `Effective holdings: ${activePortfolioGrade.effective_n}` : null}
           title="Weighted average holding volatility ÷ portfolio volatility. 1.00 means the holdings move together and spreading money across them removed no risk; higher means they offset one another."
         />
         <SummaryCard
           label="Capture Ratio"
-          value={activePortfolioGrade.capture_ratio ?? '—'}
+          value={fmtRatio(activePortfolioGrade.capture_ratio)}
           sub={activePortfolioGrade.up_capture != null && activePortfolioGrade.down_capture != null
             ? `Up ${activePortfolioGrade.up_capture}% · Down ${activePortfolioGrade.down_capture}%`
             : null}

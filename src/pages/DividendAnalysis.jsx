@@ -46,6 +46,11 @@ function MetricCard({ label, value }) {
 }
 
 const fmt = v => formatMoney(v)
+// Risk ratios: two decimals always, so a real zero reads "0.00", not a bare "0".
+const fmtRatio = v => {
+  const n = v == null || v === '' ? NaN : Number(v)
+  return Number.isFinite(n) ? n.toFixed(2) : '—'
+}
 const fmtPct = v => v != null ? `${(Number(v) * 100).toFixed(2)}%` : '—'
 const fmtPctRaw = v => v != null ? `${Number(v).toFixed(2)}%` : '—'
 
@@ -1020,8 +1025,8 @@ export default function DividendAnalysis() {
               </div>
               {data.grade?.score != null && <div className="summary-sub">Score: {data.grade.score}</div>}
             </div>
-            <MetricCard label="Sharpe Ratio" value={data.grade?.sharpe} />
-            <MetricCard label="Sortino Ratio" value={data.grade?.sortino} />
+            <MetricCard label="Sharpe Ratio" value={fmtRatio(data.grade?.sharpe)} />
+            <MetricCard label="Sortino Ratio" value={fmtRatio(data.grade?.sortino)} />
             <MetricCard label="Total Divs YTD" value={fmt(data.totals?.ytd_divs)} />
             <MetricCard label="Total Divs Received" value={fmt(data.totals?.total_divs_received)} />
             <MetricCard label="Est. Monthly Income" value={fmt(data.totals?.approx_monthly_income)} />
