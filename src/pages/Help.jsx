@@ -843,7 +843,15 @@ function DashboardHelp() {
         <li><strong>Lifetime Income</strong> — total dividend income received by the selected account across all years.</li>
         <li><strong>YTD Dividends</strong> — total dividends received year-to-date.</li>
         <li><strong>[Month] Income</strong> (e.g. "May Income") — dividends actually received this calendar month from recorded payments, with a subtitle showing the number of recorded payments through today. Estimated only when no payment history exists.</li>
-        <li><strong>Est. Monthly Income</strong> — estimated monthly dividend income across all holdings (annual estimate ÷ 12).</li>
+        <li>
+          <strong>Est. Monthly Income</strong> — every payment the Dividend Calendar expects over the next 12 months,
+          ÷ 12. Each fund is priced off its latest declared distribution on its own pay dates (weekly funds pay 52
+          times, quarterly funds in their months), for the shares held before each ex-date, so a payout cut shows up
+          as soon as it is declared. A one-off special counts once, in the month it pays. <strong>Est. Annual
+          Income</strong> is the same 12-month total, and <strong>Current Yield</strong> divides it by the holdings&apos;
+          value. Until the calendar loads (or if it cannot), these cards fall back to each holding&apos;s annual
+          estimate (subtitle &quot;Annual estimate / 12&quot;).
+        </li>
       </ul>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Portfolio Grade and the date range</h3>
@@ -864,8 +872,8 @@ function DashboardHelp() {
         grow through the month as distributions land, showing what you are <em>really</em> reinvesting vs. taking as cash.
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9' }}>
-        <li><strong>Est. Mo$ Reinvested</strong> (blue) — estimated monthly income being reinvested via DRIP, forward run-rate.</li>
-        <li><strong>Est. Mo$ Not Reinvested</strong> (amber) — estimated monthly income taken as cash, forward run-rate.</li>
+        <li><strong>Est. Mo$ Reinvested</strong> (blue) — of Est. Monthly Income, the part from holdings set to reinvest (DRIP).</li>
+        <li><strong>Est. Mo$ Not Reinvested</strong> (amber) — of Est. Monthly Income, the part taken as cash.</li>
         <li><strong>Est. % Reinvested</strong> (green) — Est. Mo$ Reinvested ÷ Est. Monthly Income.</li>
         <li><strong>[Month] Reinvested</strong> (blue, e.g. "May Reinvested") — of the income <em>actually</em> received this month, the portion in DRIP-enabled accounts. Starts low early in the month and grows as payments arrive.</li>
         <li><strong>[Month] Not Reinvested</strong> (amber) — actual income this month taken as cash.</li>

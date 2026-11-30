@@ -47304,6 +47304,56 @@ def _project_cyclical_payment_date(history, anchor_date, frequency, year, month)
     return _next_business_date(datetime.date(year, month, day))
 
 
+_CALENDAR_PAYMENTS_PER_YEAR = {"W": 52, "52": 52, "M": 12, "Q": 4, "SA": 2, "S": 2, "A": 1}
+# Days either side of a special's ex-date that still count as its cycle.
+_CALENDAR_HALF_CYCLE_DAYS = {"W": 3, "52": 3, "M": 14, "Q": 45, "SA": 91, "S": 91, "A": 182}
+
+
+def _calendar_declared_special(holding):
+    """The one-off special a calendar holding's Div/Share currently names, if any.
+
+    A declared special stays the holding's Div/Share until it is paid
+    (``special_distributions``), so ``payment_income`` is the special's cash
+    while ``annual_income``, the forward estimate, leaves it out. The Month
+    projection priced every future cycle off ``payment_income``, so a
+    year-end special many times the fund's regular monthly payment was
+    repeated in every month of the following year. A special belongs to its
+    own cycle only; once recorded cash shows it paid, it belongs to none.
+
+    Returns None for an ordinary distribution, else the special's ex-date,
+    whether it has been paid, and the regular payment the other cycles use.
+    """
+    from special_distributions import SPECIAL_MULTIPLE
+
+    frequency = str(holding.get("freq") or holding.get("div_frequency") or "").strip().upper()
+    per_year = _CALENDAR_PAYMENTS_PER_YEAR.get(frequency)
+    try:
+        annual = float(holding.get("annual_income") or 0)
+    except (TypeError, ValueError):
+        annual = 0.0
+    if not per_year or annual <= 0:
+        return None
+    regular = annual / per_year
+    declared = _dividend_payment_value(holding)
+    if declared < SPECIAL_MULTIPLE * regular:
+        return None
+    ex_date = _date_from_value(holding.get("date") or holding.get("ex_div_date"))
+    if ex_date is None:
+        return None
+    # A distribution pays after its ex-date, so recorded cash on or after it
+    # is that payment (no monthly payer's ex-to-pay lag spans a whole cycle).
+    paid = any(
+        day >= ex_date
+        for day in _payment_history_dates(holding.get("payment_history"))
+    )
+    return {
+        "ex_date": ex_date,
+        "paid": paid,
+        "regular": regular,
+        "threshold": SPECIAL_MULTIPLE * regular,
+    }
+
+
 def _project_dividend_payments_for_month(holdings, events, selected_month):
     """Project one month's cash dates using the Month calendar's precedence.
 
@@ -47407,6 +47457,7 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
         else:
             frequency = _payment_history_frequency(history, stored_frequency)
             schedule_history = history
+        special = _calendar_declared_special(holding)
 
         def cycle_ex_date(payment, pay_value, source):
             """Ex-date of the distribution paid on ``pay_value``."""
@@ -47438,7 +47489,25 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
                 return 1.0
             return min(1.0, held / total)
 
-        def pending_account_income(payment, pay_value, source):
+        def distribution_value(payment, pay_value, source):
+            """Cash for one distribution, a declared special on its own cycle only."""
+            value = _dividend_payment_value(payment)
+            if (
+                special is None
+                or payment.get("official_schedule")
+                or value < special["threshold"]
+            ):
+                # Issuer rows carry each distribution's own amount, and a
+                # payment already below the special's size is a regular one.
+                return value
+            if not special["paid"]:
+                ex_date = cycle_ex_date(payment, pay_value, source)
+                half_cycle = _CALENDAR_HALF_CYCLE_DAYS.get(frequency, 14)
+                if ex_date is not None and abs((ex_date - special["ex_date"]).days) <= half_cycle:
+                    return value
+            return special["regular"]
+
+        def pending_account_income(payment, pay_value, source, total_estimate):
             """Estimated cash for accounts whose imports stop before ``pay_value``.
 
             An account with recorded cash on this date contributes that cash
@@ -47451,7 +47520,6 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             paid = ((item.get("payment_cash_by_account") or {}).get(pay_value.isoformat())) or {}
             if not isinstance(lots, list) or not lots:
                 return 0.0
-            total_estimate = _dividend_payment_value(payment)
             weights = [max(0.0, float(lot.get("payment_income") or 0)) for lot in lots]
             if sum(weights) <= 0:
                 weights = [max(0.0, float(lot.get("quantity") or 0)) for lot in lots]
@@ -47488,7 +47556,8 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
                 share = entitled_share(payment, value, source)
                 if share <= 1e-9:
                     return
-            declared = _dividend_payment_value(payment) * share
+            base_value = distribution_value(payment, value, source)
+            declared = base_value * share
             cash_map = payment.get("payment_cash_by_date") or item.get("payment_cash_by_date") or {}
             try:
                 cash = float(cash_map.get(value.isoformat()) or 0)
@@ -47499,7 +47568,10 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             # through this date still add their estimate, so a paid day does not
             # shrink just because one brokerage export is a few days behind.
             recorded = cash > 0
-            pending = pending_account_income(payment, value, source) if recorded else 0.0
+            pending = (
+                pending_account_income(payment, value, source, base_value)
+                if recorded else 0.0
+            )
             payment_income = (cash + pending) if recorded else declared
             payment.update({
                 "ticker": ticker,
@@ -48535,6 +48607,75 @@ def _persist_calendar_dividend_metadata(events):
         conn.rollback()
     finally:
         conn.close()
+
+
+def _forward_calendar_income(holdings, events, today=None):
+    """The Month calendar's payments over the next twelve months, by ticker.
+
+    The Dashboard's Est. Monthly Income is this total / 12. A holding's
+    trailing-year rate / 12 lags a payout that has just been cut (a monthly
+    payment that halved still averaged within the level-shift tolerance of
+    the year, so the card kept the old rate), and it ignores that weekly
+    funds pay 52 times and quarterly ones in particular months.
+    The calendar prices each payment off the latest declared distribution, on
+    its own dates, for the shares entitled to it.
+    """
+    today = today or datetime.date.today()
+    try:
+        end = today.replace(year=today.year + 1)
+    except ValueError:  # 29 February
+        end = today.replace(year=today.year + 1, day=28)
+
+    by_ticker = {}
+    payment_count = 0
+    year, month = today.year, today.month
+    while (year, month) <= (end.year, end.month):
+        for row in _project_dividend_payments_for_month(
+            holdings, events, f"{year:04d}-{month:02d}"
+        ):
+            pay_date = _date_from_value(row.get("calendar_pay_date"))
+            if pay_date is None or not today < pay_date <= end:
+                continue
+            try:
+                income = float(row.get("payment_income") or 0)
+            except (TypeError, ValueError):
+                income = 0.0
+            if income <= 0:
+                continue
+            ticker = str(row.get("ticker") or "").strip().upper()
+            by_ticker[ticker] = by_ticker.get(ticker, 0.0) + income
+            payment_count += 1
+        month += 1
+        if month > 12:
+            year, month = year + 1, 1
+
+    total = sum(by_ticker.values())
+    return {
+        "start_date": (today + datetime.timedelta(days=1)).isoformat(),
+        "end_date": end.isoformat(),
+        "annual_income": round(total, 2),
+        "monthly_income": round(total / 12, 2),
+        "payment_count": payment_count,
+        "ticker_income": {
+            ticker: round(amount, 2) for ticker, amount in sorted(by_ticker.items())
+        },
+    }
+
+
+@app.route("/api/div-calendar/forward-income")
+def div_calendar_forward_income():
+    """Next twelve months of calendar income, the Dashboard's monthly estimate."""
+    try:
+        is_aggregate, profile_ids = get_profile_filter()
+        conn = get_connection()
+        try:
+            holdings = _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids)
+        finally:
+            conn.close()
+        events = _build_cal_events(holdings, is_aggregate, profile_ids)
+        return jsonify(_forward_calendar_income(holdings, events))
+    except Exception as e:
+        return jsonify(error=str(e)), 500
 
 
 @app.route("/api/div-calendar")
