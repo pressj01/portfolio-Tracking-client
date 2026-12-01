@@ -38,6 +38,34 @@ function navCoverage(results) {
   }
 }
 
+// [state key, label, subtitle, hover text]. The hover text says what the app
+// actually did to put a fund in the box (see nav_assessment_service.build_payload).
+const VERIFIED_NAV_STEPS = 'The app downloaded this fund\'s published NAV per share for the selected dates from the fund company, '
+  + 'together with every distribution it paid and any share splits.'
+const NAV_STATE_CARDS = [
+  ['declined', 'Published NAV fell', 'Verified NAV per share ended lower than it started',
+    `${VERIFIED_NAV_STEPS} NAV per share ended more than one cent below where it started.\n\n`
+    + 'A fall is not a warning on its own: a fund that pays out more than it earns, or that dropped with the market, '
+    + 'also ends lower. A fund is flagged only in Potential erosion candidates above, after its NAV fell in at least two '
+    + 'of the last four completed quarters while its reference was flat or up.'],
+  ['preserved', 'Published NAV held up', 'Verified NAV per share ended level or higher, within rounding',
+    `${VERIFIED_NAV_STEPS} NAV per share ended level (within one cent, the source's rounding) or higher, so the payouts `
+    + 'did not come out of the fund\'s capital over these dates.\n\n'
+    + 'Only funds whose company publishes a daily NAV history the app can read, currently NEOS and TappAlpha, '
+    + 'can land here or in Published NAV fell.'],
+  ['unconfirmed', 'No published NAV to check', 'Checked with market prices only, in the price-based results above',
+    'Funds the app cannot check against a published NAV. The check needs the fund company\'s daily NAV history, '
+    + 'every distribution and any share splits, and most fund companies do not publish these in a form the app can read. '
+    + 'Closed-end funds have NAV from CEF Connect but no complete payout history, and BDCs and REITs report NAV only quarterly. '
+    + 'Funds set to Skip, or whose type the app could not identify, land here too.\n\n'
+    + 'The app never uses the trading price as a stand-in for NAV here. These funds are screened on market price plus '
+    + 'payouts in the price-based results above, which tracks NAV closely for ETFs but less so for closed-end funds, '
+    + 'whose price can sit at a premium or discount to NAV.'],
+  ['not_applicable', 'Not a fund', 'Stocks, preferreds and money-market funds the NAV check skips',
+    'Individual stocks, preferred shares and money-market funds. A company\'s shares have no fund NAV behind them to erode, '
+    + 'and a money-market fund aims to hold $1 a share, so the NAV check skips them. They still count in the account percentages.'],
+]
+
 function describeNavStates(summary) {
   const states = summary?.states
   if (!states || states.unconfirmed.share == null) return null
@@ -271,15 +299,10 @@ export default function NavAssessmentPanel({ period = '1y', start = '', end = ''
         </details>
         {statesSentence && <p className="nav-cards-lead">{statesSentence}</p>}
         <div className="nav-assessment-cards">
-          {[
-            ['declined', 'Published NAV fell', 'Verified NAV per share ended lower than it started'],
-            ['preserved', 'Published NAV held up', 'Verified NAV per share ended level or higher, within rounding'],
-            ['unconfirmed', 'No published NAV to check', 'Checked with market prices only, in the price-based results above'],
-            ['not_applicable', 'Not a fund', 'Stocks, preferreds and money-market funds the NAV check skips'],
-          ].map(([key, label, sub]) => {
+          {NAV_STATE_CARDS.map(([key, label, sub, help]) => {
             const state = summary.states[key]
-            return <div className="summary-card" key={key}>
-              <div className="summary-label">{label}</div>
+            return <div className="summary-card" key={key} title={help} style={{ cursor: 'help' }}>
+              <div className="summary-label">{label}<span aria-hidden="true" style={{ marginLeft: 4, opacity: 0.8 }}>ⓘ</span></div>
               <div className="summary-value">{state.share == null ? navMoney(state.value) : navPercent(state.share)}</div>
               <div className="summary-sub">{state.count} holding{state.count === 1 ? '' : 's'} · {navMoney(state.value)}</div>
               <div className="summary-sub">{sub}</div>
