@@ -6,6 +6,7 @@ month. Figures are made up.
 """
 
 import datetime
+import sqlite3
 import sys
 import unittest
 from pathlib import Path
@@ -166,6 +167,75 @@ class ForwardCalendarIncomeTest(unittest.TestCase):
         # Eleven regular months at $20 plus the December special.
         self.assertEqual(result["ticker_income"]["SPCL"], 11 * 20.0 + 300.0)
 
+    def test_current_month_is_the_whole_calendar_month(self):
+        # 1 December: nothing imported yet, so December is every scheduled
+        # payment, including one dated today that no import has reached.
+        today = datetime.date(2026, 12, 1)
+        weekly = dict(self._weekly(), date="2026-11-30", pay_date="2026-12-01")
+        holdings = [weekly, self._quarterly()]
+        events = [_event_for(holding) for holding in holdings]
+
+        result = app_module._forward_calendar_income(holdings, events, today=today)
+
+        month = result["current_month"]
+        self.assertEqual(month["month"], "2026-12")
+        self.assertEqual(month["start_date"], "2026-12-01")
+        self.assertEqual(month["end_date"], "2026-12-31")
+        # Weekly pays on the 1st, 8th, 15th, 22nd and 29th; the quarterly fund
+        # paid in November and next pays in February.
+        self.assertEqual(month["ticker_income"], {"WKLY": 50.0})
+        self.assertEqual(month["income"], 50.0)
+        self.assertEqual(month["recorded_income"], 0.0)
+        self.assertEqual(month["scheduled_income"], 50.0)
+        self.assertEqual(month["payment_count"], 5)
+        # The next-twelve-months window still starts tomorrow.
+        self.assertEqual(result["start_date"], "2026-12-02")
+
+    def test_current_month_counts_recorded_cash_once(self):
+        today = datetime.date(2026, 12, 10)
+        weekly = dict(
+            self._weekly(),
+            date="2026-11-30",
+            pay_date="2026-12-01",
+            payment_history=["2026-11-24", "2026-12-01", "2026-12-08"],
+            # The 8 December payment came in above the estimate.
+            payment_cash_by_date={"2026-12-01": 10.0, "2026-12-08": 12.5},
+        )
+        events = [_event_for(weekly)]
+
+        result = app_module._forward_calendar_income([weekly], events, today=today)
+
+        month = result["current_month"]
+        self.assertEqual(month["recorded_income"], 22.5)
+        self.assertEqual(month["ticker_recorded_income"], {"WKLY": 22.5})
+        # 1st and 8th recorded, then the 15th, 22nd and 29th at $10.
+        self.assertEqual(month["income"], 52.5)
+        self.assertEqual(month["scheduled_income"], 30.0)
+
+    def test_sold_position_keeps_its_cash_in_the_month_only(self):
+        # GONE paid $40 on 3 December and was then sold in full: it is off
+        # the calendar, but the cash was received this month.
+        today = datetime.date(2026, 12, 10)
+        holdings = [self._quarterly()]
+        events = [_event_for(holding) for holding in holdings]
+
+        result = app_module._forward_calendar_income(
+            holdings, events, today=today,
+            recorded_outside={
+                "GONE": {"2026-12-03": 40.0, "2026-11-28": 25.0},
+                # A ticker the calendar still shows is not counted twice.
+                "QTRL": {"2026-12-05": 99.0},
+            },
+        )
+
+        month = result["current_month"]
+        self.assertEqual(month["ticker_income"], {"GONE": 40.0})
+        self.assertEqual(month["ticker_recorded_income"], {"GONE": 40.0})
+        self.assertEqual(month["income"], 40.0)
+        self.assertEqual(month["recorded_income"], 40.0)
+        self.assertEqual(month["scheduled_income"], 0.0)
+        self.assertNotIn("GONE", result["ticker_income"])
+
     def test_endpoint_returns_the_view_total(self):
         holdings = [self._quarterly()]
         events = [_event_for(holding) for holding in holdings]
@@ -174,6 +244,8 @@ class ForwardCalendarIncomeTest(unittest.TestCase):
         with patch.object(app_module, "get_profile_filter", return_value=(False, [1])), \
              patch.object(app_module, "get_connection"), \
              patch.object(app_module, "_dividend_calendar_holdings_for_view", return_value=holdings), \
+             patch.object(app_module, "_recorded_month_cash_outside_holdings",
+                          return_value={"GONE": {datetime.date.today().isoformat(): 12.5}}), \
              patch.object(app_module, "_build_cal_events", return_value=events), \
              app_module.app.test_request_context("/api/div-calendar/forward-income"):
             response = app_module.div_calendar_forward_income()
@@ -182,6 +254,41 @@ class ForwardCalendarIncomeTest(unittest.TestCase):
         payload = response.get_json()
         self.assertIn("QTRL", payload["ticker_income"])
         self.assertAlmostEqual(payload["monthly_income"], payload["annual_income"] / 12, places=2)
+        self.assertEqual(payload["current_month"]["ticker_recorded_income"]["GONE"], 12.5)
+
+
+class RecordedMonthCashOutsideHoldingsTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute(
+            "CREATE TABLE dividend_payments (profile_id INTEGER, ticker TEXT, "
+            "payment_date TEXT, amount REAL, source TEXT)"
+        )
+        self.conn.executemany(
+            "INSERT INTO dividend_payments VALUES (?, ?, ?, ?, ?)",
+            [
+                (2, "gone", "2026-12-03", 30.0, "broker_transactions"),
+                (3, "GONE", "2026-12-03", 10.0, "broker_transactions"),
+                (2, "HELD", "2026-12-04", 50.0, "broker_transactions"),
+                (2, "GONE", "2026-11-28", 25.0, "broker_transactions"),   # last month
+                (2, "GONE", "2026-12-12", 5.0, "broker_transactions"),    # after today
+                (2, "EST", "2026-12-05", 8.0, "refresh_estimate"),
+                (9, "OTHER", "2026-12-05", 7.0, "broker_transactions"),   # another account
+            ],
+        )
+
+    def tearDown(self):
+        self.conn.close()
+
+    def test_only_unheld_tickers_paid_this_month_in_the_view(self):
+        with patch.object(app_module, "_cash_profile_ids_for_read", return_value=[2, 3]):
+            outside = app_module._recorded_month_cash_outside_holdings(
+                self.conn, False, [1], [{"ticker": "held"}],
+                today=datetime.date(2026, 12, 10),
+            )
+
+        self.assertEqual(outside, {"GONE": {"2026-12-03": 40.0}})
 
 
 if __name__ == "__main__":

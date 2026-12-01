@@ -9,7 +9,7 @@ import { prorateAnnualYield, returnVsYield } from '../utils/returnVsYield'
 import { readDashboardCache, writeDashboardCache, dashboardCacheKey as buildDashboardCacheKey } from '../utils/dashboardCache'
 import { formatMoney } from '../utils/money'
 import { distributionsSinceImportLine, distributionsSinceImportTitle } from '../utils/distributionsSinceImport'
-import { forwardIncomeTotals } from '../utils/forwardIncome'
+import { currentMonthCalendarTotals, forwardIncomeTotals } from '../utils/forwardIncome'
 import {
   formatShare,
   indentedName,
@@ -308,6 +308,15 @@ const FORWARD_INCOME_TITLE = (
   + 'distribution on its own pay dates (weekly funds 52 times, quarterly funds in their months), '
   + 'counting only shares held before each ex-date. A one-off special counts once, not every month.'
 )
+
+const CURRENT_MONTH_CALENDAR_TITLE = (
+  'This month on the Dividend Calendar: payments already recorded plus every payment still scheduled, '
+  + 'each at the fund\'s latest declared distribution for the shares held before its ex-date.'
+)
+
+function localMonthKey(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+}
 
 function SummaryCard({ label, value, sub, note, color, className, title, action }) {
   return (
@@ -1869,13 +1878,38 @@ export default function Dashboard() {
     const sharesInMonth = sum('shares_in_month')
     const dripSharesMonthly = holdings.reduce((s, h) => s + sharesFromDrip(h.approx_monthly_income, h), 0)
     const dripSharesYearly = holdings.reduce((s, h) => s + sharesFromDrip(h.estim_payment_per_year, h), 0)
+    // This month's cards read the Dividend Calendar's month: recorded cash plus
+    // the payments still scheduled. Recorded payments keep the reinvested share
+    // matched to their [DRIP] purchases. Without the calendar (still loading,
+    // failed, or a cached answer from last month) they fall back to the income
+    // summary's month-to-date figures.
+    const summaryMonthIncome = Number(incomeSummary?.current_month_income)
+    const summaryMonthReinvested = incomeSummary?.current_month_income_reinvested
+    const recordedReinvestFraction = (
+      incomeSummary?.current_month_income_source === 'dividend_payments'
+      && summaryMonthIncome > 0
+      && summaryMonthReinvested != null
+    ) ? Number(summaryMonthReinvested) / summaryMonthIncome : null
+    const calendarMonthTotals = currentMonthCalendarTotals(forwardIncome, holdings, { recordedReinvestFraction })
+    const calendarMonth = calendarMonthTotals?.month === localMonthKey() ? calendarMonthTotals : null
     const rawMonthIncome = sum('current_month_income')
-    const currentMonthIncome = incomeSummary?.current_month_income ?? rawMonthIncome ?? 0
+    const currentMonthIncome = calendarMonth
+      ? calendarMonth.income
+      : (incomeSummary?.current_month_income ?? rawMonthIncome ?? 0)
     const currentMonthIncomeDelta = currentMonthIncome - monthlyIncome
-    const currentMonthReinvested = incomeSummary?.current_month_income_reinvested ?? null
-    const currentMonthNotReinvested = incomeSummary?.current_month_income_not_reinvested ?? null
-    const currentMonthReinvestPct = (currentMonthReinvested != null && currentMonthIncome)
-      ? (currentMonthReinvested / currentMonthIncome) : null
+    const currentMonthReinvested = calendarMonth
+      ? calendarMonth.reinvested
+      : (incomeSummary?.current_month_income_reinvested ?? null)
+    const currentMonthNotReinvested = calendarMonth
+      ? calendarMonth.notReinvested
+      : (incomeSummary?.current_month_income_not_reinvested ?? null)
+    const currentMonthReinvestPct = calendarMonth
+      ? calendarMonth.reinvestPct
+      : ((currentMonthReinvested != null && currentMonthIncome)
+        ? (currentMonthReinvested / currentMonthIncome) : null)
+    const currentMonthFromCalendar = Boolean(calendarMonth)
+    const currentMonthRecorded = calendarMonth ? calendarMonth.recorded : null
+    const currentMonthScheduled = calendarMonth ? calendarMonth.scheduled : null
 
     let avgYoc = 0
     const valid = holdings.filter(h => h.purchase_value > 0 && h.annual_yield_on_cost != null)
@@ -1896,7 +1930,7 @@ export default function Dashboard() {
       : Number(portfolioValue.account_value)
 
     const lifetimeIncome = incomeSummary?.lifetime_income ?? totalDivs
-    return { lifetimeIncome, ytdDivs, incomeFromCalendar, monthlyIncome,monthlyReinvested, monthlyNotReinvested, reinvestPct, annualIncome, dividendPaid, withdraw8Annual, withdraw8Monthly, cashNotReinvested, totalCashReinvested, sharesBoughtFromDividend, sharesBoughtInYear, sharesInMonth, dripSharesMonthly, dripSharesYearly, currentValue, cashValue, distributionsSinceImport, accountValue, avgYoc, currentYield, priceReturn, totalReturn, purchaseValue, gainLoss, currentMonthIncome, currentMonthIncomeDelta, currentMonthReinvested, currentMonthNotReinvested, currentMonthReinvestPct }
+    return { lifetimeIncome, ytdDivs, incomeFromCalendar, monthlyIncome,monthlyReinvested, monthlyNotReinvested, reinvestPct, annualIncome, dividendPaid, withdraw8Annual, withdraw8Monthly, cashNotReinvested, totalCashReinvested, sharesBoughtFromDividend, sharesBoughtInYear, sharesInMonth, dripSharesMonthly, dripSharesYearly, currentValue, cashValue, distributionsSinceImport, accountValue, avgYoc, currentYield, priceReturn, totalReturn, purchaseValue, gainLoss, currentMonthIncome, currentMonthIncomeDelta, currentMonthReinvested, currentMonthNotReinvested, currentMonthReinvestPct, currentMonthFromCalendar, currentMonthRecorded, currentMonthScheduled }
   }, [holdings, incomeSummary, portfolioValue, forwardIncome])
 
   const marketExposure = useMemo(() => {
@@ -2126,6 +2160,11 @@ export default function Dashboard() {
   const forwardIncomeSub = totals.incomeFromCalendar ? 'Calendar, next 12 months' : 'Forward run-rate'
 
   const currentMonthSub = useMemo(() => {
+    if (totals.currentMonthFromCalendar) {
+      return totals.currentMonthRecorded > 0.005
+        ? `${fmt(totals.currentMonthRecorded)} received + ${fmt(totals.currentMonthScheduled)} scheduled`
+        : 'Dividend calendar, all scheduled'
+    }
     if (!incomeSummary) return null
     if (incomeSummary.current_month_income_source === 'dividend_payments') {
       const rows = Number(incomeSummary.current_month_payment_rows || 0)
@@ -2136,7 +2175,7 @@ export default function Dashboard() {
       return 'Monthly payout history'
     }
     return 'Holding estimates'
-  }, [incomeSummary])
+  }, [incomeSummary, totals.currentMonthFromCalendar, totals.currentMonthRecorded, totals.currentMonthScheduled])
 
   // The same live account value as the Portfolio Value card, which the chart's
   // last point always shows; an earlier recorded close only appears in its hover.
@@ -2774,7 +2813,13 @@ export default function Dashboard() {
           title="Recorded dividend payments, plus [DRIP] share purchases that have no matching payment row. Those purchases are real distributions from before an account's payment history was imported."
         />
         <SummaryCard label="YTD Dividends" value={fmt(totals.ytdDivs)} color="var(--pos)" />
-        <SummaryCard label={`${currentMonth} Income`} value={fmt(totals.currentMonthIncome)} color="var(--pos)" sub={currentMonthSub} />
+        <SummaryCard
+          label={`${currentMonth} Income`}
+          value={fmt(totals.currentMonthIncome)}
+          color="var(--pos)"
+          sub={currentMonthSub}
+          title={totals.currentMonthFromCalendar ? CURRENT_MONTH_CALENDAR_TITLE : undefined}
+        />
         <SummaryCard
           label="Est. Monthly Income"
           value={fmt(totals.monthlyIncome)}
@@ -2790,21 +2835,27 @@ export default function Dashboard() {
           value={fmt(totals.currentMonthReinvested)}
           color="var(--accent-bright)"
           sub={currentMonthSub}
-          title="Payments this month matched to the [DRIP] share purchases that reinvested them. Changing a DRIP checkbox today does not reclassify payments already received."
+          title={totals.currentMonthFromCalendar
+            ? 'Payments already received this month that were matched to [DRIP] share purchases, plus scheduled payments from holdings set to DRIP. Changing a DRIP checkbox today does not reclassify payments already received.'
+            : 'Payments this month matched to the [DRIP] share purchases that reinvested them. Changing a DRIP checkbox today does not reclassify payments already received.'}
         />
         <SummaryCard
           label={`${currentMonth} Not Reinvested`}
           value={fmt(totals.currentMonthNotReinvested)}
           color="var(--warning-money)"
           sub={currentMonthSub}
-          title="Payments this month with no matching [DRIP] purchase. These were taken as cash."
+          title={totals.currentMonthFromCalendar
+            ? 'Payments already received this month with no matching [DRIP] purchase, plus scheduled payments from holdings not set to DRIP. These are taken as cash.'
+            : 'Payments this month with no matching [DRIP] purchase. These were taken as cash.'}
         />
         <SummaryCard
           label={`${currentMonth} % Reinvested`}
           value={totals.currentMonthReinvestPct != null ? pct(totals.currentMonthReinvestPct) : '—'}
           color="var(--pos-muted)"
           sub={currentMonthSub}
-          title="Share of this month's recorded payments that were actually reinvested, from the DRIP purchases, not from the current DRIP checkboxes."
+          title={totals.currentMonthFromCalendar
+            ? 'Share of this month\'s calendar income that is reinvested: received payments by their actual [DRIP] purchases, scheduled payments by each holding\'s DRIP setting.'
+            : 'Share of this month\'s recorded payments that were actually reinvested, from the DRIP purchases, not from the current DRIP checkboxes.'}
         />
         <SummaryCard
           label="Est. Annual Income"
