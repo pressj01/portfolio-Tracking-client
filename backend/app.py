@@ -48619,6 +48619,10 @@ def _forward_calendar_income(holdings, events, today=None):
     funds pay 52 times and quarterly ones in particular months.
     The calendar prices each payment off the latest declared distribution, on
     its own dates, for the shares entitled to it.
+
+    ``current_month`` is the calendar's whole current month, the Dashboard's
+    "<Month> Income": cash already recorded plus every payment still scheduled,
+    including ones dated today or earlier that no import has reached yet.
     """
     today = today or datetime.date.today()
     try:
@@ -48626,23 +48630,41 @@ def _forward_calendar_income(holdings, events, today=None):
     except ValueError:  # 29 February
         end = today.replace(year=today.year + 1, day=28)
 
+    def money(value):
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def rounded(amounts):
+        return {ticker: round(amount, 2) for ticker, amount in sorted(amounts.items())}
+
     by_ticker = {}
     payment_count = 0
+    month_income = {}
+    month_recorded = {}
+    month_payment_count = 0
     year, month = today.year, today.month
     while (year, month) <= (end.year, end.month):
+        is_current_month = (year, month) == (today.year, today.month)
         for row in _project_dividend_payments_for_month(
             holdings, events, f"{year:04d}-{month:02d}"
         ):
             pay_date = _date_from_value(row.get("calendar_pay_date"))
-            if pay_date is None or not today < pay_date <= end:
+            if pay_date is None:
                 continue
-            try:
-                income = float(row.get("payment_income") or 0)
-            except (TypeError, ValueError):
-                income = 0.0
+            income = money(row.get("payment_income"))
             if income <= 0:
                 continue
             ticker = str(row.get("ticker") or "").strip().upper()
+            if is_current_month:
+                month_income[ticker] = month_income.get(ticker, 0.0) + income
+                recorded = min(income, max(0.0, money(row.get("recorded_income"))))
+                if recorded > 0:
+                    month_recorded[ticker] = month_recorded.get(ticker, 0.0) + recorded
+                month_payment_count += 1
+            if not today < pay_date <= end:
+                continue
             by_ticker[ticker] = by_ticker.get(ticker, 0.0) + income
             payment_count += 1
         month += 1
@@ -48650,14 +48672,26 @@ def _forward_calendar_income(holdings, events, today=None):
             year, month = year + 1, 1
 
     total = sum(by_ticker.values())
+    month_total = sum(month_income.values())
+    month_recorded_total = sum(month_recorded.values())
+    month_end = today.replace(day=calendar.monthrange(today.year, today.month)[1])
     return {
         "start_date": (today + datetime.timedelta(days=1)).isoformat(),
         "end_date": end.isoformat(),
         "annual_income": round(total, 2),
         "monthly_income": round(total / 12, 2),
         "payment_count": payment_count,
-        "ticker_income": {
-            ticker: round(amount, 2) for ticker, amount in sorted(by_ticker.items())
+        "ticker_income": rounded(by_ticker),
+        "current_month": {
+            "month": today.strftime("%Y-%m"),
+            "start_date": today.replace(day=1).isoformat(),
+            "end_date": month_end.isoformat(),
+            "income": round(month_total, 2),
+            "recorded_income": round(month_recorded_total, 2),
+            "scheduled_income": round(month_total - month_recorded_total, 2),
+            "payment_count": month_payment_count,
+            "ticker_income": rounded(month_income),
+            "ticker_recorded_income": rounded(month_recorded),
         },
     }
 

@@ -45,3 +45,39 @@ export function forwardIncomeTotals(forward, holdings) {
     endDate: forward.end_date || null,
   }
 }
+
+// The Dashboard's "<Month> Income" cards: the Dividend Calendar's whole current
+// month, cash already recorded plus every payment still scheduled. Recorded
+// cash keeps the reinvested share actually matched to [DRIP] purchases when
+// the caller has one (`recordedReinvestFraction`); everything else is split by
+// each holding's own DRIP share, like the Mo$ cards.
+export function currentMonthCalendarTotals(forward, holdings, { recordedReinvestFraction = null } = {}) {
+  const month = forward?.current_month
+  const income = Number(month?.income)
+  if (!month || !Number.isFinite(income)) return null
+  const shares = reinvestedShares(holdings)
+  const tickerRecorded = month.ticker_recorded_income || {}
+  const recorded = Math.min(income, Math.max(0, Number(month.recorded_income) || 0))
+  const actualFraction = Number(recordedReinvestFraction)
+  const useActual = recordedReinvestFraction != null && Number.isFinite(actualFraction)
+
+  let reinvested = useActual ? recorded * Math.min(1, Math.max(0, actualFraction)) : 0
+  for (const [ticker, amount] of Object.entries(month.ticker_income || {})) {
+    const share = shares[String(ticker).toUpperCase()] || 0
+    const tickerIncome = Number(amount) || 0
+    const tickerRecordedIncome = Math.min(tickerIncome, Math.max(0, Number(tickerRecorded[ticker]) || 0))
+    const counted = useActual ? tickerIncome - tickerRecordedIncome : tickerIncome
+    reinvested += counted * share
+  }
+  reinvested = Math.min(income, Math.max(0, reinvested))
+  return {
+    month: month.month || null,
+    income,
+    recorded,
+    scheduled: income - recorded,
+    reinvested,
+    notReinvested: income - reinvested,
+    reinvestPct: income ? reinvested / income : null,
+    paymentCount: Number(month.payment_count) || 0,
+  }
+}

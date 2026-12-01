@@ -166,6 +166,51 @@ class ForwardCalendarIncomeTest(unittest.TestCase):
         # Eleven regular months at $20 plus the December special.
         self.assertEqual(result["ticker_income"]["SPCL"], 11 * 20.0 + 300.0)
 
+    def test_current_month_is_the_whole_calendar_month(self):
+        # 1 December: nothing imported yet, so December is every scheduled
+        # payment, including one dated today that no import has reached.
+        today = datetime.date(2026, 12, 1)
+        weekly = dict(self._weekly(), date="2026-11-30", pay_date="2026-12-01")
+        holdings = [weekly, self._quarterly()]
+        events = [_event_for(holding) for holding in holdings]
+
+        result = app_module._forward_calendar_income(holdings, events, today=today)
+
+        month = result["current_month"]
+        self.assertEqual(month["month"], "2026-12")
+        self.assertEqual(month["start_date"], "2026-12-01")
+        self.assertEqual(month["end_date"], "2026-12-31")
+        # Weekly pays on the 1st, 8th, 15th, 22nd and 29th; the quarterly fund
+        # paid in November and next pays in February.
+        self.assertEqual(month["ticker_income"], {"WKLY": 50.0})
+        self.assertEqual(month["income"], 50.0)
+        self.assertEqual(month["recorded_income"], 0.0)
+        self.assertEqual(month["scheduled_income"], 50.0)
+        self.assertEqual(month["payment_count"], 5)
+        # The next-twelve-months window still starts tomorrow.
+        self.assertEqual(result["start_date"], "2026-12-02")
+
+    def test_current_month_counts_recorded_cash_once(self):
+        today = datetime.date(2026, 12, 10)
+        weekly = dict(
+            self._weekly(),
+            date="2026-11-30",
+            pay_date="2026-12-01",
+            payment_history=["2026-11-24", "2026-12-01", "2026-12-08"],
+            # The 8 December payment came in above the estimate.
+            payment_cash_by_date={"2026-12-01": 10.0, "2026-12-08": 12.5},
+        )
+        events = [_event_for(weekly)]
+
+        result = app_module._forward_calendar_income([weekly], events, today=today)
+
+        month = result["current_month"]
+        self.assertEqual(month["recorded_income"], 22.5)
+        self.assertEqual(month["ticker_recorded_income"], {"WKLY": 22.5})
+        # 1st and 8th recorded, then the 15th, 22nd and 29th at $10.
+        self.assertEqual(month["income"], 52.5)
+        self.assertEqual(month["scheduled_income"], 30.0)
+
     def test_endpoint_returns_the_view_total(self):
         holdings = [self._quarterly()]
         events = [_event_for(holding) for holding in holdings]
