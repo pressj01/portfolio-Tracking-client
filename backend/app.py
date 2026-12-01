@@ -48609,7 +48609,51 @@ def _persist_calendar_dividend_metadata(events):
         conn.close()
 
 
-def _forward_calendar_income(holdings, events, today=None):
+def _recorded_month_cash_outside_holdings(conn, is_aggregate, profile_ids, holdings, today=None):
+    """This month's recorded cash for tickers the calendar no longer holds.
+
+    The calendar's universe is current positions, so a fund that paid this
+    month and was then sold in full drops off it, and its cash would vanish
+    from the month. Same accounts and same estimate filter as the calendar's
+    own payment history. Returns {ticker: {pay_date: amount}}.
+    """
+    today = today or datetime.date.today()
+    ids = list(dict.fromkeys(
+        int(pid) for pid in (_cash_profile_ids_for_read(conn, is_aggregate, profile_ids) or [])
+        if pid is not None
+    ))
+    if not ids:
+        return {}
+    held = {str(h.get("ticker") or "").strip().upper() for h in holdings or []}
+    placeholders = ",".join("?" * len(ids))
+    rows = conn.execute(
+        f"""SELECT UPPER(TRIM(ticker)) AS ticker, payment_date, SUM(amount) AS amount
+            FROM dividend_payments
+            WHERE profile_id IN ({placeholders})
+              AND payment_date >= ?
+              AND payment_date <= ?
+              AND TRIM(COALESCE(ticker, '')) != ''
+              AND LOWER(COALESCE(source, '')) != 'refresh_estimate'
+              AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'
+            GROUP BY UPPER(TRIM(ticker)), payment_date""",
+        [*ids, today.replace(day=1).isoformat(), today.isoformat()],
+    ).fetchall()
+    outside = {}
+    for row in rows:
+        ticker = row["ticker"]
+        parsed = _date_from_value(row["payment_date"])
+        try:
+            amount = float(row["amount"] or 0)
+        except (TypeError, ValueError):
+            amount = 0.0
+        if ticker in held or parsed is None or amount <= 0:
+            continue
+        day = outside.setdefault(ticker, {})
+        day[parsed.isoformat()] = round(day.get(parsed.isoformat(), 0.0) + amount, 2)
+    return outside
+
+
+def _forward_calendar_income(holdings, events, today=None, recorded_outside=None):
     """The Month calendar's payments over the next twelve months, by ticker.
 
     The Dashboard's Est. Monthly Income is this total / 12. A holding's
@@ -48623,6 +48667,8 @@ def _forward_calendar_income(holdings, events, today=None):
     ``current_month`` is the calendar's whole current month, the Dashboard's
     "<Month> Income": cash already recorded plus every payment still scheduled,
     including ones dated today or earlier that no import has reached yet.
+    ``recorded_outside`` ({ticker: {pay_date: amount}}) is cash recorded this
+    month for funds no longer held; it counts in the month as received.
     """
     today = today or datetime.date.today()
     try:
@@ -48671,6 +48717,22 @@ def _forward_calendar_income(holdings, events, today=None):
         if month > 12:
             year, month = year + 1, 1
 
+    # A fund sold since it paid is off the calendar but its cash was received.
+    # A ticker still held is the calendar's to count, recorded cash included.
+    held = {str(h.get("ticker") or "").strip().upper() for h in holdings or []}
+    for ticker, by_date in (recorded_outside or {}).items():
+        ticker = str(ticker or "").strip().upper()
+        if not ticker or ticker in held:
+            continue
+        for pay_iso, amount in (by_date or {}).items():
+            pay_date = _date_from_value(pay_iso)
+            cash = money(amount)
+            if pay_date is None or cash <= 0 or (pay_date.year, pay_date.month) != (today.year, today.month):
+                continue
+            month_income[ticker] = month_income.get(ticker, 0.0) + cash
+            month_recorded[ticker] = month_recorded.get(ticker, 0.0) + cash
+            month_payment_count += 1
+
     total = sum(by_ticker.values())
     month_total = sum(month_income.values())
     month_recorded_total = sum(month_recorded.values())
@@ -48704,10 +48766,15 @@ def div_calendar_forward_income():
         conn = get_connection()
         try:
             holdings = _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids)
+            recorded_outside = _recorded_month_cash_outside_holdings(
+                conn, is_aggregate, profile_ids, holdings
+            )
         finally:
             conn.close()
         events = _build_cal_events(holdings, is_aggregate, profile_ids)
-        return jsonify(_forward_calendar_income(holdings, events))
+        return jsonify(_forward_calendar_income(
+            holdings, events, recorded_outside=recorded_outside
+        ))
     except Exception as e:
         return jsonify(error=str(e)), 500
 
