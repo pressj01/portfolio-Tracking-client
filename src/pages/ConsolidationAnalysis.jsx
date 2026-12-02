@@ -88,12 +88,65 @@ function buyTargetFor(cluster, sell) {
   return (ranked[0] || others[0])?.ticker || ''
 }
 
+// Ranked the way the default is picked: full-year returns best first, then
+// shorter histories, then funds with no return.
+function byReturn(a, b) {
+  const rank = m => (m.total_return == null ? 2 : m.return_partial ? 1 : 0)
+  return rank(a) - rank(b) || (b.total_return ?? 0) - (a.total_return ?? 0) || a.ticker.localeCompare(b.ticker)
+}
+
+function buyOptionLabel(m, { best, isDefault }) {
+  const ret = m.total_return == null ? 'no 1Y return' : `${fmtPct(m.total_return)}${m.return_partial ? '*' : ''}`
+  return `${m.ticker} · ${ret}${best ? ' · BEST' : ''}${isDefault ? ' (default)' : ''}`
+}
+
+// "Simulate → X" sells this row's fund into the default pick; the ▾ next to
+// it lists every other holding (this cluster first) to buy into instead.
+function SimulateControl({ sell, cluster, otherHoldings, onSimulate }) {
+  const defaultBuy = buyTargetFor(cluster, sell)
+  const clusterOptions = (cluster.tickers || []).filter(m => m.ticker !== sell).sort(byReturn)
+  const inCluster = new Set(clusterOptions.map(m => m.ticker).concat(sell))
+  const otherOptions = otherHoldings.filter(m => !inCluster.has(m.ticker)).sort(byReturn)
+  const option = m => (
+    <option key={m.ticker} value={m.ticker}>
+      {buyOptionLabel(m, { best: m.ticker === cluster.best_return_ticker, isDefault: m.ticker === defaultBuy })}
+    </option>
+  )
+  const part = { fontSize: '0.76rem', whiteSpace: 'nowrap', lineHeight: 1.4 }
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'stretch' }}>
+      <button type="button" className="btn btn-secondary"
+        onClick={() => onSimulate(sell, defaultBuy)}
+        title={defaultBuy ? `Open the simulator: sell ${sell}, buy ${defaultBuy}` : `Open the simulator: sell ${sell}`}
+        style={{ ...part, padding: '0.15rem 0.5rem', borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>
+        Simulate → {defaultBuy || '…'}
+      </button>
+      {/* A native select sits invisibly over the caret, so the list opens
+          above the card instead of being clipped by it. */}
+      <span className="btn btn-secondary" title={`Choose what to buy instead of ${sell}`}
+        style={{
+          ...part, position: 'relative', padding: '0.15rem 0.4rem', marginLeft: 1,
+          borderTopLeftRadius: 0, borderBottomLeftRadius: 0,
+        }}>
+        ▾
+        <select value="" aria-label={`Choose what to buy instead of ${sell}`}
+          onChange={e => { if (e.target.value) onSimulate(sell, e.target.value) }}
+          style={{ position: 'absolute', inset: 0, width: '100%', opacity: 0, cursor: 'pointer' }}>
+          <option value="" disabled>Sell {sell} and buy…</option>
+          <optgroup label="This cluster">{clusterOptions.map(option)}</optgroup>
+          {otherOptions.length > 0 && <optgroup label="Other holdings">{otherOptions.map(option)}</optgroup>}
+        </select>
+      </span>
+    </span>
+  )
+}
+
 // One set of column widths for every table on the tab, so values line up
 // from card to card. Description takes what is left, and the table stops at
 // OVERLAP_MAX_WIDTH so numbers stay next to the names on wide screens.
 // Widths: Ticker, Description, Value, Monthly Income, Yield, 1Y Total Return,
 // Correlation, then Simulate / Nearest Cluster.
-const OVERLAP_COLS = ['5rem', undefined, '7rem', '7rem', '5rem', '7.5rem', '6.5rem', '10rem']
+const OVERLAP_COLS = ['5rem', undefined, '7rem', '7rem', '5rem', '7.5rem', '6.5rem', '11rem']
 const OVERLAP_MAX_WIDTH = '76rem'
 
 function OverlapColGroup() {
@@ -246,13 +299,14 @@ function OverlapTab({ pf, onSimulate }) {
 
   const clusters = result?.clusters || []
   const unclustered = result?.unclustered || []
+  const allHoldings = [...clusters.flatMap(c => c.tickers || []), ...unclustered]
   const clusteredCount = clusters.reduce((s, c) => s + (c.tickers?.length || 0), 0)
   const clusteredValue = clusters.reduce((s, c) => s + (c.total_value || 0), 0)
   const holdingsValue = result?.holdings_value || 0
   const clusteredShare = holdingsValue > 0 ? clusteredValue / holdingsValue * 100 : null
   const runThreshold = analyzedAt ?? threshold
   const thresholdChanged = result && analyzedAt != null && analyzedAt !== threshold
-  const hasPartial = [...clusters.flatMap(c => c.tickers || []), ...unclustered].some(m => m.return_partial)
+  const hasPartial = allHoldings.some(m => m.return_partial)
 
   const headerCells = (lastLabel, lastTitle) => (
     <tr style={{ borderBottom: '1px solid var(--p-2a3a4e)' }}>
@@ -370,25 +424,18 @@ function OverlapTab({ pf, onSimulate }) {
                     <OverlapColGroup />
                     <thead>{headerCells('', CORR_HELP)}</thead>
                     <tbody>
-                      {cluster.tickers?.map(m => {
-                        const buy = buyTargetFor(cluster, m.ticker)
-                        return (
-                          <tr key={m.ticker} style={{ borderBottom: '1px solid var(--p-1a2a3e)' }}>
-                            {leadingCells(m, m.ticker === cluster.best_return_ticker)}
-                            <td style={{ ...tdStyle, textAlign: 'center' }}>
-                              <OverlapBadge value={m.correlation_to_group} threshold={runThreshold} />
-                            </td>
-                            <td style={{ ...tdStyle, textAlign: 'center' }}>
-                              <button type="button" className="btn btn-secondary"
-                                onClick={() => onSimulate(m.ticker, buy)}
-                                title={buy ? `Open the simulator: sell ${m.ticker}, buy ${buy}` : `Open the simulator: sell ${m.ticker}`}
-                                style={{ padding: '0.15rem 0.55rem', fontSize: '0.76rem', whiteSpace: 'nowrap' }}>
-                                Simulate →
-                              </button>
-                            </td>
-                          </tr>
-                        )
-                      })}
+                      {cluster.tickers?.map(m => (
+                        <tr key={m.ticker} style={{ borderBottom: '1px solid var(--p-1a2a3e)' }}>
+                          {leadingCells(m, m.ticker === cluster.best_return_ticker)}
+                          <td style={{ ...tdStyle, textAlign: 'center' }}>
+                            <OverlapBadge value={m.correlation_to_group} threshold={runThreshold} />
+                          </td>
+                          <td style={{ ...tdStyle, textAlign: 'left' }}>
+                            <SimulateControl sell={m.ticker} cluster={cluster}
+                              otherHoldings={allHoldings} onSimulate={onSimulate} />
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                     <tfoot>
                       <tr style={{ borderTop: '2px solid var(--p-2a3a4e)' }}>
