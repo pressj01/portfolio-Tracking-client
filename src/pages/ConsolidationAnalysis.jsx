@@ -18,16 +18,37 @@ const REGIME_PERIODS = [
   { label: '3yr', value: '3y' },
 ]
 
-function corrBadgeColor(v) {
-  if (v == null) return '#555'
-  if (v >= 0.9) return '#2e7d32'
-  if (v >= 0.8) return '#f9a825'
-  return '#c62828'
+// Correlation here measures overlap, so the scale only darkens: more color =
+// more alike. It is anchored to the threshold the clusters were built at.
+function overlapLevel(v, threshold) {
+  if (v == null) return null
+  if (v >= 0.95) return { mix: 85, label: 'Near duplicate (0.95 or higher)' }
+  if (v >= 0.9) return { mix: 60, label: 'Very high overlap (0.90 to 0.95)' }
+  if (v >= threshold) return { mix: 38, label: `Above your ${threshold.toFixed(2)} threshold` }
+  return { mix: 14, label: `Below your ${threshold.toFixed(2)} threshold` }
+}
+
+function overlapBadgeStyle(v, threshold) {
+  const level = overlapLevel(v, threshold)
+  if (!level) return null
+  return {
+    display: 'inline-block', minWidth: '2.9rem', padding: '0.12rem 0.45rem', borderRadius: 4,
+    background: `color-mix(in srgb, var(--warning) ${level.mix}%, transparent)`,
+    border: '1px solid color-mix(in srgb, var(--warning) 70%, transparent)',
+    color: 'var(--text)', fontWeight: 600, fontSize: '0.82rem', textAlign: 'center',
+  }
+}
+
+function OverlapBadge({ value, threshold, title }) {
+  const style = overlapBadgeStyle(value, threshold)
+  if (!style) return '—'
+  const level = overlapLevel(value, threshold)
+  return <span style={style} title={title ? `${title}\n${level.label}` : level.label}>{fmtNum(value)}</span>
 }
 
 function pctColor(v) {
-  if (v == null) return '#aaa'
-  return v >= 0 ? '#4caf50' : '#ef5350'
+  if (v == null) return 'var(--text-dim)'
+  return v >= 0 ? 'var(--p-4caf50)' : 'var(--p-f44336)'
 }
 
 function fmt$(v) {
@@ -39,41 +60,228 @@ function fmtPct(v) {
   return (v >= 0 ? '+' : '') + Number(v).toFixed(2) + '%'
 }
 
+// Yield is a level, not a change, so it has no sign.
+function fmtYield(v) {
+  if (v == null) return '—'
+  return Number(v).toFixed(2) + '%'
+}
+
 function fmtNum(v, dec = 2) {
   if (v == null) return '—'
   return Number(v).toFixed(dec)
 }
 
+function monthsBetween(start) {
+  const days = (Date.now() - new Date(start + 'T00:00:00').getTime()) / 86400000
+  return Math.max(1, Math.round(days / 30.44))
+}
+
+// Sell one fund into the cluster's best full-year performer. When the fund
+// being sold is that performer, the next best takes its place; with no
+// comparable returns, the largest other holding.
+function buyTargetFor(cluster, sell) {
+  if (cluster.best_return_ticker && cluster.best_return_ticker !== sell) return cluster.best_return_ticker
+  const others = (cluster.tickers || []).filter(m => m.ticker !== sell)
+  const ranked = others
+    .filter(m => m.total_return != null && m.return_partial === false)
+    .sort((a, b) => b.total_return - a.total_return)
+  return (ranked[0] || others[0])?.ticker || ''
+}
+
+// One set of column widths for every table on the tab, so values line up
+// from card to card. Description takes what is left, and the table stops at
+// OVERLAP_MAX_WIDTH so numbers stay next to the names on wide screens.
+// Widths: Ticker, Description, Value, Monthly Income, Yield, 1Y Total Return,
+// Correlation, then Simulate / Nearest Cluster.
+const OVERLAP_COLS = ['5rem', undefined, '7rem', '7rem', '5rem', '7.5rem', '6.5rem', '10rem']
+const OVERLAP_MAX_WIDTH = '76rem'
+
+function OverlapColGroup() {
+  return (
+    <colgroup>
+      {OVERLAP_COLS.map((w, i) => <col key={i} style={w ? { width: w } : undefined} />)}
+    </colgroup>
+  )
+}
+
+// Card header whose right edge lines up with the table's last column.
+function OverlapCardHeader({ background, borderColor, children }) {
+  return (
+    <div style={{ padding: '0.6rem', background, borderBottom: `1px solid ${borderColor}` }}>
+      <div style={{
+        maxWidth: `calc(${OVERLAP_MAX_WIDTH} - 1.2rem)`,
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap',
+      }}>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+const CORR_HELP = "Average correlation of this fund's daily total returns with each other fund in its cluster over the last year. 1.00 means they move identically; darker means more overlap."
+const RETURN_HELP = '1-year total return, distributions reinvested. Funds with less than a year of history show a shorter period and are not ranked.'
+
+function TotalReturnCell({ m, best }) {
+  if (m.total_return == null) return <td style={{ ...tdStyle, textAlign: 'right', color: 'var(--text-dim)' }}>—</td>
+  const partial = m.return_partial
+  const title = partial
+    ? `Since ${m.return_start} (${monthsBetween(m.return_start)} months): shorter than the 1-year window, so it is not ranked.`
+    : best ? 'Best full-year total return in this cluster.' : `Since ${m.return_start}.`
+  return (
+    <td style={{ ...tdStyle, textAlign: 'right', whiteSpace: 'nowrap' }} title={title}>
+      {best && (
+        <span style={{
+          fontSize: '0.7rem', fontWeight: 700, marginRight: '0.35rem', padding: '0.05rem 0.3rem',
+          borderRadius: 3, color: 'var(--p-4caf50)',
+          border: '1px solid color-mix(in srgb, var(--p-4caf50) 60%, transparent)',
+        }}>BEST</span>
+      )}
+      <span style={{ color: partial ? 'var(--text-dim)' : pctColor(m.total_return), fontWeight: best ? 700 : 400 }}>
+        {fmtPct(m.total_return)}{partial ? '*' : ''}
+      </span>
+    </td>
+  )
+}
+
+function PairMatrix({ cluster, matrix, threshold }) {
+  const tickers = (cluster.tickers || []).map(m => m.ticker)
+  const pairs = []
+  tickers.forEach((a, i) => tickers.slice(i + 1).forEach(b => {
+    const v = matrix?.[a]?.[b]
+    if (v != null) pairs.push({ a, b, v })
+  }))
+  if (!pairs.length) return null
+  pairs.sort((x, y) => y.v - x.v)
+  const closest = pairs[0]
+  const loosest = pairs[pairs.length - 1]
+  const cell = { padding: '0.25rem 0.35rem', textAlign: 'center', fontSize: '0.78rem' }
+  return (
+    <div style={{ padding: '0.6rem 1rem 0.9rem', borderTop: '1px solid var(--p-2a3a4e)' }}>
+      <div style={{ color: 'var(--text-dim)', fontSize: '0.8rem', marginBottom: '0.5rem' }}>
+        Pair correlations, daily total returns over the last year.
+        {' '}Closest: <strong style={{ color: 'var(--text)' }}>{closest.a} &amp; {closest.b}</strong> ({fmtNum(closest.v)})
+        {pairs.length > 1 && (
+          <>{' · '}Loosest: <strong style={{ color: 'var(--text)' }}>{loosest.a} &amp; {loosest.b}</strong> ({fmtNum(loosest.v)})</>
+        )}
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ borderCollapse: 'separate', borderSpacing: 2, width: 'auto' }}>
+          <thead>
+            <tr>
+              <th style={{ ...cell, position: 'static', background: 'transparent' }} />
+              {tickers.map(t => (
+                <th key={t} style={{ ...cell, position: 'static', background: 'transparent', color: 'var(--text-dim)' }}>{t}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {tickers.map((a, i) => (
+              <tr key={a}>
+                <th style={{ ...cell, position: 'static', background: 'transparent', color: 'var(--text-dim)', textAlign: 'right' }}>{a}</th>
+                {tickers.map((b, j) => {
+                  if (i === j) return <td key={b} style={{ ...cell, color: 'var(--text-dim)' }}>—</td>
+                  const v = matrix?.[a]?.[b]
+                  const level = overlapLevel(v, threshold)
+                  return (
+                    <td key={b} title={v == null ? 'No overlapping history' : `${a} & ${b}: ${fmtNum(v)}\n${level.label}`}
+                      style={{
+                        ...cell, minWidth: '3.2rem', borderRadius: 3, color: 'var(--text)',
+                        background: level ? `color-mix(in srgb, var(--warning) ${level.mix}%, transparent)` : 'transparent',
+                      }}>
+                      {v == null ? '—' : fmtNum(v)}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 // ─── Tab 1: Overlap Map ────────────────────────────────────────────────────────
 
-function OverlapTab({ pf, holdings, onSimulate }) {
+function OverlapTab({ pf, onSimulate }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
   const [threshold, setThreshold] = useState(0.80)
+  const [analyzedAt, setAnalyzedAt] = useState(null)
+  const [openPairs, setOpenPairs] = useState(() => new Set())
+  const clusterRefs = useRef({})
 
   const analyze = () => {
+    const runThreshold = threshold
     setLoading(true)
     setError(null)
     setResult(null)
+    setOpenPairs(new Set())
     pf('/api/consolidation/clusters', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ threshold }),
+      body: JSON.stringify({ threshold: runThreshold }),
     })
       .then(r => r.json())
       .then(d => {
         if (d.error) { setError(d.error); return }
         setResult(d)
+        setAnalyzedAt(runThreshold)
       })
       .catch(e => setError('Request failed: ' + e.message))
       .finally(() => setLoading(false))
   }
 
+  const togglePairs = (clusterId) => setOpenPairs(prev => {
+    const next = new Set(prev)
+    if (next.has(clusterId)) next.delete(clusterId)
+    else next.add(clusterId)
+    return next
+  })
+
+  const scrollToCluster = (clusterId) => {
+    clusterRefs.current[clusterId]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const clusters = result?.clusters || []
+  const unclustered = result?.unclustered || []
+  const clusteredCount = clusters.reduce((s, c) => s + (c.tickers?.length || 0), 0)
+  const clusteredValue = clusters.reduce((s, c) => s + (c.total_value || 0), 0)
+  const holdingsValue = result?.holdings_value || 0
+  const clusteredShare = holdingsValue > 0 ? clusteredValue / holdingsValue * 100 : null
+  const runThreshold = analyzedAt ?? threshold
+  const thresholdChanged = result && analyzedAt != null && analyzedAt !== threshold
+  const hasPartial = [...clusters.flatMap(c => c.tickers || []), ...unclustered].some(m => m.return_partial)
+
+  const headerCells = (lastLabel, lastTitle) => (
+    <tr style={{ borderBottom: '1px solid var(--p-2a3a4e)' }}>
+      <th style={thStyle}>Ticker</th>
+      <th style={thStyle}>Description</th>
+      <th style={{ ...thStyle, textAlign: 'right' }}>Value</th>
+      <th style={{ ...thStyle, textAlign: 'right' }}>Monthly Income</th>
+      <th style={{ ...thStyle, textAlign: 'right' }}>Yield</th>
+      <th style={{ ...thStyle, textAlign: 'right', cursor: 'help' }} title={RETURN_HELP}>1Y Total Return</th>
+      <th style={{ ...thStyle, textAlign: 'center', cursor: 'help' }} title={lastTitle}>Correlation</th>
+      <th style={thStyle}>{lastLabel}</th>
+    </tr>
+  )
+
+  const leadingCells = (m, best) => (
+    <>
+      <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-bright)' }}>{m.ticker}</td>
+      <td style={{ ...tdStyle, ...ellipsis }} title={m.description || undefined}>{m.description || '—'}</td>
+      <td style={{ ...tdStyle, textAlign: 'right' }}>{fmt$(m.current_value)}</td>
+      <td style={{ ...tdStyle, textAlign: 'right' }}>{fmt$(m.monthly_income)}</td>
+      <td style={{ ...tdStyle, textAlign: 'right' }}>{fmtYield(m.current_yield)}</td>
+      <TotalReturnCell m={m} best={best} />
+    </>
+  )
+
   return (
     <>
       <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn btn-primary" onClick={analyze} disabled={loading}
             style={{ padding: '0.4rem 1.2rem', fontWeight: 600 }}>
             {loading ? 'Analyzing...' : 'Analyze Overlap'}
@@ -85,6 +293,11 @@ function OverlapTab({ pf, holdings, onSimulate }) {
               style={{ width: 120 }} />
             <span style={{ color: 'var(--accent-bright)', fontWeight: 600, minWidth: '2.5rem' }}>{threshold.toFixed(2)}</span>
           </label>
+          {thresholdChanged && !loading && (
+            <span style={{ color: 'var(--warning)', fontSize: '0.8rem' }}>
+              Showing clusters at {analyzedAt.toFixed(2)}. Click Analyze Overlap to regroup at {threshold.toFixed(2)}.
+            </span>
+          )}
         </div>
       </div>
 
@@ -98,9 +311,11 @@ function OverlapTab({ pf, holdings, onSimulate }) {
 
       {result && !loading && (
         <>
-          <p style={{ color: 'var(--text-dim)', fontSize: '0.8rem', margin: '0 0 0.5rem' }}>
-            Holdings grouped by price correlation. Tickers in the same cluster move together and may represent
-            overlapping exposure. Lower the threshold to catch weaker overlaps. Click a ticker to simulate consolidation.
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.8rem', margin: '0 0 0.5rem', lineHeight: 1.5 }}>
+            Holdings are grouped by how closely their daily total returns moved over the last year. Funds in the same
+            cluster rise and fall together, so holding several adds little diversification. Correlation is shaded
+            darker the more alike a fund is to the rest of its cluster. BEST marks the highest full-year total return
+            in each cluster, and Simulate sells a fund into it. Lower the threshold to catch weaker overlaps.
           </p>
           {/* Summary bar */}
           <div className="card" style={{
@@ -108,137 +323,137 @@ function OverlapTab({ pf, holdings, onSimulate }) {
             display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap',
           }}>
             <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
-              {result.clusters?.length || 0} cluster{(result.clusters?.length || 0) !== 1 ? 's' : ''} found
+              {clusters.length} cluster{clusters.length !== 1 ? 's' : ''} found
             </span>
             <span style={{ color: 'var(--warning)', fontWeight: 600 }}>
-              {result.clusters?.reduce((s, c) => s + (c.tickers?.length || 0), 0) || 0} tickers in clusters
+              {clusteredCount} funds overlap
             </span>
+            {clusteredShare != null && (
+              <span style={{ color: 'var(--warning)', fontWeight: 600 }}>
+                {fmt$(clusteredValue)} in clusters ({clusteredShare.toFixed(1)}% of holdings)
+              </span>
+            )}
             <span style={{ color: 'var(--p-4caf50)', fontWeight: 600 }}>
-              {result.unclustered?.length || 0} tickers unique
+              {unclustered.length} with no close match
             </span>
           </div>
 
           {/* Cluster cards */}
-          {result.clusters?.map((cluster, ci) => (
-            <div key={ci} className="card" style={{ padding: '0', marginBottom: '1rem', overflow: 'hidden' }}>
-              <div style={{
-                padding: '0.6rem 1rem', background: 'var(--border)',
-                borderBottom: '1px solid var(--p-1a4a8a)',
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              }}>
-                <span style={{ color: 'var(--accent-2)', fontWeight: 600 }}>
-                  {cluster.underlying || `Cluster ${ci + 1}`}
-                  <span style={{ color: 'var(--text-dim)', fontWeight: 400, marginLeft: '0.5rem', fontSize: '0.85rem' }}>
-                    — {cluster.tickers?.length || 0} tickers
+          {clusters.map((cluster, ci) => {
+            const id = cluster.cluster_id ?? ci + 1
+            const pairsOpen = openPairs.has(id)
+            return (
+              <div key={id} ref={el => { clusterRefs.current[id] = el }} className="card"
+                style={{ padding: '0', marginBottom: '1rem', overflow: 'hidden', scrollMarginTop: '1rem' }}>
+                <OverlapCardHeader background="var(--border)" borderColor="var(--p-1a4a8a)">
+                  <span style={{ color: 'var(--accent-2)', fontWeight: 600 }}>
+                    {cluster.underlying || `Cluster ${ci + 1}`}
+                    <span style={{ color: 'var(--text-dim)', fontWeight: 400, marginLeft: '0.5rem', fontSize: '0.85rem' }}>
+                      — {cluster.tickers?.length || 0} funds
+                    </span>
                   </span>
-                </span>
-              </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--p-2a3a4e)' }}>
-                      <th style={thStyle}>Ticker</th>
-                      <th style={thStyle}>Description</th>
-                      <th style={{ ...thStyle, textAlign: 'right' }}>Value</th>
-                      <th style={{ ...thStyle, textAlign: 'right' }}>Monthly Income</th>
-                      <th style={{ ...thStyle, textAlign: 'right' }}>Yield</th>
-                      <th style={{ ...thStyle, textAlign: 'center' }}>Correlation</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cluster.tickers?.map((m, mi) => (
-                      <tr key={mi} style={{ borderBottom: '1px solid var(--p-1a2a3e)' }}>
-                        <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-bright)' }}>
-                          <span
-                            style={{ cursor: 'pointer', textDecoration: 'underline dotted' }}
-                            title="Simulate selling this ticker"
-                            onClick={() => onSimulate(m.ticker)}
-                          >
-                            {m.ticker}
-                          </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.82rem' }}>
+                    {cluster.share_of_holdings != null && (
+                      <span style={{ color: 'var(--text-dim)' }}>
+                        <strong style={{ color: 'var(--text)' }}>{cluster.share_of_holdings.toFixed(1)}%</strong> of holdings
+                      </span>
+                    )}
+                    <button type="button" className="btn btn-secondary" onClick={() => togglePairs(id)}
+                      aria-expanded={pairsOpen}
+                      style={{ padding: '0.2rem 0.6rem', fontSize: '0.78rem' }}>
+                      {pairsOpen ? '▾' : '▸'} Pair correlations
+                    </button>
+                  </span>
+                </OverlapCardHeader>
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={tableStyle}>
+                    <OverlapColGroup />
+                    <thead>{headerCells('', CORR_HELP)}</thead>
+                    <tbody>
+                      {cluster.tickers?.map(m => {
+                        const buy = buyTargetFor(cluster, m.ticker)
+                        return (
+                          <tr key={m.ticker} style={{ borderBottom: '1px solid var(--p-1a2a3e)' }}>
+                            {leadingCells(m, m.ticker === cluster.best_return_ticker)}
+                            <td style={{ ...tdStyle, textAlign: 'center' }}>
+                              <OverlapBadge value={m.correlation_to_group} threshold={runThreshold} />
+                            </td>
+                            <td style={{ ...tdStyle, textAlign: 'center' }}>
+                              <button type="button" className="btn btn-secondary"
+                                onClick={() => onSimulate(m.ticker, buy)}
+                                title={buy ? `Open the simulator: sell ${m.ticker}, buy ${buy}` : `Open the simulator: sell ${m.ticker}`}
+                                style={{ padding: '0.15rem 0.55rem', fontSize: '0.76rem', whiteSpace: 'nowrap' }}>
+                                Simulate →
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ borderTop: '2px solid var(--p-2a3a4e)' }}>
+                        <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-2)' }} colSpan={2}>Totals</td>
+                        <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: 'var(--accent-2)' }}>
+                          {fmt$(cluster.total_value)}
                         </td>
-                        <td style={tdStyle}>{m.description || '—'}</td>
-                        <td style={{ ...tdStyle, textAlign: 'right' }}>{fmt$(m.current_value)}</td>
-                        <td style={{ ...tdStyle, textAlign: 'right' }}>{fmt$(m.monthly_income)}</td>
-                        <td style={{ ...tdStyle, textAlign: 'right' }}>{m.current_yield != null ? fmtPct(m.current_yield) : '—'}</td>
-                        <td style={{ ...tdStyle, textAlign: 'center' }}>
-                          <span style={{
-                            display: 'inline-block', padding: '0.15rem 0.5rem', borderRadius: 4,
-                            background: corrBadgeColor(m.correlation_to_group), color: 'var(--white)',
-                            fontWeight: 600, fontSize: '0.82rem',
-                          }}>
-                            {m.correlation_to_group != null ? fmtNum(m.correlation_to_group) : '—'}
-                          </span>
+                        <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: 'var(--accent-2)' }}>
+                          {fmt$(cluster.total_monthly_income)}
                         </td>
+                        <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: 'var(--accent-2)' }}
+                          title="Blended yield: the cluster's monthly income x 12 over its value">
+                          {fmtYield(cluster.blended_yield)}
+                        </td>
+                        <td style={tdStyle}></td>
+                        <td style={{ ...tdStyle, textAlign: 'center', fontWeight: 600, color: 'var(--accent-2)', whiteSpace: 'nowrap' }}
+                          title="Average of every pair's correlation in this cluster">
+                          avg {fmtNum(cluster.avg_correlation)}
+                        </td>
+                        <td style={tdStyle}></td>
                       </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr style={{ borderTop: '2px solid var(--p-2a3a4e)' }}>
-                      <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-2)' }} colSpan={2}>Totals</td>
-                      <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: 'var(--accent-2)' }}>
-                        {fmt$(cluster.total_value)}
-                      </td>
-                      <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: 'var(--accent-2)' }}>
-                        {fmt$(cluster.total_monthly_income)}
-                      </td>
-                      <td style={tdStyle}></td>
-                      <td style={{ ...tdStyle, textAlign: 'center', fontWeight: 600, color: 'var(--accent-2)' }}>
-                        avg {fmtNum(cluster.avg_correlation)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
+                    </tfoot>
+                  </table>
+                </div>
+                {pairsOpen && (
+                  <PairMatrix cluster={cluster} matrix={result.correlation_matrix} threshold={runThreshold} />
+                )}
               </div>
-            </div>
-          ))}
+            )
+          })}
 
           {/* Unclustered tickers */}
-          {result.unclustered?.length > 0 && (
+          {unclustered.length > 0 && (
             <div className="card" style={{ padding: '0', marginBottom: '1rem', overflow: 'hidden' }}>
-              <div style={{
-                padding: '0.6rem 1rem', background: 'var(--p-2a2a3e)',
-                borderBottom: '1px solid var(--p-3a3a5c)',
-              }}>
+              <OverlapCardHeader background="var(--p-2a2a3e)" borderColor="var(--p-3a3a5c)">
                 <span style={{ color: 'var(--p-aaa)', fontWeight: 600 }}>
-                  Unclustered Tickers
+                  No Close Match
                   <span style={{ fontWeight: 400, marginLeft: '0.5rem', fontSize: '0.85rem' }}>
-                    — {result.unclustered.length} tickers
+                    — {unclustered.length} funds in no cluster at the {runThreshold.toFixed(2)} threshold
                   </span>
                 </span>
-              </div>
+              </OverlapCardHeader>
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                <table style={tableStyle}>
+                  <OverlapColGroup />
                   <thead>
-                    <tr style={{ borderBottom: '1px solid var(--p-2a3a4e)' }}>
-                      <th style={thStyle}>Ticker</th>
-                      <th style={thStyle}>Description</th>
-                      <th style={{ ...thStyle, textAlign: 'right' }}>Value</th>
-                      <th style={{ ...thStyle, textAlign: 'right' }}>Monthly Income</th>
-                      <th style={{ ...thStyle, textAlign: 'right' }}>Yield</th>
-                      <th style={thStyle}>Nearest Cluster</th>
-                      <th style={{ ...thStyle, textAlign: 'center' }}>Correlation</th>
-                    </tr>
+                    {headerCells('Nearest Cluster',
+                      'Average correlation with the funds of the nearest cluster over the last year.')}
                   </thead>
                   <tbody>
-                    {result.unclustered.map((m, mi) => (
-                      <tr key={mi} style={{ borderBottom: '1px solid var(--p-1a2a3e)' }}>
-                        <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-bright)' }}>{m.ticker}</td>
-                        <td style={tdStyle}>{m.description || '—'}</td>
-                        <td style={{ ...tdStyle, textAlign: 'right' }}>{fmt$(m.current_value)}</td>
-                        <td style={{ ...tdStyle, textAlign: 'right' }}>{fmt$(m.monthly_income)}</td>
-                        <td style={{ ...tdStyle, textAlign: 'right' }}>{m.current_yield != null ? fmtPct(m.current_yield) : '—'}</td>
-                        <td style={{ ...tdStyle, color: 'var(--accent-2)' }}>{m.nearest_cluster || '—'}</td>
+                    {unclustered.map(m => (
+                      <tr key={m.ticker} style={{ borderBottom: '1px solid var(--p-1a2a3e)' }}>
+                        {leadingCells(m, false)}
                         <td style={{ ...tdStyle, textAlign: 'center' }}>
-                          {m.nearest_correlation != null ? (
-                            <span style={{
-                              display: 'inline-block', padding: '0.15rem 0.5rem', borderRadius: 4,
-                              background: corrBadgeColor(m.nearest_correlation), color: 'var(--white)',
-                              fontWeight: 600, fontSize: '0.82rem',
-                            }}>
-                              {fmtNum(m.nearest_correlation)}
-                            </span>
-                          ) : '—'}
+                          {m.nearest_correlation != null
+                            ? <OverlapBadge value={m.nearest_correlation} threshold={runThreshold} />
+                            : '—'}
+                        </td>
+                        <td style={{ ...tdStyle, ...ellipsis }} title={m.nearest_cluster || undefined}>
+                          {m.nearest_cluster_id != null ? (
+                            <button type="button" onClick={() => scrollToCluster(m.nearest_cluster_id)}
+                              style={linkButtonStyle}>
+                              {m.nearest_cluster}
+                            </button>
+                          ) : (m.nearest_cluster || '—')}
                         </td>
                       </tr>
                     ))}
@@ -246,6 +461,12 @@ function OverlapTab({ pf, holdings, onSimulate }) {
                 </table>
               </div>
             </div>
+          )}
+
+          {hasPartial && (
+            <p style={{ color: 'var(--text-dim)', fontSize: '0.78rem', margin: '0 0 1rem' }}>
+              * Less than a year of price history: the return covers a shorter period and is not ranked.
+            </p>
           )}
         </>
       )}
@@ -255,7 +476,7 @@ function OverlapTab({ pf, holdings, onSimulate }) {
 
 // ─── Tab 2: Consolidation Simulator ────────────────────────────────────────────
 
-function SimulatorTab({ pf, holdings, preselectedSell }) {
+function SimulatorTab({ pf, holdings, preselectedSell, preselectedBuy }) {
   const [sellTicker, setSellTicker] = useState('')
   const [buyTicker, setBuyTicker] = useState('')
   const [period, setPeriod] = useState('1y')
@@ -263,10 +484,11 @@ function SimulatorTab({ pf, holdings, preselectedSell }) {
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
 
-  // Apply preselected sell ticker from Overlap tab
+  // Apply the sell/buy pair chosen on the Overlap tab (or a deep link)
   useEffect(() => {
     if (preselectedSell) setSellTicker(preselectedSell)
-  }, [preselectedSell])
+    if (preselectedBuy) setBuyTicker(preselectedBuy)
+  }, [preselectedSell, preselectedBuy])
 
   const simulate = () => {
     if (!sellTicker || !buyTicker) { setError('Select both Sell and Buy Into tickers.'); return }
@@ -870,6 +1092,19 @@ const tdStyle = {
   color: 'var(--text)',
 }
 
+const tableStyle = {
+  width: '100%', maxWidth: OVERLAP_MAX_WIDTH, minWidth: '40rem',
+  tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: '0.85rem',
+}
+
+const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+
+const linkButtonStyle = {
+  background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit',
+  color: 'var(--accent-2)', textDecoration: 'underline dotted', textAlign: 'left',
+  maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+}
+
 const selectStyle = {
   padding: '0.35rem 0.6rem',
   background: 'var(--bg)',
@@ -890,15 +1125,18 @@ export default function ConsolidationAnalysis() {
   const [activeTab, setActiveTab] = useState('overlap')
   const [holdings, setHoldings] = useState([])
   const [preselectedSell, setPreselectedSell] = useState('')
+  const [preselectedBuy, setPreselectedBuy] = useState('')
 
   // Read URL params for deep-linking (e.g. from Macro Dashboard)
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const tab = params.get('tab')
     const sell = params.get('sell')
+    const buy = params.get('buy')
     if (tab === 'simulator') {
       setActiveTab('simulator')
       if (sell) setPreselectedSell(sell.toUpperCase())
+      setPreselectedBuy(buy ? buy.toUpperCase() : '')
     }
   }, [location.search])
 
@@ -913,9 +1151,10 @@ export default function ConsolidationAnalysis() {
       .catch(() => {})
   }, [pf, selection])
 
-  // Quick-simulate from Overlap tab: switch to simulator with preselected sell ticker
-  const handleSimulate = useCallback((ticker) => {
-    setPreselectedSell(ticker)
+  // Quick-simulate from Overlap tab: switch to simulator with the sell/buy pair
+  const handleSimulate = useCallback((sell, buy) => {
+    setPreselectedSell(sell)
+    setPreselectedBuy(buy || '')
     setActiveTab('simulator')
   }, [])
 
@@ -942,11 +1181,14 @@ export default function ConsolidationAnalysis() {
         </button>
       </div>
 
-      {activeTab === 'overlap' && (
-        <OverlapTab pf={pf} holdings={holdings} onSimulate={handleSimulate} />
-      )}
+      {/* Kept mounted so its results survive a trip to the simulator; keyed
+          on the portfolio so switching portfolios starts it over. */}
+      <div style={{ display: activeTab === 'overlap' ? undefined : 'none' }}>
+        <OverlapTab key={selection} pf={pf} onSimulate={handleSimulate} />
+      </div>
       {activeTab === 'simulator' && (
-        <SimulatorTab pf={pf} holdings={holdings} preselectedSell={preselectedSell} />
+        <SimulatorTab pf={pf} holdings={holdings}
+          preselectedSell={preselectedSell} preselectedBuy={preselectedBuy} />
       )}
       {activeTab === 'regimes' && (
         <RegimeTab pf={pf} holdings={holdings} />

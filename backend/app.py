@@ -136,7 +136,10 @@ from diversification import (
 )
 from sector_exposure import register_routes as register_sector_exposure_routes
 from etf_overlap import register_routes as register_etf_overlap_routes
-from consolidation import compare_returns, return_inputs
+from consolidation import (
+    best_return_ticker, cluster_name, compare_returns, flag_partial_periods,
+    period_total_return, return_inputs, unique_names,
+)
 from live_quote import register_routes as register_live_quote_routes
 from option_iv_history import collect_daily_iv_rank, pending_iv_collector_tickers
 from option_trade_tracker import (
@@ -60905,10 +60908,8 @@ def consolidation_clusters():
     import math
     import warnings
     import numpy as np
-    import yfinance as yf
     from scipy.cluster.hierarchy import linkage, fcluster
     from scipy.spatial.distance import squareform
-    from collections import Counter
     warnings.filterwarnings("ignore")
 
     def _safe(v):
@@ -60958,23 +60959,38 @@ def consolidation_clusters():
         mi = h.get("approx_monthly_income") or 0
         h["current_annual_yield"] = (mi * 12 / cv * 100) if cv > 0 else 0
     tickers = list(holdings.keys())
+    holdings_value = _safe(sum(float(h.get("current_value") or 0) for h in holdings.values()))
+
+    def _value(item):
+        return item.get("current_value") or 0
+
+    def _member(t, returns=None):
+        h = holdings[t]
+        item = {
+            "ticker": t,
+            "description": h.get("description") or "",
+            "quantity": _safe(h.get("quantity")),
+            "current_value": _safe(h.get("current_value")),
+            "monthly_income": _safe(h.get("approx_monthly_income")),
+            "current_yield": _safe(h.get("current_annual_yield")),
+            "total_return": None,
+            "return_start": None,
+            "return_days": None,
+        }
+        if returns and returns.get(t):
+            item.update(returns[t])
+        return item
+
+    def _only_unclustered():
+        unclustered = sorted((_member(t) for t in tickers), key=_value, reverse=True)
+        return jsonify(clusters=[], unclustered=unclustered, correlation_matrix={},
+                       holdings_value=holdings_value)
 
     if len(tickers) < 2:
-        # Not enough tickers to cluster
-        unclustered = []
-        for t in tickers:
-            h = holdings[t]
-            unclustered.append({
-                "ticker": t,
-                "description": h.get("description") or "",
-                "quantity": _safe(h.get("quantity")),
-                "current_value": _safe(h.get("current_value")),
-                "monthly_income": _safe(h.get("approx_monthly_income")),
-                "current_yield": _safe(h.get("current_annual_yield")),
-            })
-        return jsonify(clusters=[], unclustered=unclustered, correlation_matrix={})
+        return _only_unclustered()
 
-    # Download 1 year of daily close prices
+    # Download 1 year of daily closes. auto_adjust folds distributions into
+    # Close, so these returns and correlations are total-return based.
     try:
         raw = _chunked_yf_download(" ".join(tickers), period="1y", auto_adjust=True, progress=False)
         if raw.empty:
@@ -60992,18 +61008,9 @@ def consolidation_clusters():
     unavailable = [t for t in tickers if t not in available]
 
     if len(available) < 2:
-        unclustered = []
-        for t in tickers:
-            h = holdings[t]
-            unclustered.append({
-                "ticker": t,
-                "description": h.get("description") or "",
-                "quantity": _safe(h.get("quantity")),
-                "current_value": _safe(h.get("current_value")),
-                "monthly_income": _safe(h.get("approx_monthly_income")),
-                "current_yield": _safe(h.get("current_annual_yield")),
-            })
-        return jsonify(clusters=[], unclustered=unclustered, correlation_matrix={})
+        return _only_unclustered()
+
+    returns = {t: period_total_return(close[t]) for t in available}
 
     daily_returns = close[available].pct_change()
     corr = daily_returns.corr(min_periods=30).fillna(0)
@@ -61038,23 +61045,12 @@ def consolidation_clusters():
 
     clusters = []
     unclustered = []
-    cluster_id = 0
 
-    for lbl, group_tickers in sorted(cluster_groups.items()):
+    for group_tickers in cluster_groups.values():
         if len(group_tickers) < 2:
             # Single ticker = unclustered
-            h = holdings[group_tickers[0]]
-            unclustered.append({
-                "ticker": group_tickers[0],
-                "description": h.get("description") or "",
-                "quantity": _safe(h.get("quantity")),
-                "current_value": _safe(h.get("current_value")),
-                "monthly_income": _safe(h.get("approx_monthly_income")),
-                "current_yield": _safe(h.get("current_annual_yield")),
-            })
+            unclustered.append(_member(group_tickers[0], returns))
             continue
-
-        cluster_id += 1
 
         # Calculate avg correlation within group
         pair_corrs = []
@@ -61065,84 +61061,49 @@ def consolidation_clusters():
                     pair_corrs.append(val)
         avg_corr = float(np.mean(pair_corrs)) if pair_corrs else 0.0
 
-        # Identify underlying: most common meaningful words in descriptions
-        all_words = []
-        for t in group_tickers:
-            desc = (holdings[t].get("description") or "").strip()
-            if desc:
-                # Filter out common filler words
-                stop = {"etf", "fund", "inc", "corp", "the", "and", "of", "trust",
-                        "a", "an", "for", "in", "on", "to", "with", "&", "-", ""}
-                words = [w for w in desc.lower().split() if w not in stop and len(w) > 1]
-                all_words.extend(words)
-
-        if all_words:
-            word_counts = Counter(all_words)
-            # Take the top 2-3 most common words to form the underlying name
-            common = word_counts.most_common(3)
-            underlying = " ".join(w.title() for w, _ in common if _ > 1)
-            if not underlying:
-                underlying = common[0][0].title() if common else group_tickers[0]
-        else:
-            # Fallback: ticker with most history
-            max_count = 0
-            best = group_tickers[0]
-            for t in group_tickers:
-                cnt = close[t].dropna().count() if t in close.columns else 0
-                if cnt > max_count:
-                    max_count = cnt
-                    best = t
-            underlying = best
-
         # Build ticker detail list
         ticker_details = []
         total_value = 0.0
         total_income = 0.0
         for t in group_tickers:
-            h = holdings[t]
-            cv = float(h.get("current_value") or 0)
-            mi = float(h.get("approx_monthly_income") or 0)
-            total_value += cv
-            total_income += mi
+            item = _member(t, returns)
+            total_value += float(holdings[t].get("current_value") or 0)
+            total_income += float(holdings[t].get("approx_monthly_income") or 0)
 
             # Correlation to group average
-            group_others = [t2 for t2 in group_tickers if t2 != t]
-            if group_others:
-                corr_to_group = float(np.mean([corr.loc[t, t2] for t2 in group_others
-                                                if not math.isnan(corr.loc[t, t2])]))
-            else:
-                corr_to_group = 1.0
-
-            ticker_details.append({
-                "ticker": t,
-                "description": h.get("description") or "",
-                "quantity": _safe(h.get("quantity")),
-                "current_value": _safe(cv),
-                "monthly_income": _safe(mi),
-                "current_yield": _safe(h.get("current_annual_yield")),
-                "correlation_to_group": _safe(corr_to_group),
-            })
+            others = [corr.loc[t, t2] for t2 in group_tickers
+                      if t2 != t and not math.isnan(corr.loc[t, t2])]
+            item["correlation_to_group"] = _safe(float(np.mean(others)) if others else None)
+            ticker_details.append(item)
+        ticker_details.sort(key=_value, reverse=True)
 
         clusters.append({
-            "cluster_id": cluster_id,
-            "underlying": underlying,
+            "underlying": cluster_name(ticker_details),
             "tickers": ticker_details,
             "avg_correlation": _safe(avg_corr),
             "total_value": _safe(total_value),
             "total_monthly_income": _safe(total_income),
+            "blended_yield": _safe(total_income * 12 / total_value * 100) if total_value > 0 else None,
+            "share_of_holdings": _safe(total_value / holdings_value * 100) if holdings_value else None,
         })
 
+    # Biggest overlap first; numbers follow that order.
+    clusters.sort(key=lambda c: c["total_value"] or 0, reverse=True)
+    for cluster_id, (cluster, name) in enumerate(
+            zip(clusters, unique_names([c["underlying"] for c in clusters])), start=1):
+        cluster["cluster_id"] = cluster_id
+        cluster["underlying"] = name
+
+    # Partial-history returns are flagged against every priced holding, so a
+    # fund is "partial" for the same reason wherever it appears.
+    priced = [m for c in clusters for m in c["tickers"]] + unclustered
+    flag_partial_periods(priced)
+    for cluster in clusters:
+        cluster["best_return_ticker"] = best_return_ticker(cluster["tickers"])
+
     # Add unavailable tickers to unclustered
-    for t in unavailable:
-        h = holdings[t]
-        unclustered.append({
-            "ticker": t,
-            "description": h.get("description") or "",
-            "quantity": _safe(h.get("quantity")),
-            "current_value": _safe(h.get("current_value")),
-            "monthly_income": _safe(h.get("approx_monthly_income")),
-            "current_yield": _safe(h.get("current_annual_yield")),
-        })
+    unclustered.extend(_member(t) for t in unavailable)
+    unclustered.sort(key=_value, reverse=True)
 
     # Add "nearest cluster" info for each unclustered ticker
     for item in unclustered:
@@ -61152,26 +61113,23 @@ def consolidation_clusters():
         best_cluster = None
         best_corr = -1.0
         for c in clusters:
-            cluster_tickers = [ct["ticker"] for ct in c["tickers"]]
-            vals = []
-            for ct in cluster_tickers:
-                if ct in corr_matrix.get(t, {}):
-                    v = corr_matrix[t][ct]
-                    if v is not None:
-                        vals.append(v)
+            vals = [corr_matrix[t][ct["ticker"]] for ct in c["tickers"]
+                    if corr_matrix[t].get(ct["ticker"]) is not None]
             if vals:
                 avg = sum(vals) / len(vals)
                 if avg > best_corr:
                     best_corr = avg
-                    best_cluster = c["underlying"]
+                    best_cluster = c
         if best_cluster and best_corr > 0:
-            item["nearest_cluster"] = best_cluster
+            item["nearest_cluster"] = best_cluster["underlying"]
+            item["nearest_cluster_id"] = best_cluster["cluster_id"]
             item["nearest_correlation"] = _safe(best_corr)
 
     return jsonify(
         clusters=clusters,
         unclustered=unclustered,
         correlation_matrix=corr_matrix,
+        holdings_value=holdings_value,
     )
 
 

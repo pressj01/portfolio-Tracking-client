@@ -1,7 +1,148 @@
-"""Historical return comparisons for the consolidation simulator."""
+"""Historical return comparisons and overlap-cluster helpers for Consolidation Analysis."""
+
+import re
 
 import numpy as np
 import pandas as pd
+
+
+# What a fund tracks, read from its description. Each theme counts the funds
+# whose description matches; issuer names and strategy words ("income",
+# "enhanced", "covered call") never name a cluster.
+_ASSET_THEMES = (
+    ("Bitcoin", r"\b(bitcoin|bitcn|btc)\b"),
+    ("Ethereum", r"\b(ethereum|ether|eth)\b"),
+    ("Solana", r"\bsolana\b"),
+    ("XRP", r"\bxrp\b"),
+    ("Crypto", r"\b(crypto\w*|blockchain|digital assets?)\b"),
+    ("Gold", r"\bgold\b"),
+    ("Silver", r"\bsilver\b"),
+    ("Energy", r"\b(oil|crude|natural gas|energy|midstream|mlps?)\b"),
+    ("S&P 500", r"(s\s*&\s*p\s*500|\bs&p\b|\bspx\b|\bspy\b)"),
+    ("Nasdaq-100", r"\b(nasdaq|ndx|qqq)\b"),
+    ("Dow", r"\b(dow jones|djia)\b"),
+    ("Small Cap", r"(\brussell?\s*2000\b|\bsmall[\s-]*cap|\br2k\b|\biwm\b)"),
+    ("Mid Cap", r"\bmid[\s-]*cap"),
+    ("International", r"\b(eafe|international|intl|foreign|developed markets?|ex[\s-]*us)\b"),
+    ("Emerging Markets", r"\bemerging\b"),
+    ("US Stocks", r"(\bu\.?s\.? (stocks?|equit\w*|large[\s-]*cap)\b|\btotal (stock )?market\b)"),
+    ("Treasuries", r"\b(treasur\w*|t-?bills?|govt|government)\b"),
+    ("Bonds", r"\b(bonds?|fixed income|aggregate|corporate|high yield|credit)\b"),
+    ("Munis", r"\b(municipal|munis?)\b"),
+    ("Loans & CLOs", r"\b(clos?|senior loans?|bank loans?|floating rate)\b"),
+    ("Preferreds", r"\bpreferreds?\b"),
+    ("Real Estate", r"\b(reits?|real estate|realty)\b"),
+    ("Utilities", r"\butilit\w*"),
+    ("Technology", r"\b(tech|technology|semiconductors?|software)\b"),
+    ("Financials", r"\b(financials?|bdcs?)\b"),
+    ("Health Care", r"\b(health\s*care|healthcare|biotech\w*|pharma\w*)\b"),
+    ("Tesla", r"\b(tesla|tsla)\b"),
+    ("Nvidia", r"\b(nvidia|nvda)\b"),
+    ("Apple", r"\b(apple|aapl)\b"),
+    ("Microsoft", r"\b(microsoft|msft)\b"),
+    ("Amazon", r"\b(amazon|amzn)\b"),
+    ("Meta", r"\bmeta\b"),
+    ("Alphabet", r"\b(alphabet|google|googl)\b"),
+    ("Netflix", r"\b(netflix|nflx)\b"),
+    ("Coinbase", r"\b(coinbase|coin)\b"),
+    ("MicroStrategy", r"\b(microstrategy|mstr)\b"),
+    ("AMD", r"\bamd\b"),
+    ("Palantir", r"\b(palantir|pltr)\b"),
+)
+
+# Used only when no fund in the cluster names an asset.
+_STYLE_THEMES = (
+    ("Covered Call", r"\b(covered call|buy[\s-]*write|option income|options?)\b"),
+    ("Dividend", r"\bdividends?\b"),
+    ("Equity Income", r"\bequity\b"),
+)
+
+# A broad theme adds nothing next to a narrower one from the same family.
+_SUBSUMED_BY = {
+    "Crypto": {"Bitcoin", "Ethereum", "Solana", "XRP", "Coinbase", "MicroStrategy"},
+    "Bonds": {"Treasuries", "Munis", "Loans & CLOs"},
+}
+
+_COMPILED_THEMES = tuple(
+    tuple((label, re.compile(pattern, re.IGNORECASE)) for label, pattern in tier)
+    for tier in (_ASSET_THEMES, _STYLE_THEMES)
+)
+
+
+def cluster_name(members, max_themes=3):
+    """Name a cluster after what its funds track.
+
+    ``members`` is a list of dicts with ``ticker``, ``description`` and
+    ``current_value``. Themes shared by two or more funds win; otherwise the
+    largest single-fund themes are used. With no theme at all, the cluster is
+    named after its largest holdings.
+    """
+    for tier in _COMPILED_THEMES:
+        counts, values = {}, {}
+        for member in members:
+            text = member.get("description") or ""
+            for label, pattern in tier:
+                if pattern.search(text):
+                    counts[label] = counts.get(label, 0) + 1
+                    values[label] = values.get(label, 0.0) + float(member.get("current_value") or 0)
+        if not counts:
+            continue
+        floor = 2 if max(counts.values()) >= 2 else 1
+        chosen = [label for label in counts if counts[label] >= floor]
+        chosen = [label for label in chosen
+                  if not (_SUBSUMED_BY.get(label, set()) & set(chosen))]
+        chosen.sort(key=lambda label: (-counts[label], -values[label]))
+        return " · ".join(chosen[:max_themes])
+
+    largest = sorted(members, key=lambda m: -float(m.get("current_value") or 0))
+    return " · ".join(m["ticker"] for m in largest[:max_themes])
+
+
+def unique_names(names):
+    """Number repeated cluster names so each one points at a single cluster."""
+    seen, result = {}, []
+    for name in names:
+        seen[name] = seen.get(name, 0) + 1
+        result.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
+    return result
+
+
+def period_total_return(series):
+    """Total return (%) of a dividend-adjusted close series over its own history."""
+    values = pd.to_numeric(series, errors="coerce")
+    values = values[(values > 0) & np.isfinite(values)].sort_index()
+    if len(values) < 2:
+        return None
+    return {
+        "total_return": round(float((values.iloc[-1] / values.iloc[0] - 1) * 100), 4),
+        "return_start": values.index[0].strftime("%Y-%m-%d"),
+        "return_days": int((values.index[-1] - values.index[0]).days),
+    }
+
+
+def flag_partial_periods(members, share=0.9):
+    """Mark returns that cover less than ``share`` of the longest history.
+
+    A fund that launched mid-year has a shorter return window, so its number
+    is not comparable with a full-year return.
+    """
+    longest = max((m.get("return_days") or 0 for m in members), default=0)
+    for member in members:
+        days = member.get("return_days")
+        member["return_partial"] = None if days is None else days < longest * share
+
+
+def best_return_ticker(members):
+    """Highest full-period total return in a cluster, or None.
+
+    Needs at least two funds with full-period returns; otherwise there is
+    nothing comparable to rank.
+    """
+    comparable = [m for m in members
+                  if m.get("total_return") is not None and m.get("return_partial") is False]
+    if len(comparable) < 2:
+        return None
+    return max(comparable, key=lambda m: m["total_return"])["ticker"]
 
 
 def _market_field(history, field, tickers):
