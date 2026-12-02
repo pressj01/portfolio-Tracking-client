@@ -136,6 +136,7 @@ from diversification import (
 )
 from sector_exposure import register_routes as register_sector_exposure_routes
 from etf_overlap import register_routes as register_etf_overlap_routes
+from consolidation import compare_returns, return_inputs
 from live_quote import register_routes as register_live_quote_routes
 from option_iv_history import collect_daily_iv_rank, pending_iv_collector_tickers
 from option_trade_tracker import (
@@ -61177,12 +61178,6 @@ def consolidation_clusters():
 @app.route("/api/consolidation/simulate", methods=["POST"])
 def consolidation_simulate():
     """Simulate selling one ticker and redistributing to another."""
-    import math
-    import warnings
-    import numpy as np
-    import yfinance as yf
-    warnings.filterwarnings("ignore")
-
     def _safe(v):
         if v is None:
             return None
@@ -61274,102 +61269,20 @@ def consolidation_simulate():
     new_yield = (new_monthly_income * 12 / new_total_value * 100) if new_total_value > 0 else 0
 
     # Download historical data for performance comparison
-    both_tickers = list(set([sell_ticker, buy_ticker]))
+    both_tickers = [sell_ticker, buy_ticker]
     try:
-        raw = _chunked_yf_download(" ".join(both_tickers), period=period, auto_adjust=True,
+        raw = _chunked_yf_download(" ".join(both_tickers), period=period, auto_adjust=False,
                           actions=True, progress=False)
         if raw.empty:
             return jsonify(error="No historical data returned from Yahoo Finance.")
     except Exception as e:
         return jsonify(error=f"Failed to fetch data: {str(e)}")
 
-    if isinstance(raw.columns, pd.MultiIndex):
-        close = raw["Close"].dropna(how="all")
-        # Try to get dividends
-        try:
-            divs = raw["Dividends"].fillna(0)
-        except KeyError:
-            divs = pd.DataFrame(0, index=close.index, columns=close.columns)
-    else:
-        close = raw[["Close"]].dropna(how="all")
-        close.columns = [both_tickers[0]]
-        try:
-            divs = raw[["Dividends"]].fillna(0)
-            divs.columns = [both_tickers[0]]
-        except KeyError:
-            divs = pd.DataFrame(0, index=close.index, columns=[both_tickers[0]])
-
-    # Ensure both tickers present
-    for t in [sell_ticker, buy_ticker]:
-        if t not in close.columns:
-            return jsonify(error=f"No price data available for {t}.")
-        if t not in divs.columns:
-            divs[t] = 0
-
-    # Calculate performance metrics for each ticker
-    perf = {}
-    history = {"dates": [], "sell_total_return": [], "buy_total_return": [],
-               "sell_price_return": [], "buy_price_return": []}
-
-    for label, t in [("sell_ticker", sell_ticker), ("buy_ticker", buy_ticker)]:
-        tc = close[t].dropna()
-        if len(tc) < 2:
-            perf[label] = {"total_return": None, "price_return": None,
-                           "volatility": None, "max_drawdown": None, "sharpe": None}
-            continue
-
-        prices = tc.values
-        start_price = float(prices[0])
-
-        # Price return series
-        price_ret_series = (prices / start_price - 1) * 100
-
-        # Total return (including dividends reinvested)
-        td = divs[t].reindex(tc.index).fillna(0)
-        cum_shares = 1.0
-        total_ret_series = np.zeros(len(tc))
-        for i in range(len(tc)):
-            d = float(td.iloc[i])
-            p = float(prices[i])
-            if p > 0 and d > 0:
-                cum_shares += d * cum_shares / p
-            total_ret_series[i] = (cum_shares * p / start_price - 1) * 100
-
-        # Daily returns for volatility/sharpe
-        daily_ret = np.diff(prices) / prices[:-1]
-        vol = float(np.std(daily_ret) * np.sqrt(252) * 100) if len(daily_ret) > 1 else 0
-
-        # Max drawdown
-        running_max = np.maximum.accumulate(prices)
-        drawdowns = (prices - running_max) / running_max * 100
-        max_dd = float(np.min(drawdowns))
-
-        # Sharpe (annualized, assuming 0 risk-free rate)
-        mean_daily = float(np.mean(daily_ret)) if len(daily_ret) > 0 else 0
-        std_daily = float(np.std(daily_ret)) if len(daily_ret) > 0 else 1
-        sharpe = (mean_daily / std_daily * np.sqrt(252)) if std_daily > 0 else 0
-
-        perf[label] = {
-            "total_return": _safe(total_ret_series[-1]),
-            "price_return": _safe(price_ret_series[-1]),
-            "volatility": _safe(vol),
-            "max_drawdown": _safe(max_dd),
-            "sharpe": _safe(sharpe),
-        }
-
-        # Build history arrays
-        dates_str = [d.strftime("%Y-%m-%d") for d in tc.index]
-        if label == "sell_ticker":
-            history["dates"] = dates_str
-            history["sell_total_return"] = [_safe(v) for v in total_ret_series]
-            history["sell_price_return"] = [_safe(v) for v in price_ret_series]
-        else:
-            # Align buy to same dates if needed (use its own dates)
-            history["buy_total_return"] = [_safe(v) for v in total_ret_series]
-            history["buy_price_return"] = [_safe(v) for v in price_ret_series]
-
-    # If dates differ between tickers, use the intersection
-    # For simplicity, use sell_ticker dates as base (already set)
+    inputs = return_inputs(raw, both_tickers)
+    for ticker in both_tickers:
+        if ticker not in inputs[0] or inputs[0][ticker].dropna().empty:
+            return jsonify(error=f"No price data available for {ticker}.")
+    perf, history = compare_returns(inputs, sell_ticker, buy_ticker)
 
     return jsonify(
         sell={

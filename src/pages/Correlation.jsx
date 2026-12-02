@@ -100,7 +100,7 @@ function CorrCellTip({ tip }) {
 
 export default function Correlation() {
   const pf = useProfileFetch()
-  const { profiles, aggregates } = useProfile()
+  const { profiles, aggregates, isAggregate, aggregateId, profileId } = useProfile()
   const { isDark } = useTheme()
   const [tickers, setTickers] = useState([])
   // Saved portfolios, each a whole-portfolio row plus (with `holdings`) a row
@@ -137,6 +137,8 @@ export default function Correlation() {
       key: `a:${a.id}`, kind: 'aggregate', id: a.id, name: a.name, label: a.name,
     })),
   ].filter(o => !portfolios.some(p => p.key === o.key))
+  const currentKey = isAggregate ? `a:${aggregateId}` : `p:${profileId}`
+  const currentPortfolio = portfolioOptions.find(option => option.key === currentKey)
 
   const addPortfolio = (key) => {
     const opt = portfolioOptions.find(o => o.key === key)
@@ -151,25 +153,34 @@ export default function Correlation() {
   // A portfolio with its holdings is a whole matrix on its own.
   const canRun = seriesCount >= 2 || portfolios.some(p => p.holdings)
 
-  const runCorrelation = () => {
-    if (!canRun) { setError('Add at least 2 tickers or portfolios.'); return }
+  const runCorrelation = (selectedTickers, selectedPortfolios) => {
     setError(null); setResult(null); setTip(null); setLoading(true)
     pf('/api/correlation/data', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        tickers,
-        portfolios: portfolios.map(p => ({ kind: p.kind, id: p.id, holdings: p.holdings })),
+        tickers: selectedTickers,
+        portfolios: selectedPortfolios.map(p => ({ kind: p.kind, id: p.id, holdings: p.holdings })),
         period,
       }),
     })
-      .then(r => r.json())
-      .then(d => {
-        if (d.error) { setError(d.error); return }
-        setResult(d)
+      .then(async response => {
+        const data = await response.json()
+        if (!response.ok || data.error) {
+          const message = data.error || 'Could not calculate correlations.'
+          setError(data.missing?.length ? `${message} Missing data for ${data.missing.join(', ')}.` : message)
+          return
+        }
+        setResult(data)
       })
       .catch(e => setError('Request failed: ' + e.message))
       .finally(() => setLoading(false))
+  }
+
+  const compareCurrentHoldings = () => {
+    const portfolio = { ...currentPortfolio, holdings: true }
+    setPortfolios([portfolio])
+    runCorrelation([], [portfolio])
   }
 
   // Render Plotly heatmap when result changes
@@ -466,7 +477,7 @@ export default function Correlation() {
 
           <span style={{ color: 'var(--p-556677)', margin: '0 0.3rem' }}>|</span>
 
-          <button className="btn btn-success" onClick={runCorrelation} disabled={loading || !canRun}
+          <button className="btn btn-success" onClick={() => runCorrelation(tickers, portfolios)} disabled={loading || !canRun}
             style={{ padding: '0.35rem 1rem', fontWeight: 600 }}>
             {loading ? 'Loading...' : 'Run'}
           </button>
@@ -526,15 +537,28 @@ export default function Correlation() {
             </span>
           </div>
         )}
+        {seriesCount === 0 && (
+          <div style={{ display: 'flex', gap: '0.5rem 0.8rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            {currentPortfolio && (
+              <button className="btn btn-primary" onClick={compareCurrentHoldings} disabled={loading}>
+                Compare {currentPortfolio.name} holdings
+              </button>
+            )}
+            <span style={{ color: 'var(--text-dim)', fontSize: '0.82rem' }}>
+              Add two tickers or portfolios, or compare a portfolio with its holdings.
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Error */}
-      {error && <div className="alert alert-error" style={{ marginBottom: '1rem' }}>{error}</div>}
+      {error && <div className="alert alert-error" role="alert" style={{ marginBottom: '1rem' }}>{error}</div>}
 
       {/* Loading */}
       {loading && (
-        <div style={{ textAlign: 'center', padding: '2rem' }}>
+        <div role="status" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-dim)' }}>
           <span className="spinner" />
+          <p>Calculating correlations from historical prices…</p>
         </div>
       )}
 

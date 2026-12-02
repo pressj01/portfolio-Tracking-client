@@ -387,7 +387,9 @@ function SimulatorTab({ pf, holdings, preselectedSell }) {
             <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem', overflowX: 'auto' }}>
               <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.2rem', fontSize: '0.95rem' }}>Historical Performance Comparison</h3>
               <p style={{ color: 'var(--text-dim)', fontSize: '0.78rem', margin: '0 0 0.5rem' }}>
-                How each ticker performed over the selected period. Lower volatility and higher Sharpe ratio = more consistent returns.
+                {result.history?.start
+                  ? `Shared trading dates ${result.history.start} to ${result.history.end}. Total return includes reinvested distributions.`
+                  : 'Historical performance over the shared trading dates in the selected period.'}
               </p>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                 <thead>
