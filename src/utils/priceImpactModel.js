@@ -72,9 +72,12 @@ export function projectPriceImpact(holdings, options) {
     const price = Number(h.current_price) || 0
     const freq = FREQ_MAP[String(h.div_frequency || '').trim()] || 0
     const estimate = Number(h.estim_payment_per_year) || 0
-    const dps = (estimate > 0 && shares > 0 && freq > 0)
-      ? (estimate / (shares * freq))
-      : (Number(h.div) || 0)
+    // A distribution marked one-time on the Holdings screen is never projected.
+    const dps = h.one_time_distribution
+      ? 0
+      : (estimate > 0 && shares > 0 && freq > 0)
+        ? (estimate / (shares * freq))
+        : (Number(h.div) || 0)
     const sensitivity = holdingIncomeSensitivity(h, shockPct)
     const incomeFactor = Math.max(0, 1 + (shockPct / 100) * sensitivity.beta)
     return {

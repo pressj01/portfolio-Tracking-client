@@ -2206,6 +2206,10 @@ def ensure_tables_exist(conn=None):
     from watchlist_lists import ensure_watchlist_schema
     ensure_watchlist_schema(conn)
 
+    # Distributions marked one-time on the Holdings screen: never projected.
+    from one_time_distributions import ensure_schema as ensure_one_time_distribution_schema
+    ensure_one_time_distribution_schema(conn)
+
     conn.commit()
     if close:
         conn.close()

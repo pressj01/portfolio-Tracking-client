@@ -74,6 +74,8 @@ function formatHoldingSubcategory(holding) {
 // rather than falling back to a default cadence, or the holding is credited
 // with income it never pays.
 const FREQ_PAYMENTS_PER_YEAR = { W: 52, M: 12, Q: 4, SA: 2, A: 1 }
+// A single payment this large against the price is rarely a regular one.
+const ONE_TIME_HINT_PCT_OF_PRICE = 0.15
 
 function paymentsPerYear(freq) {
   return FREQ_PAYMENTS_PER_YEAR[String(freq || '').toUpperCase()] || 0
@@ -214,6 +216,11 @@ function AddEditModal({ holding, onSave, onCancel, isEdit, pf }) {
   // The cadence pin is the one with no clock on it: a wrong frequency is
   // permanently wrong. Clearing the field is how it comes off.
   const freqPinned = !!holding?.div_frequency_locked
+  // A one-time payout (a year-end capital-gain distribution, say) is income
+  // received, not a rate: marked here, it is never projected forward anywhere.
+  const [oneTime, setOneTime] = useState(!!holding?.one_time_distribution)
+  const divPctOfPrice = (parseFloat(form.div) || 0) / (parseFloat(form.current_price) || 0)
+  const looksOneTime = Number.isFinite(divPctOfPrice) && divPctOfPrice >= ONE_TIME_HINT_PCT_OF_PRICE
 
   useEffect(() => {
     pf('/api/categories/data')
@@ -336,6 +343,7 @@ function AddEditModal({ holding, onSave, onCancel, isEdit, pf }) {
       payload.paid_for_itself = payload.total_divs_received / payload.purchase_value
     }
     if (clearDivOverride) payload.div_manual_clear = true
+    if (isEdit) payload.one_time_distribution = oneTime
     if (clearDatesOverride) payload.div_dates_manual_clear = true
     if (payload.subcategory_id === '' || payload.subcategory_id == null) {
       payload.subcategory_id = null
@@ -525,6 +533,28 @@ function AddEditModal({ holding, onSave, onCancel, isEdit, pf }) {
                 <span style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem' }}>{form.reinvest === 'Y' ? 'Yes' : 'No'}</span>
               </div>
             </div>
+            {isEdit && (
+              <div className="form-group">
+                <label>
+                  One-time distribution{' '}
+                  <InfoHint text="Tick for a payout that will not repeat, such as a large year-end capital-gain distribution. It stays in income received, but it is left out of every forward estimate: annual and monthly income, yields, Dividend Analysis, the Dashboard, projections and the dividend calendar. Applies to every account holding this fund." />
+                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', height: '36px' }}>
+                  <input
+                    type="checkbox"
+                    checked={oneTime}
+                    onChange={(e) => setOneTime(e.target.checked)}
+                    style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                  />
+                  <span style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem' }}>{oneTime ? 'Not projected forward' : 'No'}</span>
+                </div>
+                {!oneTime && looksOneTime && (
+                  <div style={OVERRIDE_NOTE_STYLE}>
+                    Div/Share is {(divPctOfPrice * 100).toFixed(0)}% of the price. If that was a one-time payout, tick this so it is not projected forward.
+                  </div>
+                )}
+              </div>
+            )}
             <div className="form-group">
               <label>Ex-Div Date</label>
               <input value={form.ex_div_date || ''} onChange={(e) => set('ex_div_date', e.target.value)} placeholder="MM/DD/YY" style={{ width: '100%' }} />
@@ -3276,15 +3306,25 @@ export default function ManageHoldings() {
       if (!confirmed) return
     }
 
+    const { one_time_distribution: oneTime, ...holdingPayload } = payload
     try {
       const url = isEdit ? `/api/holdings/${oldTicker}` : `/api/holdings`
       const res = await pf(url, {
         method: isEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(holdingPayload),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
+      if (isEdit && oneTime !== undefined && oneTime !== !!editHolding.one_time_distribution) {
+        const flagRes = await pf(`/api/holdings/${encodeURIComponent(newTicker || oldTicker)}/one-time-distribution`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ one_time: oneTime }),
+        })
+        const flagData = await flagRes.json()
+        if (!flagRes.ok) throw new Error(flagData.error)
+      }
       setMessage(data.message)
       setShowModal(false)
       invalidateDashboardCache()
@@ -3554,7 +3594,19 @@ export default function ManageHoldings() {
           </td>
         )
       case 'div':
-        return <td>{fmtM(h.div, 4)}</td>
+        return (
+          <td>
+            {fmtM(h.div, 4)}
+            {h.one_time_distribution && (
+              <span
+                title="One-time distribution: counted as income received, never projected forward. Edit the holding to change."
+                style={{ marginLeft: '0.3rem', fontSize: '0.7rem', padding: '0 0.25rem', borderRadius: '3px', border: '1px solid var(--warning-money)', color: 'var(--warning-money)' }}
+              >
+                1×
+              </span>
+            )}
+          </td>
+        )
       case 'div_frequency':
         return <td>{h.div_frequency || '-'}</td>
       case 'ex_div_date':
