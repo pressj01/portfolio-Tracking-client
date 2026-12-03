@@ -9158,6 +9158,23 @@ def _get_refresh_target_info(conn):
     }
 
 
+def _one_time_distribution_tickers(conn=None):
+    """Tickers whose distribution is marked one-time: never projected forward.
+
+    Stored forward income is already held at 0 (one_time_distributions); this
+    is for projections that start from Div/Share and the frequency instead.
+    """
+    from one_time_distributions import flagged
+
+    if conn is not None:
+        return set(flagged(conn))
+    own = get_connection()
+    try:
+        return set(flagged(own))
+    finally:
+        own.close()
+
+
 def _estimate_month_income(holding, month):
     """Estimate income for a specific month (1-12) from a single holding.
 
@@ -25165,8 +25182,66 @@ def list_holdings():
         # is temporarily unavailable; the stored date is the safe fallback.
         pass
 
+    from one_time_distributions import flagged as _one_time_flagged
+    one_time = _one_time_flagged(conn)
+    for r in results:
+        flag = one_time.get(str(r.get("ticker") or "").upper())
+        r["one_time_distribution"] = flag is not None
+        r["one_time_ex_date"] = flag["ex_date"] if flag else None
+
     conn.close()
     return jsonify(results)
+
+
+@app.route("/api/holdings/<ticker>/one-time-distribution", methods=["PUT"])
+def update_holding_one_time_distribution(ticker):
+    """Mark a fund's distribution one-time (never projected forward), or clear it.
+
+    The flag is the fund's, so it applies to every account holding the ticker.
+    Marking zeroes forward income at once (one_time_distributions keeps it at 0
+    through every later refresh); clearing recomputes it from Div/Share and the
+    frequency, as the refresh would.
+    """
+    from one_time_distributions import set_flag
+
+    data = request.get_json() or {}
+    ticker = ticker.upper()
+    one_time = bool(data.get("one_time"))
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT profile_id, div, ex_div_date FROM all_account_info WHERE UPPER(ticker) = ?",
+        (ticker,),
+    ).fetchall()
+    if not rows:
+        conn.close()
+        return jsonify({"error": f"{ticker} not found"}), 404
+
+    # Remember which payment was flagged, so the calendar still shows a
+    # distribution the fund declares after it.
+    ex_date = None
+    amount = None
+    for row in rows:
+        parsed = _parse_timestamp_value(row["ex_div_date"])
+        if parsed is not None and (ex_date is None or parsed.date().isoformat() > ex_date):
+            ex_date = parsed.date().isoformat()
+            amount = float(row["div"] or 0) or None
+    set_flag(conn, ticker, one_time, ex_date=ex_date, amount=amount)
+    profile_ids = sorted({int(row["profile_id"]) for row in rows})
+    if not one_time:
+        for pid in profile_ids:
+            _recompute_position_income_fields(conn, pid, ticker)
+    conn.commit()
+    _clear_dividend_event_caches()
+    for pid in profile_ids:
+        populate_holdings(pid)
+        populate_dividends(pid)
+    conn.close()
+    return jsonify({
+        "ticker": ticker,
+        "one_time_distribution": one_time,
+        "one_time_ex_date": ex_date if one_time else None,
+        "profile_ids": profile_ids,
+    })
 
 
 @app.route("/api/holdings/ttm-income", methods=["GET"])
@@ -40243,6 +40318,9 @@ def drip_projection():
         "estim_payment_per_year",
     ]
     df = pd.DataFrame([dict(r) for r in rows], columns=holding_columns)
+    one_time = _one_time_distribution_tickers(conn)
+    if one_time and not df.empty:
+        df.loc[df["ticker"].astype(str).str.upper().isin(one_time), "div"] = 0.0
 
     # Enrich with category names
     try:
@@ -40628,6 +40706,7 @@ def income_growth_sim():
 
     if holdings_override is not None:
         # Use caller-provided holdings instead of DB query (including empty filter)
+        one_time_override = _one_time_distribution_tickers()
         holdings = []
         total_value = 0.0
         for ho in holdings_override:
@@ -40638,6 +40717,8 @@ def income_growth_sim():
             dps = float(ho.get("div_per_share") or 0)
             if est > 0 and shares > 0 and freq > 0:
                 dps = est / (shares * freq)
+            if (ho.get("ticker") or "").upper() in one_time_override:
+                dps = 0.0
             if shares <= 0 or price <= 0:
                 continue
             total_value += price * shares
@@ -40681,6 +40762,7 @@ def income_growth_sim():
         rows = _query_sim_rows(read_pids)
         if not rows and list(read_pids) != list(pids):
             rows = _query_sim_rows(pids)
+        one_time = _one_time_distribution_tickers(conn)
         conn.close()
 
         if not rows:
@@ -40699,7 +40781,7 @@ def income_growth_sim():
                     "description": r["description"] or "",
                     "quantity": 0.0,
                     "current_price": float(r["current_price"] or 0),
-                    "div_per_share": float(r["div"] or 0),
+                    "div_per_share": 0.0 if str(t).upper() in one_time else float(r["div"] or 0),
                     "freq_str": (r["div_frequency"] or "").strip(),
                     "estim_payment_per_year": 0.0,
                     "reinvest": False,
@@ -48400,6 +48482,15 @@ def _build_cal_events_locked(holdings=None, is_aggregate=None, profile_ids=None)
     # Run every current event through the same transaction-history-aware date
     # resolver used by the Month view before any other screen consumes it.
     events = _apply_payment_history_to_calendar_events(holdings, events)
+
+    # A distribution marked one-time on the Holdings screen is not projected
+    # into another cycle; one the fund actually declares later still shows.
+    from one_time_distributions import drop_projected_events, flagged as _one_time_flagged
+    _flag_conn = get_connection()
+    try:
+        events = drop_projected_events(events, _one_time_flagged(_flag_conn))
+    finally:
+        _flag_conn.close()
 
     # Calendar cards lead with the ex-dividend date, so keep the grid in that
     # chronological order rather than ordering by the (secondary) pay date.
@@ -64219,7 +64310,11 @@ def dividend_history_data():
         ).fetchall()
 
     def _estimated_monthly_series(start_year, start_month, end_year, end_month):
-        holdings = [dict(row) for row in _holding_rows_for_estimates()]
+        one_time = _one_time_distribution_tickers()
+        holdings = [
+            dict(row) for row in _holding_rows_for_estimates()
+            if str(row["ticker"] or "").upper() not in one_time
+        ]
         series = {}
         year, month = start_year, start_month
         while (year * 100 + month) <= (end_year * 100 + end_month):

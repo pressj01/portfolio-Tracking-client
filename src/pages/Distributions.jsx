@@ -321,13 +321,15 @@ function PortfolioIncome({ holdings, history, market, loading, model }) {
       const m = market.get(h.ticker) || {}
       const c = cost(h), shares = Number(h.quantity), value = h.current_value ?? null
       const ttm = m.ttm_per_share == null ? null : m.ttm_per_share * shares
-      const run = m.latest_amount != null && m.payments_per_year != null ? m.latest_amount * m.payments_per_year * shares : null
+      // Marked one-time on the Holdings screen: received (12M) but never a run rate.
+      const run = h.one_time_distribution ? 0
+        : m.latest_amount != null && m.payments_per_year != null ? m.latest_amount * m.payments_per_year * shares : null
       return { ticker: h.ticker, description: h.description, category: h.subcategory ? `${h.category || 'Other'} / ${h.subcategory}` : h.category || 'Uncategorized',
         cost: c, weight: ratio(c, totalCost), shares, avg_price: c != null && shares > 0 ? c / shares : null, value,
         cost_change: c > 0 && value != null ? (value / c - 1) * 100 : null,
         ttm_per_share: m.ttm_per_share, ttm_income: ttm, ttm_yoc: ratio(ttm, c), latest_amount: m.latest_amount,
         monthly_yoc: run == null ? null : ratio(run / 12, c), run_yoc: ratio(run, c), run_income: run,
-        income_change: ttm != null && run != null ? run - ttm : null, status: m.status === 'ok' ? `${m.provider || 'Market data'} · ${m.price_date}` : m.message || (loading ? 'Loading…' : 'Not available') }
+        income_change: ttm != null && run != null ? run - ttm : null, status: `${h.one_time_distribution ? 'One-time distribution, not projected · ' : ''}${m.status === 'ok' ? `${m.provider || 'Market data'} · ${m.price_date}` : m.message || (loading ? 'Loading…' : 'Not available')}` }
     })
   }, [holdings, market, loading])
   const totalsFor = list => {
