@@ -65967,6 +65967,55 @@ def macro_quadrant():
         return jsonify({"error": str(e)}), 502
 
 
+_regime_backtest_prices = {"data": None, "timestamp": 0, "ttl": 6 * 3600}
+
+
+@app.route("/api/macro/quadrant/backtest", methods=["POST"])
+def macro_quadrant_backtest():
+    """Backtest each quadrant map against later asset returns.
+
+    Body: {start?: "YYYY-MM-DD", end?: "YYYY-MM-DD", horizon_weeks?: 1|4|13}.
+    Prices use each ticker's full history (period="max") and the FRED map
+    uses its full monthly history, so the available range is whatever the
+    data covers today and grows as new data arrives. Missing or out-of-range
+    dates snap to those limits, which are returned as `bounds`.
+    """
+    import regime_backtest
+
+    body = request.get_json(silent=True) or {}
+    try:
+        quadrant = _quadrant_cache.get("data")
+        fred_key = fred_provider.active_key()
+        fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+        if not quadrant or _quadrant_cache.get("fred_key_hash") != fred_key_hash:
+            resp = macro_quadrant()
+            if isinstance(resp, tuple):
+                return resp
+            quadrant = resp.get_json()
+        fred_history = quadrant.get("fred_history") if quadrant else None
+
+        now = time.time()
+        cached = _regime_backtest_prices
+        if cached["data"] is None or now - cached["timestamp"] > cached["ttl"]:
+            raw = _chunked_yf_download(regime_backtest.ALL_TICKERS, period="max", auto_adjust=True, progress=False)
+            close = raw["Close"].dropna(how="all")
+            cached["data"] = regime_backtest.weekly_closes(close)
+            cached["timestamp"] = now
+
+        result = regime_backtest.run_backtest(
+            cached["data"],
+            fred_history,
+            start=body.get("start") or None,
+            end=body.get("end") or None,
+            horizon_weeks=body.get("horizon_weeks") or 4,
+        )
+        return jsonify(result)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 422
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
 # ── S&P 500 Performance ───────────────────────────────────────────────────────
 
 @app.route("/api/sp500-performance")

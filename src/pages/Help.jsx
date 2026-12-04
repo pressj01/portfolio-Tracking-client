@@ -7354,6 +7354,113 @@ function MacroDashboardHelp() {
           that month). It has been well under half, so a Mixed Signal is common.</li>
       </ul>
 
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Reading the Maps: Dots, Trail and NOW</h4>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Faint dots</strong> — one per month (Economic Data Map) or week (Market Price Map) of history, colored by the quadrant it fell in.</li>
+        <li><strong>White trail</strong> (Economic Data Map) — the last 12 monthly readings joined in order, ending at NOW. Hover any outlined dot for its month and scores. A trail that stays in one corner and moves away from the center is a firm regime; a trail that zig-zags across the lines near the center means the economy is between regimes.</li>
+        <li><strong>NOW</strong> — today&apos;s reading. On the Economic Data Map it uses each indicator&apos;s latest value even when they come from different months, so its last step can be larger than the others.</li>
+      </ul>
+
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Which Map Is More Accurate?</h4>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Neither, in general — they answer different questions. The <strong>Economic Data Map</strong> is better at
+        describing the economy: it uses real output, jobs and price data, but that data is published weeks after each
+        month and is often revised, so it confirms a regime rather than spotting one early. The <strong>Market Price
+        Map</strong> is better as an early signal: prices update weekly and usually move months before the economic
+        data, but they are noisier — sentiment, rate moves and sell-offs can push it into a quadrant the economy never
+        reaches, and TIP / IEF is only a rough stand-in for inflation. The forecast is trained on the market map.
+      </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        A simple rule: use the market map for <strong>timing</strong>, wait for the economic map to
+        <strong> confirm</strong> before a big change, and be most confident when both agree and both are well away
+        from the center. Use the <strong>Backtest</strong> panel to check this against history.
+      </p>
+
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Signal Strength Card and Map Badges</h4>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Below the classification row, the <strong>Signal Strength</strong> card says how much weight today&apos;s
+        reading deserves and what it suggests doing. Each map title also carries a <strong>Strong / Moderate / Weak
+        reading</strong> badge. The rating looks at three things:
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Distance from the borders</strong> — how far NOW sits from the nearest quadrant line, in Z-score units. The quadrant depends on both axes, so the axis closest to its line counts. Under 0.5 is <strong>weak</strong> (a small change could flip the quadrant), 0.5–1.0 is <strong>moderate</strong>, and 1.0 or more is <strong>strong</strong>. Market readings are divided by their own typical spread (median absolute deviation) so both maps use the same yardstick.</li>
+        <li><strong>Held its quadrant</strong> — whether NOW and the two monthly readings before it (economic map), or the last four weeks (market map), were all in the same quadrant.</li>
+        <li><strong>Agreement</strong> — whether the two maps show the same quadrant. Historically they agree well under half the time.</li>
+      </ul>
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>When to Act</h4>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Strong signal → Reasonable to act</strong> — the maps agree, both readings are at least moderate, and both have held their quadrant. Tilt toward the quadrant&apos;s favored holdings in steps over a few weeks rather than all at once.</li>
+        <li><strong>Moderate signal → Small steps only</strong> — the maps agree, but one reading is weak or has only just arrived. Small tilts at most; add to them only if the next update confirms.</li>
+        <li><strong>Possible turn → Watch, do not act yet</strong> — market prices sit clearly and steadily in another quadrant while the economic data is near a border. Markets often move first; act only if the next one or two monthly economic updates move the same way.</li>
+        <li><strong>Conflicting signals → Hold</strong> — both maps are clear of their borders but in different quadrants. There is no reliable direction until one side changes.</li>
+        <li><strong>Weak signal → Hold</strong> — readings are near the borders, or the maps disagree. The quadrant could change on the next update.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Quadrant calls are about tilts, not all-in moves. These labels are an educational guide, not investment advice.
+        The in-page <strong>How to read this page</strong> panel repeats these rules next to today&apos;s numbers.
+      </p>
+
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Backtest</h4>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The <strong>Backtest</strong> panel below the maps checks how each map&apos;s quadrant lined up with what assets
+        did next. Select <strong>Run backtest</strong>; the first run downloads full price history and takes a few
+        seconds. Choose any <strong>From</strong> and <strong>To</strong> dates, or a preset (All data, Last 10, 5 or 2
+        years). The available range is not fixed: it runs from the first to the last week where every input has data
+        and extends automatically as new weeks and months are published. Dates outside it are moved to its edges.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Strategies</strong> — each week, hold the quadrant&apos;s favored asset for the next week (Q1 QQQ, Q2 DBC, Q3 GLD, Q4 TLT), using the Economic Data Map, the Market Price Map, or only weeks when both agree (otherwise an equal-weight mix). Compared with an equal-weight mix of the four and with SPY: annual return, total return, worst drop and volatility, plus a growth-of-$1 chart.</li>
+        <li><strong>Hit rate</strong> — how often the favored asset was the best of the four over the next 1, 4 or 13 weeks (chance is 25%), split by Strong, Moderate and Weak readings and by whether the maps agreed. If Strong readings hit more often than Weak ones, the Signal Strength card is worth trusting.</li>
+        <li><strong>Average return by quadrant</strong> — the average forward return of each asset after each quadrant reading, with the favored asset in bold.</li>
+        <li><strong>Limits</strong> — each economic month is used only from the end of the following month to allow for publication delays, but its Z-scores are scaled on full, revised history, so it looks somewhat better than it would have in real time. No trading costs or taxes. Past results do not guarantee future results.</li>
+      </ul>
+
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Reading the Backtest: What Am I Looking At?</h4>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The backtest answers one question: <strong>if you had followed each map&apos;s quadrant every week, what would
+        $1 have grown into?</strong> Each line on the chart is a different way of investing that $1. Open
+        <strong> What am I looking at?</strong> in the backtest panel for the same guide, plus takeaways worked out for
+        the date range you picked.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Economic Data Map</strong> (cyan) — follows the FRED headline quadrant.</li>
+        <li><strong>Market Price Map</strong> (pink) — follows the market-price quadrant, the one the forecast uses.</li>
+        <li><strong>Only when maps agree</strong> (yellow) — holds the favored asset only when both maps show the same quadrant; otherwise splits evenly across all four.</li>
+        <li><strong>Equal weight of the four</strong> (gray) — ignores the quadrants and holds 25% each of QQQ, DBC, GLD and TLT. This is the &ldquo;do nothing clever&rdquo; baseline every quadrant strategy has to beat.</li>
+        <li><strong>S&amp;P 500 (SPY)</strong> (purple) — buy and hold, for comparison.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        <strong>The chart.</strong> The vertical axis is the value of $1 — a line ending near 8.5 means $1 became about
+        $8.50. The axis is logarithmic, so each step up is a multiple and a steady slope means steady compounding; labels
+        below 1 such as 9, 8, 7 mean 0.9, 0.8, 0.7. Where lines spread apart one approach was pulling ahead; where they
+        run together the choice did not matter much. Crises (2008–2009, 2020, 2022) show which approaches protected you.
+      </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        <strong>The table.</strong> <em>Annual return</em> is the average yearly growth (CAGR). <em>Total</em> is the
+        whole period — +756% means $1 became about $8.56. <em>Worst drop</em> is the largest fall from a peak to a low,
+        a measure of how painful the worst stretch would have been. <em>Volatility</em> is how much returns bounce around
+        each year; lower is a smoother ride.
+      </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        <strong>What the full history showed</strong> (February 2006 to November 2026, when this guide was written —
+        the panel recalculates for whatever range and data you have):
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Market Price Map was the standout</strong> — about the same annual return as SPY (10.8% vs 10.7%) with roughly half the worst drop (-28% vs -55%). Most of that came from 2008–2009: markets flipped to Q4 Deflation early and the strategy held Treasuries while stocks fell.</li>
+        <li><strong>Economic Data Map lagged</strong> — 8.8% a year, barely above the equal-weight mix, with a deeper worst drop (-44%). It is slower, so it tends to switch after the move has happened.</li>
+        <li><strong>&ldquo;Only when maps agree&rdquo; was the weakest</strong> — 7.1% a year. The maps agreed only about a third of the time, and those weeks were not especially good picks, so most of the time it sat in the equal-weight mix.</li>
+        <li><strong>Equal weight set a high bar</strong> — 8.4% a year with the smoothest ride (10% volatility, -27% worst drop).</li>
+        <li><strong>Picking the single best asset was close to chance</strong> — the favored asset was the best of the four only about 25–27% of the time, against 25% by luck. The market map&apos;s edge came mainly from avoiding disasters, not from picking winners.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        <strong>Caveats.</strong> One event can drive the result — use <strong>Last 10 years</strong> or <strong>Last 5
+        years</strong> to see whether an edge holds up without 2008. There are no trading costs or taxes, and the
+        economic map uses revised data that was not available in real time, which flatters it. The practical reading:
+        the market map has been most useful as a <strong>risk-off warning</strong> (step toward safety when it shows Q4
+        Deflation), not as a way to pick each week&apos;s top asset. Past results do not guarantee future results; this
+        is not investment advice.
+      </p>
+
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>This Week's Outlook — Next Week Probabilities</h4>
       <p style={{ marginBottom: '0.75rem' }}>
         Four cards showing <strong>this week's specific</strong> probability of transitioning to each quadrant

@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { formatMoney } from '../utils/money'
 import { fitReading } from '../utils/readingLabels'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
+import { robustScale, sideStrength, signalVerdict } from '../utils/regimeSignal'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -149,7 +150,7 @@ function ConditionsTab({ pf }) {
                     xaxis: { visible: false }, yaxis: { visible: false },
                   }}
                   config={{ displayModeBar: false, staticPlot: true }}
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', height: 60 }}
                 />
               )}
             </div>
@@ -270,7 +271,7 @@ function ExposureTab({ pf }) {
               font: { color: '#aaa' },
             }}
             config={{ displayModeBar: false }}
-            style={{ width: '100%' }}
+            style={{ width: '100%', height: 200 }}
           />
         </div>
 
@@ -296,7 +297,7 @@ function ExposureTab({ pf }) {
               font: { color: '#aaa' },
             }}
             config={{ displayModeBar: false }}
-            style={{ width: '100%' }}
+            style={{ width: '100%', height: 280 }}
           />
         </div>
       </div>
@@ -533,7 +534,7 @@ function TiltsTab({ pf }) {
                 showlegend: true,
               }}
               config={{ displayModeBar: false }}
-              style={{ width: '100%' }}
+              style={{ width: '100%', height: 320 }}
             />
           </div>
         )}
@@ -860,7 +861,7 @@ function IncomeBenchmarkTab({ pf }) {
             legend: { orientation: 'h', y: 1.1, x: 0.5, xanchor: 'center', font: { color: '#ccc' } },
           }}
           config={{ displayModeBar: false }}
-          style={{ width: '100%' }}
+          style={{ width: '100%', height: 340 }}
         />
       </div>
 
@@ -1427,6 +1428,438 @@ function SourceTag({ kind, style }) {
   )
 }
 
+const STRENGTH_STYLE = {
+  strong: { color: '#4caf50', label: 'Strong' },
+  moderate: { color: '#ffb74d', label: 'Moderate' },
+  weak: { color: '#90a4ae', label: 'Weak' },
+}
+
+function StrengthBadge({ side, style }) {
+  if (!side?.level) return null
+  const s = STRENGTH_STYLE[side.level]
+  const title = side.level === 'weak'
+    ? 'NOW is close to a quadrant border: a small change could move it to another quadrant.'
+    : side.level === 'moderate'
+      ? 'NOW is a fair distance from the borders, but not far.'
+      : 'NOW is well clear of the quadrant borders.'
+  return (
+    <span title={title} style={{
+      display: 'inline-block', fontSize: '0.6rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6,
+      color: s.color, border: `1px solid ${s.color}66`, background: `${s.color}14`, borderRadius: 4,
+      padding: '1px 6px', verticalAlign: 'middle', whiteSpace: 'nowrap', lineHeight: 1.5, ...style,
+    }}>
+      {s.label} reading
+    </span>
+  )
+}
+
+const VERDICT_STYLE = {
+  strong: { color: '#4caf50', act: 'Reasonable to act', text: 'Both maps agree, both readings are clear of the quadrant borders, and both have held their quadrant. Tilting toward this quadrant is reasonable. Make the change in steps over a few weeks rather than all at once.' },
+  moderate: { color: '#ffb74d', act: 'Small steps only', text: 'The maps agree, but at least one reading is close to a border or has only just arrived. Small tilts at most, and add to them only if the next update confirms.' },
+  turn: { color: '#ffb74d', act: 'Watch, do not act yet', text: 'Market prices clearly point to a different quadrant while the economic data sits near a border. Markets often move first, so this can be an early sign of a turn. Wait for the economic data to move the same way (usually the next one or two monthly updates) before acting.' },
+  conflict: { color: '#ef5350', act: 'Hold', text: 'Both maps are clear of their borders but in different quadrants. The economy and markets are telling different stories. There is no reliable direction to act on until one side changes.' },
+  weak: { color: '#90a4ae', act: 'Hold', text: 'The readings are close to the quadrant borders or disagree, so the quadrant could change on the next update. This page does not make a strong case for changing your allocation right now.' },
+}
+
+function SignalSideRow({ label, tag, side, windowLabel }) {
+  if (!side) return null
+  const s = STRENGTH_STYLE[side.level]
+  return (
+    <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
+      <td style={{ padding: '4px 8px', whiteSpace: 'nowrap' }}>
+        <SourceTag kind={tag} style={{ marginRight: 6 }} />{label}
+      </td>
+      <td style={{ padding: '4px 8px', color: QUAD_COLORS[side.quadrant], fontWeight: 600, whiteSpace: 'nowrap' }}>{QUAD_LABELS[side.quadrant]}</td>
+      <td style={{ padding: '4px 8px', color: s.color, fontWeight: 600 }}>
+        {s.label} <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>
+          ({side.distance.toFixed(2)} from the {side.weakerAxis} border)
+        </span>
+      </td>
+      <td style={{ padding: '4px 8px', color: side.persistent ? 'var(--p-4caf50)' : 'var(--text-muted)' }}>
+        {side.held} of last {side.window} {windowLabel}
+      </td>
+    </tr>
+  )
+}
+
+function SignalStrengthCard({ signal, agreement }) {
+  const { econ, market, verdict } = signal || {}
+  if (!verdict) return null
+  const v = VERDICT_STYLE[verdict.key]
+  return (
+    <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem', borderLeft: `4px solid ${v.color}` }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '0.5rem 1rem', marginBottom: '0.4rem' }}>
+        <span style={{ fontSize: '0.68rem', color: 'var(--text-dim-2)', textTransform: 'uppercase', letterSpacing: 1 }}>Signal Strength</span>
+        <span style={{ fontSize: '1.05rem', fontWeight: 700, color: v.color }}>{verdict.label}</span>
+        <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-strong)' }}>→ {v.act}</span>
+      </div>
+      <p style={{ margin: '0 0 0.6rem', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>{v.text}</p>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--grid-line)', color: 'var(--text-dim-2)' }}>
+              <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 600 }}>Map</th>
+              <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 600 }}>Quadrant now</th>
+              <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 600 }} title="Distance of NOW from the nearest quadrant border, in Z-score units. Under 0.5 is weak, 0.5 to 1.0 moderate, 1.0 or more strong.">Strength</th>
+              <th style={{ textAlign: 'left', padding: '4px 8px', fontWeight: 600 }} title="How many of the most recent readings were in the same quadrant as NOW.">Held its quadrant</th>
+            </tr>
+          </thead>
+          <tbody>
+            <SignalSideRow label="Economic Data Map" tag="econ" side={econ} windowLabel="monthly readings" />
+            <SignalSideRow label="Market Price Map" tag="market" side={market} windowLabel="weeks" />
+          </tbody>
+        </table>
+      </div>
+      <div style={{ marginTop: '0.5rem', fontSize: '0.74rem', color: 'var(--text-dim)', lineHeight: 1.5 }}>
+        {econ && (
+          <>Maps <strong style={{ color: verdict.aligned ? 'var(--p-4caf50)' : 'var(--p-ff9800)' }}>{verdict.aligned ? 'agree' : 'disagree'}</strong>
+          {agreement && <> (historically they agree in {agreement.agree_pct}% of months)</>}. </>
+        )}
+        Strength is the distance from the nearest border: under 0.5 weak, 0.5–1.0 moderate, 1.0+ strong (market readings are scaled by their own history so both maps use the same yardstick).
+        Open <strong>How to read this page</strong> below for the full rules. This is an educational guide, not investment advice.
+      </div>
+    </div>
+  )
+}
+
+const BACKTEST_SERIES = [
+  { key: 'econ', label: 'Economic Data Map', color: '#4dd0e1', note: 'Holds the economic map quadrant’s favored asset' },
+  { key: 'market', label: 'Market Price Map', color: '#f48fb1', note: 'Holds the market map quadrant’s favored asset' },
+  { key: 'both_agree', label: 'Only when maps agree', color: '#ffd54f', note: 'Favored asset when both maps agree, otherwise the equal-weight mix' },
+  { key: 'equal_weight', label: 'Equal weight of the four', color: '#90a4ae', note: 'QQQ, DBC, GLD and TLT, rebalanced weekly' },
+  { key: 'spy', label: 'S&P 500 (SPY)', color: '#7e57c2', note: 'Buy and hold' },
+]
+const BACKTEST_HORIZONS = [1, 4, 13]
+
+function shiftYears(dateStr, years) {
+  const d = new Date(`${dateStr}T00:00:00`)
+  d.setFullYear(d.getFullYear() + years)
+  return d.toISOString().slice(0, 10)
+}
+
+function fmtPctCell(v, digits = 1) {
+  return v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(digits)}%`
+}
+
+function hitColor(v) {
+  if (v == null) return 'var(--text-dim)'
+  if (v >= 35) return 'var(--p-4caf50)'
+  if (v >= 28) return 'var(--p-ff9800)'
+  return 'var(--neg-2)'
+}
+
+function RegimeBacktestPanel({ pf }) {
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(null)
+  const [result, setResult] = useState(null)
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const [horizon, setHorizon] = useState(4)
+
+  const run = useCallback((overrides = {}) => {
+    const body = { start: start || null, end: end || null, horizon_weeks: horizon, ...overrides }
+    setLoading(true)
+    setError(null)
+    pf('/api/macro/quadrant/backtest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+      .then(r => r.json())
+      .then(d => {
+        if (d.error) { setError(d.error); return }
+        setResult(d)
+        // Show the range actually used; limits come from the data every run.
+        setStart(d.range.start)
+        setEnd(d.range.end)
+      })
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [pf, start, end, horizon])
+
+  const bounds = result?.bounds
+  const presets = bounds ? [
+    { label: 'All data', s: bounds.start, e: bounds.end },
+    { label: 'Last 10 years', s: shiftYears(bounds.end, -10), e: bounds.end },
+    { label: 'Last 5 years', s: shiftYears(bounds.end, -5), e: bounds.end },
+    { label: 'Last 2 years', s: shiftYears(bounds.end, -2), e: bounds.end },
+  ] : []
+
+  const series = result ? BACKTEST_SERIES.filter(sr => result.stats?.[sr.key]) : []
+  const hitSources = result ? [
+    result.hit_rates?.econ && { key: 'econ', label: 'Economic Data Map', tag: 'econ', row: result.hit_rates.econ },
+    result.hit_rates?.market && { key: 'market', label: 'Market Price Map', tag: 'market', row: result.hit_rates.market },
+  ].filter(Boolean) : []
+
+  const inputStyle = { background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 4, padding: '3px 6px', fontSize: '0.8rem' }
+  const th = { textAlign: 'left', padding: '4px 8px', color: 'var(--text-dim-2)', fontWeight: 600 }
+  const td = { padding: '4px 8px' }
+
+  return (
+    <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+        <h3 style={{ color: 'var(--accent-2)', margin: 0, fontSize: '1rem' }}>Backtest: how well has each map worked?</h3>
+        {!open && (
+          <button type="button" className="btn btn-primary" onClick={() => { setOpen(true); run() }} disabled={loading}>
+            Run backtest
+          </button>
+        )}
+      </div>
+      <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', margin: '0.4rem 0 0' }}>
+        For each week, holds the quadrant&rsquo;s favored asset (Q1 QQQ, Q2 DBC, Q3 GLD, Q4 TLT) for the next week,
+        and checks how often that asset beat the other three. The date range covers all the data available today and
+        grows as new data arrives.
+      </p>
+
+      {open && (
+        <div style={{ marginTop: '0.75rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem 0.75rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+            <label>From <input type="date" value={start} min={bounds?.start} max={bounds?.end} onChange={e => setStart(e.target.value)} style={inputStyle} /></label>
+            <label>To <input type="date" value={end} min={bounds?.start} max={bounds?.end} onChange={e => setEnd(e.target.value)} style={inputStyle} /></label>
+            <label>Hit-rate horizon{' '}
+              <select value={horizon} onChange={e => setHorizon(Number(e.target.value))} style={inputStyle}>
+                {BACKTEST_HORIZONS.map(h => <option key={h} value={h}>{h} week{h > 1 ? 's' : ''}</option>)}
+              </select>
+            </label>
+            <button type="button" className="btn btn-primary" onClick={() => run()} disabled={loading}>
+              {loading ? 'Running…' : 'Run backtest'}
+            </button>
+            {presets.map(p => (
+              <button key={p.label} type="button" className="btn btn-secondary" disabled={loading}
+                onClick={() => { setStart(p.s); setEnd(p.e); run({ start: p.s, end: p.e }) }}>
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {bounds && (
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: 4 }}>
+              Data available: {bounds.start} to {bounds.end}. Dates outside this range are moved to its edges.
+            </div>
+          )}
+          {loading && !result && <p style={{ color: 'var(--accent-2)', fontSize: '0.8rem' }}>Downloading full price history and running the backtest…</p>}
+          {error && <p style={{ color: 'var(--neg-2)', fontSize: '0.8rem' }}>{error}</p>}
+
+          {result && (
+            <div style={{ opacity: loading ? 0.5 : 1 }}>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.6rem 0 0.3rem' }}>
+                <strong style={{ color: 'var(--text-strong)' }}>{result.range.start} to {result.range.end}</strong>{' '}
+                ({result.range.weeks.toLocaleString()} weeks)
+                {result.agreement && <> — the maps agreed in {result.agreement.agree_pct}% of these weeks</>}
+              </div>
+
+              <BacktestExplainer result={result} />
+
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                      <th style={th}>Strategy</th><th style={th}>Annual return</th><th style={th}>Total</th>
+                      <th style={th}>Worst drop</th><th style={th}>Volatility</th><th style={th}>How it works</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {series.map(sr => {
+                      const st = result.stats[sr.key]
+                      return (
+                        <tr key={sr.key} style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                          <td style={{ ...td, color: sr.color, fontWeight: 600, whiteSpace: 'nowrap' }}>{sr.label}</td>
+                          <td style={td}>{fmtPctCell(st.cagr_pct, 2)}</td>
+                          <td style={td}>{fmtPctCell(st.total_pct)}</td>
+                          <td style={td}>{fmtPctCell(st.max_drawdown_pct)}</td>
+                          <td style={td}>{st.volatility_pct == null ? '—' : `${st.volatility_pct}%`}</td>
+                          <td style={{ ...td, color: 'var(--text-dim)' }}>{sr.note}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <Plot
+                data={series.map(sr => ({
+                  x: result.curve_dates, y: result.curves[sr.key], type: 'scatter', mode: 'lines',
+                  name: sr.label, line: { color: sr.color, width: sr.key === 'equal_weight' || sr.key === 'spy' ? 1.2 : 2 },
+                  hovertemplate: `${sr.label}: %{y:.2f}×<extra></extra>`,
+                }))}
+                layout={{
+                  template: 'plotly_dark', paper_bgcolor: 'transparent', plot_bgcolor: '#0e1525',
+                  margin: { l: 60, r: 20, t: 10, b: 40 }, height: 320,
+                  yaxis: { title: 'Growth of $1 (log)', type: 'log', gridcolor: '#1a2233' },
+                  xaxis: { gridcolor: '#1a2233' },
+                  legend: { orientation: 'h', y: -0.15 },
+                }}
+                config={RESPONSIVE_PLOT_CONFIG}
+                style={{ width: '100%', height: 320, marginTop: '0.5rem' }}
+              />
+
+              <div style={{ color: 'var(--text-strong)', fontWeight: 600, fontSize: '0.85rem', margin: '0.75rem 0 0.3rem' }}>
+                Hit rate: favored asset was the best of the four over the next {result.horizon_weeks} week{result.horizon_weeks > 1 ? 's' : ''} (chance is 25%)
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                      <th style={th}>Map</th><th style={th}>All weeks</th>
+                      <th style={th}>Strong readings</th><th style={th}>Moderate</th><th style={th}>Weak</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {hitSources.map(src => (
+                      <tr key={src.key} style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                        <td style={{ ...td, whiteSpace: 'nowrap' }}><SourceTag kind={src.tag} style={{ marginRight: 6 }} />{src.label}</td>
+                        {['all', 'strong', 'moderate', 'weak'].map(k => (
+                          <td key={k} style={td}>
+                            <span style={{ color: hitColor(src.row[k]?.hit_pct), fontWeight: 600 }}>{fmtHit(src.row[k])}</span>
+                            <span style={{ color: 'var(--text-dim)' }}> ({src.row[k]?.weeks || 0} wks)</span>
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    {result.hit_rates?.agree && (
+                      <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                        <td style={td}>Weeks the maps agreed</td>
+                        <td style={td} colSpan={4}>
+                          <span style={{ color: hitColor(result.hit_rates.agree.hit_pct), fontWeight: 600 }}>{fmtHit(result.hit_rates.agree)}</span>
+                          <span style={{ color: 'var(--text-dim)' }}> ({result.hit_rates.agree.weeks} wks). When they disagreed: market map </span>
+                          <span style={{ color: hitColor(result.hit_rates.disagree.market.hit_pct), fontWeight: 600 }}>{fmtHit(result.hit_rates.disagree.market)}</span>
+                          <span style={{ color: 'var(--text-dim)' }}>, economic map </span>
+                          <span style={{ color: hitColor(result.hit_rates.disagree.econ.hit_pct), fontWeight: 600 }}>{fmtHit(result.hit_rates.disagree.econ)}</span>
+                          <span style={{ color: 'var(--text-dim)' }}> ({result.hit_rates.disagree.market.weeks} wks)</span>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <details style={{ marginTop: '0.6rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                <summary style={{ cursor: 'pointer', color: 'var(--accent-2)' }}>Average return of each asset by quadrant</summary>
+                {['econ', 'market'].filter(k => result.by_quadrant?.[k]).map(k => (
+                  <div key={k} style={{ overflowX: 'auto', marginTop: '0.5rem' }}>
+                    <div style={{ marginBottom: 4 }}><SourceTag kind={k} style={{ marginRight: 6 }} />Average {result.horizon_weeks}-week return after each quadrant reading</div>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                          <th style={th}>Quadrant</th><th style={th}>Weeks</th>
+                          {Object.entries(result.asset_labels).map(([a, label]) => <th key={a} style={th}>{label}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {result.by_quadrant[k].map(row => (
+                          <tr key={row.quadrant} style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                            <td style={{ ...td, color: QUAD_COLORS[row.quadrant], fontWeight: 600, whiteSpace: 'nowrap' }}>{row.name}</td>
+                            <td style={td}>{row.weeks}</td>
+                            {Object.keys(result.asset_labels).map(a => (
+                              <td key={a} style={{ ...td, fontWeight: a === row.favored ? 700 : 400, color: a === row.favored ? 'var(--text-strong)' : undefined }}>
+                                {fmtPctCell(row.avg_forward_pct[a], 2)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+                <div style={{ marginTop: 4, color: 'var(--text-dim)' }}>Bold marks the quadrant&rsquo;s favored asset.</div>
+              </details>
+
+              <p style={{ fontSize: '0.72rem', color: 'var(--text-dim)', lineHeight: 1.5, margin: '0.6rem 0 0' }}>
+                How to read it: a map is useful if its hit rate is clearly above 25% and its strategy beats the equal-weight
+                mix. If Strong readings hit more often than Weak ones, the Signal Strength card is worth trusting.
+                Limits: the economic map uses each month only from the end of the following month (to allow for
+                publication delays), but its Z-scores are scaled using the full history and later data revisions, so
+                it looks somewhat better than it would have in real time. No trading costs or taxes are included. Past
+                results do not guarantee future results; this is not investment advice.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Plain-language takeaways for the selected range, worked out from the
+// results so they stay true whatever dates are chosen.
+function backtestTakeaways(result) {
+  const st = result.stats || {}
+  const hit = result.hit_rates || {}
+  const out = []
+  const mk = st.market, spy = st.spy, ew = st.equal_weight, ec = st.econ, both = st.both_agree
+  const pct = v => `${Number(v).toFixed(1)}%`
+  if (mk && spy) {
+    const ret = Math.abs(mk.cagr_pct - spy.cagr_pct) < 0.5 ? 'about the same annual return as' : mk.cagr_pct > spy.cagr_pct ? 'a higher annual return than' : 'a lower annual return than'
+    const dd = mk.max_drawdown_pct > spy.max_drawdown_pct ? 'a smaller' : 'a deeper'
+    out.push(`Market Price Map: ${ret} SPY (${pct(mk.cagr_pct)} vs ${pct(spy.cagr_pct)} a year) with ${dd} worst drop (${pct(mk.max_drawdown_pct)} vs ${pct(spy.max_drawdown_pct)}).`)
+  }
+  if (ec && ew) {
+    out.push(`Economic Data Map: ${pct(ec.cagr_pct)} a year vs ${pct(ew.cagr_pct)} for the equal-weight mix, worst drop ${pct(ec.max_drawdown_pct)}.${mk && ec.cagr_pct < mk.cagr_pct ? ' It trailed the market map here: economic data is published with a delay, so it tends to switch after markets have moved.' : mk ? ' It beat the market map here: in this range the slower, steadier economic signal worked better than following prices.' : ''}`)
+  }
+  if (both && ew) {
+    out.push(`Only when maps agree: ${pct(both.cagr_pct)} a year — ${both.cagr_pct > ew.cagr_pct ? 'agreement helped' : 'agreement did not help'} compared with the equal-weight mix (${pct(ew.cagr_pct)}).`)
+  }
+  if (ew) {
+    out.push(`Equal weight is the bar to beat: ${pct(ew.cagr_pct)} a year with ${ew.volatility_pct}% volatility and a ${pct(ew.max_drawdown_pct)} worst drop.`)
+  }
+  const m = hit.market?.all?.hit_pct, e = hit.econ?.all?.hit_pct
+  if (m != null) {
+    const near = Math.max(m, e ?? 0) < 30
+    out.push(`Hit rate: the favored asset was the best of the four ${pct(m)} of the time for the market map${e != null ? ` and ${pct(e)} for the economic map` : ''}, against 25% by chance${near ? ' — close to luck, so any edge comes mostly from avoiding bad periods rather than picking winners' : ''}.`)
+  }
+  return out
+}
+
+function BacktestExplainer({ result }) {
+  const li = { marginBottom: 3 }
+  return (
+    <details style={{ margin: '0.25rem 0 0.6rem', fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.55, borderLeft: '3px solid var(--accent-2)', paddingLeft: '0.75rem' }}>
+      <summary style={{ cursor: 'pointer', color: 'var(--accent-2)', fontWeight: 600 }}>What am I looking at?</summary>
+      <p style={{ margin: '0.5rem 0' }}>
+        The backtest answers one question: <strong>if you had followed each map&rsquo;s quadrant every week, what would
+        $1 have grown into?</strong> Each week it checks the quadrant, buys that quadrant&rsquo;s favored asset (Q1 Goldilocks
+        → QQQ, Q2 Reflation → DBC, Q3 Stagflation → GLD, Q4 Deflation → TLT), holds it for one week, then checks again.
+        Economic data for a month is only used from the end of the following month, when it would have been published.
+      </p>
+      <div style={{ color: 'var(--text-strong)', fontWeight: 600 }}>The lines</div>
+      <ul style={{ margin: '0.2rem 0 0.5rem', paddingLeft: '1.1rem' }}>
+        <li style={li}><strong style={{ color: '#4dd0e1' }}>Economic Data Map</strong> — follows the FRED headline quadrant.</li>
+        <li style={li}><strong style={{ color: '#f48fb1' }}>Market Price Map</strong> — follows the market-price quadrant (the one the forecast uses).</li>
+        <li style={li}><strong style={{ color: '#ffd54f' }}>Only when maps agree</strong> — holds the favored asset only when both maps show the same quadrant; otherwise splits evenly across all four.</li>
+        <li style={li}><strong style={{ color: '#90a4ae' }}>Equal weight of the four</strong> — ignores the quadrants and holds 25% each of QQQ, DBC, GLD and TLT. The &ldquo;do nothing clever&rdquo; baseline.</li>
+        <li style={li}><strong style={{ color: '#7e57c2' }}>S&amp;P 500 (SPY)</strong> — buy and hold, for comparison.</li>
+      </ul>
+      <div style={{ color: 'var(--text-strong)', fontWeight: 600 }}>Reading the chart</div>
+      <ul style={{ margin: '0.2rem 0 0.5rem', paddingLeft: '1.1rem' }}>
+        <li style={li}>The vertical axis is the <strong>value of $1</strong>: a line ending near 8.5 means $1 became about $8.50.</li>
+        <li style={li}>The axis is <strong>logarithmic</strong>, so each step up is a multiple, and a steady slope means steady compounding. Labels below 1 such as 9, 8, 7 mean 0.9, 0.8, 0.7.</li>
+        <li style={li}>Where lines spread apart, one approach was pulling ahead; where they run together, the choice did not matter much. Look at crises (2008–2009, 2020, 2022) to see which approaches protected you.</li>
+      </ul>
+      <div style={{ color: 'var(--text-strong)', fontWeight: 600 }}>The table</div>
+      <ul style={{ margin: '0.2rem 0 0.5rem', paddingLeft: '1.1rem' }}>
+        <li style={li}><strong>Annual return</strong> — average yearly growth (CAGR). <strong>Total</strong> — the whole period; +756% means $1 became about $8.56.</li>
+        <li style={li}><strong>Worst drop</strong> — the largest fall from a peak to a low: how painful the worst stretch would have been to live through.</li>
+        <li style={li}><strong>Volatility</strong> — how much returns bounce around each year; lower is a smoother ride.</li>
+      </ul>
+      <div style={{ color: 'var(--text-strong)', fontWeight: 600 }}>What this range shows</div>
+      <ul style={{ margin: '0.2rem 0 0.5rem', paddingLeft: '1.1rem' }}>
+        {backtestTakeaways(result).map(t => <li key={t} style={li}>{t}</li>)}
+      </ul>
+      <div style={{ color: 'var(--text-strong)', fontWeight: 600 }}>Caveats</div>
+      <ul style={{ margin: '0.2rem 0 0', paddingLeft: '1.1rem' }}>
+        <li style={li}>One event can drive the result. Much of the market map&rsquo;s historical lead came from 2008–2009, when it moved to Q4 Deflation early and held Treasuries. Use <strong>Last 10 years</strong> or <strong>Last 5 years</strong> to see whether an edge holds up without that crisis.</li>
+        <li style={li}>No trading costs or taxes, even though these strategies can switch often.</li>
+        <li style={li}>The economic map&rsquo;s scores use revised data that was not available in real time, which flatters it.</li>
+        <li style={li}>It shows how these rules would have done in the past, not how they will do next.</li>
+      </ul>
+    </details>
+  )
+}
+
+function fmtHit(row) {
+  return row?.hit_pct == null ? '—' : `${row.hit_pct}%`
+}
+
 function getMaxProjectionQuadrant(projection = {}) {
   return QUAD_IDS.reduce((best, q) => (
     (projection[`Q${q}`] || 0) > (projection[`Q${best}`] || 0) ? q : best
@@ -1597,6 +2030,29 @@ function QuadrantTab({ pf }) {
       ],
     }
   }, [fredHistory, fredNowGrowth, fredNowInflation])
+
+  // How much to trust today's reading: distance from the quadrant borders,
+  // whether each map has stayed in its quadrant, and whether they agree.
+  const signal = useMemo(() => {
+    const quadsNow = quads.filter(q => q != null)
+    const market = sideStrength({
+      growth: scatterMeta.currentMarketGrowth,
+      inflation: scatterMeta.currentMarketInflation,
+      growthScale: robustScale(gScores),
+      inflationScale: robustScale(iScores),
+      recentQuadrants: quadsNow.slice(-4),
+    })
+    let econ = null
+    if (safeData.classification_source === 'FRED' && fredHistory?.months?.length && fredNowGrowth != null && fredNowInflation != null) {
+      const recent = fredHistory.growth.slice(-2).map((g, k) => classifyQuadrant(g, fredHistory.inflation.slice(-2)[k]))
+      econ = sideStrength({
+        growth: Number(fredNowGrowth),
+        inflation: Number(fredNowInflation),
+        recentQuadrants: [...recent, classifyQuadrant(Number(fredNowGrowth), Number(fredNowInflation))],
+      })
+    }
+    return { econ, market, verdict: signalVerdict(econ, market) }
+  }, [safeData.classification_source, fredHistory, fredNowGrowth, fredNowInflation, scatterMeta.currentMarketGrowth, scatterMeta.currentMarketInflation, gScores, iScores, quads])
 
   const fredDisplay = useMemo(() => {
     if (!safeData.fred_indicators) return null
@@ -1769,10 +2225,12 @@ function QuadrantTab({ pf }) {
         </div>
       </div>
 
+      <SignalStrengthCard signal={signal} agreement={agreement} />
+
       {/* How to read this page (collapsed by default) */}
       <details className="card" style={{ padding: '0.6rem 1rem', marginBottom: '1rem', borderLeft: '3px solid var(--accent-2)' }}>
         <summary style={{ cursor: 'pointer', color: 'var(--accent-2)', fontWeight: 600, fontSize: '0.85rem' }}>
-          How to read this page — economic data vs. market prices
+          How to read this page — economic data vs. market prices, signal strength and when to act
         </summary>
         <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.6 }}>
           <p style={{ margin: '0 0 0.6rem' }}>
@@ -1864,6 +2322,81 @@ function QuadrantTab({ pf }) {
               <> Since {agreement.since.slice(0, 4)} they have shown the same quadrant in {agreement.agree_pct}% of
               months, so a Mixed Signal is common, not unusual.</>
             )}
+          </p>
+
+          <div style={{ color: 'var(--text-strong)', fontWeight: 600, margin: '0.9rem 0 0.3rem' }}>Which map is more accurate?</div>
+          <p style={{ margin: '0 0 0.4rem' }}>
+            Neither, in general. They answer different questions:
+          </p>
+          <ul style={{ margin: '0 0 0.6rem', paddingLeft: '1.1rem' }}>
+            <li><strong>Economic Data Map</strong> — better at describing the economy. It uses real output, jobs and
+              price data, but that data comes out weeks after each month ends and is often revised. Use it to
+              <em> confirm</em> a regime, not to spot one early.</li>
+            <li><strong>Market Price Map</strong> — better as an early signal. Prices update weekly and usually move
+              months before the economic data. It is noisier: sentiment, rate moves and sell-offs can push it into a
+              quadrant the economy never reaches, and TIP / IEF is only a rough stand-in for inflation. The forecast
+              is trained on this map.</li>
+          </ul>
+          <p style={{ margin: '0 0 0.6rem' }}>
+            A simple rule: use the market map for <strong>timing</strong>, wait for the economic map to
+            <strong> confirm</strong> before a big change, and be most confident when both agree and both are well
+            away from the center.
+          </p>
+
+          <div style={{ color: 'var(--text-strong)', fontWeight: 600, margin: '0.9rem 0 0.3rem' }}>How strong is the signal?</div>
+          <p style={{ margin: '0 0 0.4rem' }}>
+            The <strong>Signal Strength</strong> card above and the badge on each map title rate today&rsquo;s reading
+            on three things:
+          </p>
+          <ul style={{ margin: '0 0 0.6rem', paddingLeft: '1.1rem' }}>
+            <li><strong>Distance from the borders</strong> — how far NOW sits from the nearest quadrant line, in
+              Z-score units. The quadrant depends on both axes, so the axis closest to its line counts. Under 0.5 is
+              <strong> weak</strong> (a small change could flip the quadrant), 0.5–1.0 <strong>moderate</strong>, and
+              1.0 or more <strong>strong</strong>. Market readings are divided by their own typical weekly spread so
+              both maps use the same yardstick.</li>
+            <li><strong>Held its quadrant</strong> — whether NOW and the last two monthly readings (economic map) or
+              the last four weeks (market map) were all in the same quadrant. A reading that just arrived is less
+              reliable than one that has stayed.</li>
+            <li><strong>Agreement</strong> — whether the two maps show the same quadrant.</li>
+          </ul>
+
+          <div style={{ color: 'var(--text-strong)', fontWeight: 600, margin: '0.9rem 0 0.3rem' }}>When to act</div>
+          <div style={{ overflowX: 'auto', marginBottom: '0.6rem' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                  <th style={{ textAlign: 'left', padding: '4px 8px', color: 'var(--text-dim-2)', fontWeight: 600 }}>Signal</th>
+                  <th style={{ textAlign: 'left', padding: '4px 8px', color: 'var(--text-dim-2)', fontWeight: 600 }}>When</th>
+                  <th style={{ textAlign: 'left', padding: '4px 8px', color: 'var(--text-dim-2)', fontWeight: 600 }}>What it suggests</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  ['strong', 'Strong', 'Maps agree, both at least moderate, both held their quadrant', 'Tilting toward the quadrant is reasonable. Do it in steps over a few weeks.'],
+                  ['moderate', 'Moderate', 'Maps agree, but one reading is weak or has only just arrived', 'Small tilts at most; add only if the next update confirms.'],
+                  ['turn', 'Possible turn', 'Market map clear and steady in another quadrant, economic map near a border', 'Watch. Act only if the next one or two economic updates move the same way.'],
+                  ['conflict', 'Conflicting', 'Both maps clear of their borders but in different quadrants', 'Hold. No reliable direction until one side changes.'],
+                  ['weak', 'Weak', 'Readings near the borders, or the maps disagree', 'Hold. The quadrant could change on the next update.'],
+                ].map(([key, label, when, what]) => (
+                  <tr key={key} style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                    <td style={{ padding: '4px 8px', color: VERDICT_STYLE[key].color, fontWeight: 600, whiteSpace: 'nowrap' }}>{label}</td>
+                    <td style={{ padding: '4px 8px' }}>{when}</td>
+                    <td style={{ padding: '4px 8px' }}>{what}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p style={{ margin: '0 0 0.4rem' }}>
+            <strong>Reading the trail:</strong> the white line on the Economic Data Map is the last 12 months. A trail
+            that stays in one corner and moves away from the center is a firm regime. A trail that zig-zags across the
+            lines near the center means the economy is between regimes. NOW uses each indicator&rsquo;s latest reading,
+            so its last step can be bigger than the others.
+          </p>
+          <p style={{ margin: 0 }}>
+            Quadrant calls are about tilts, not all-in moves. Use <strong>Run backtest</strong> below to see how each
+            map&rsquo;s quadrant lined up with later asset returns over any period. This is an educational guide, not
+            investment advice.
           </p>
         </div>
       </details>
@@ -2061,7 +2594,7 @@ function QuadrantTab({ pf }) {
       {fredMap && (
         <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
           <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
-            Economic Data Map (Monthly, {fredMap.firstYear}–{fredMap.lastYear}) <SourceTag kind="econ" style={{ marginLeft: 8 }} />
+            Economic Data Map (Monthly, {fredMap.firstYear}–{fredMap.lastYear}) <SourceTag kind="econ" style={{ marginLeft: 8 }} /> <StrengthBadge side={signal.econ} style={{ marginLeft: 6 }} />
           </h3>
           <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', margin: '0 0 0.75rem' }}>
             The headline&rsquo;s growth and inflation composites (the same FRED scores as the top cards), one point
@@ -2092,7 +2625,7 @@ function QuadrantTab({ pf }) {
               showlegend: false,
             }}
             config={RESPONSIVE_PLOT_CONFIG}
-            style={{ width: '100%' }}
+            style={{ width: '100%', height: 420 }}
           />
         </div>
       )}
@@ -2100,7 +2633,7 @@ function QuadrantTab({ pf }) {
       {/* Market-price quadrant map (the Markov forecast's training history) */}
       <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
         <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
-          {mapTitle} <SourceTag kind="market" style={{ marginLeft: 8 }} />
+          {mapTitle} <SourceTag kind="market" style={{ marginLeft: 8 }} /> <StrengthBadge side={signal.market} style={{ marginLeft: 6 }} />
         </h3>
         <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', margin: '0 0 0.75rem' }}>
           {marketHistoryNote}
@@ -2124,9 +2657,11 @@ function QuadrantTab({ pf }) {
             showlegend: false,
           }}
           config={RESPONSIVE_PLOT_CONFIG}
-          style={{ width: '100%' }}
+          style={{ width: '100%', height: 420 }}
         />
       </div>
+
+      <RegimeBacktestPanel pf={pf} />
 
       {/* This Week's Outlook - current-week-specific probabilities */}
       <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
@@ -2215,7 +2750,7 @@ function QuadrantTab({ pf }) {
               annotations: heatmapAnnotations,
             }}
             config={RESPONSIVE_PLOT_CONFIG}
-            style={{ width: '100%' }}
+            style={{ width: '100%', height: 340 }}
           />
         </div>
 
@@ -2313,7 +2848,7 @@ function QuadrantTab({ pf }) {
               legend: { orientation: 'h', yanchor: 'bottom', y: 1.02, xanchor: 'center', x: 0.5, font: { size: 11 } },
             }}
             config={RESPONSIVE_PLOT_CONFIG}
-            style={{ width: '100%' }}
+            style={{ width: '100%', height: 340 }}
           />
         </div>
       </div>
