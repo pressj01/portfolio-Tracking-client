@@ -37,6 +37,19 @@ def test_cluster_name_drops_single_fund_themes_and_broad_crypto():
     assert cluster_name(members) == "Bitcoin · Ethereum"
 
 
+def test_cluster_name_names_chip_funds_apart_from_broad_tech():
+    members = _members(
+        ("AAAA", "Issuerco Semiconductor Portfolio Option Income ETF", 300),
+        ("BBBB", "Otherco Memory Income ETF", 200),
+        ("CCCC", "Thirdco Dynamic Income ETF", 100),
+    )
+    assert cluster_name(members) == "Semiconductors · Memory"
+    blue_chip = _members(("AAAA", "Issuerco Blue Chip Growth ETF", 100))
+    assert "Semiconductors" not in cluster_name(blue_chip)
+    software = _members(("AAAA", "Issuerco Technology Select ETF", 100))
+    assert cluster_name(software) == "Technology"
+
+
 def test_cluster_name_ranks_single_fund_themes_by_value():
     members = _members(
         ("AAAA", "Issuerco Russel 2000 High Income ETF", 100),

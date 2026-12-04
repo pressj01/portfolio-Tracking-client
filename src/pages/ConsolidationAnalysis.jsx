@@ -144,10 +144,17 @@ function SimulateControl({ sell, cluster, otherHoldings, onSimulate }) {
 // One set of column widths for every table on the tab, so values line up
 // from card to card. Description takes what is left, and the table stops at
 // OVERLAP_MAX_WIDTH so numbers stay next to the names on wide screens.
-// Widths: Ticker, Description, Value, Monthly Income, Yield, 1Y Total Return,
-// Correlation, then Simulate / Nearest Cluster.
-const OVERLAP_COLS = ['5rem', undefined, '7rem', '7rem', '5rem', '7.5rem', '6.5rem', '11rem']
-const OVERLAP_MAX_WIDTH = '76rem'
+// Widths: Ticker, Description, Shares, Value, Monthly Income, Yield,
+// 1Y Total Return, Correlation, then Simulate / Nearest Cluster.
+const OVERLAP_COLS = ['5rem', undefined, '6.5rem', '7rem', '7rem', '5rem', '7.5rem', '6.5rem', '11rem']
+const OVERLAP_MAX_WIDTH = '82.5rem'
+
+// Shares held across every portfolio in view (an Owner sums its members).
+// Whole shares show no decimals; fractional shares show up to 4.
+function fmtShares(v) {
+  if (v == null) return '—'
+  return Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 })
+}
 
 function OverlapColGroup() {
   return (
@@ -172,6 +179,7 @@ function OverlapCardHeader({ background, borderColor, children }) {
 }
 
 const CORR_HELP = "Average correlation of this fund's daily total returns with each other fund in its cluster over the last year. 1.00 means they move identically; darker means more overlap."
+const SHARES_HELP = 'Shares held in the portfolio you are viewing. An Owner view adds up the shares from every portfolio it includes.'
 const RETURN_HELP = '1-year total return, distributions reinvested. Funds with less than a year of history show a shorter period and are not ranked.'
 
 function TotalReturnCell({ m, best }) {
@@ -312,6 +320,7 @@ function OverlapTab({ pf, onSimulate }) {
     <tr style={{ borderBottom: '1px solid var(--p-2a3a4e)' }}>
       <th style={thStyle}>Ticker</th>
       <th style={thStyle}>Description</th>
+      <th style={{ ...thStyle, textAlign: 'right', cursor: 'help' }} title={SHARES_HELP}>Shares</th>
       <th style={{ ...thStyle, textAlign: 'right' }}>Value</th>
       <th style={{ ...thStyle, textAlign: 'right' }}>Monthly Income</th>
       <th style={{ ...thStyle, textAlign: 'right' }}>Yield</th>
@@ -325,6 +334,7 @@ function OverlapTab({ pf, onSimulate }) {
     <>
       <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-bright)' }}>{m.ticker}</td>
       <td style={{ ...tdStyle, ...ellipsis }} title={m.description || undefined}>{m.description || '—'}</td>
+      <td style={{ ...tdStyle, textAlign: 'right' }}>{fmtShares(m.quantity)}</td>
       <td style={{ ...tdStyle, textAlign: 'right' }}>{fmt$(m.current_value)}</td>
       <td style={{ ...tdStyle, textAlign: 'right' }}>{fmt$(m.monthly_income)}</td>
       <td style={{ ...tdStyle, textAlign: 'right' }}>{fmtYield(m.current_yield)}</td>
@@ -440,6 +450,7 @@ function OverlapTab({ pf, onSimulate }) {
                     <tfoot>
                       <tr style={{ borderTop: '2px solid var(--p-2a3a4e)' }}>
                         <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-2)' }} colSpan={2}>Totals</td>
+                        <td style={tdStyle}></td>
                         <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 600, color: 'var(--accent-2)' }}>
                           {fmt$(cluster.total_value)}
                         </td>

@@ -33,7 +33,11 @@ _ASSET_THEMES = (
     ("Preferreds", r"\bpreferreds?\b"),
     ("Real Estate", r"\b(reits?|real estate|realty)\b"),
     ("Utilities", r"\butilit\w*"),
-    ("Technology", r"\b(tech|technology|semiconductors?|software)\b"),
+    ("Technology", r"\b(tech|technology|software)\b"),
+    # Chip funds move with each other far more than with broad tech, so they
+    # get their own names. "Chip" alone would also match "blue chip".
+    ("Semiconductors", r"\b(semiconductors?|chipmakers?)\b"),
+    ("Memory", r"\bmemory\b"),
     ("Financials", r"\b(financials?|bdcs?)\b"),
     ("Health Care", r"\b(health\s*care|healthcare|biotech\w*|pharma\w*)\b"),
     ("Tesla", r"\b(tesla|tsla)\b"),
