@@ -64981,6 +64981,11 @@ def portfolio_drip_ledger():
 #   "yoy_accel"  = YoY % change now minus YoY % change 3 months ago (pp)
 #   "chg_3m"     = change in the raw value over 3 months (e.g. unemployment pp)
 #   "ma4_roc_13w"= % change of the 4-week average over 13 weeks (weekly series)
+#   "chg_13w"    = change in the weekly (Friday) value over 13 weeks (daily series)
+#   "roc_13w"    = % change in the weekly (Friday) value over 13 weeks
+# Inflation uses the same direction transforms: CPI/Core CPI YoY acceleration,
+# the 13-week change in 10Y breakevens, and the 13-week % change in Brent crude
+# and retail gasoline (energy is the fastest-moving inflation input).
 # Direction transforms are scored with a robust Z (median / MAD) so the 2020
 # spike does not flatten every other reading toward zero.
 # invert: True = negate Z-score (higher raw value = worse for that category)
@@ -64991,10 +64996,12 @@ FRED_SERIES_CONFIG = {
     "Nonfarm Payrolls":      {"id": "PAYEMS",        "category": "growth",    "transform": "yoy_accel"},
     "Jobless Claims":        {"id": "ICSA",          "category": "growth",    "transform": "ma4_roc_13w", "invert": True},
     "Unemployment Rate":     {"id": "UNRATE",        "category": "growth",    "transform": "chg_3m", "invert": True},
-    # Inflation indicators
-    "CPI":                   {"id": "CPIAUCSL",      "category": "inflation", "transform": "roc_3m"},
-    "Core CPI":              {"id": "CPILFESL",      "category": "inflation", "transform": "roc_3m"},
-    "Breakeven Inflation":   {"id": "T10YIE",        "category": "inflation", "transform": "level"},
+    # Inflation indicators (direction-based, same idea as growth)
+    "CPI":                   {"id": "CPIAUCSL",      "category": "inflation", "transform": "yoy_accel"},
+    "Core CPI":              {"id": "CPILFESL",      "category": "inflation", "transform": "yoy_accel"},
+    "Breakeven Inflation":   {"id": "T10YIE",        "category": "inflation", "transform": "chg_13w"},
+    "Brent Crude":           {"id": "DCOILBRENTEU",  "category": "inflation", "transform": "roc_13w"},
+    "Retail Gasoline":       {"id": "GASREGW",       "category": "inflation", "transform": "roc_13w"},
     # Financial conditions
     "HY Credit Spread":     {"id": "BAMLH0A0HYM2",  "category": "financial", "transform": "level", "invert": True},
     "Yield Curve (10Y-2Y)":  {"id": "T10Y2Y",       "category": "financial", "transform": "level"},
@@ -65072,7 +65079,7 @@ def macro_quadrant():
             if len(fred_dfs) < 3:
                 raise ValueError("Too few FRED series returned")
 
-            direction_transforms = ("yoy_accel", "chg_3m", "ma4_roc_13w")
+            direction_transforms = ("yoy_accel", "chg_3m", "ma4_roc_13w", "chg_13w", "roc_13w")
             for name, df in fred_dfs.items():
                 cfg = FRED_SERIES_CONFIG[name]
                 transform = cfg["transform"]
@@ -65096,6 +65103,16 @@ def macro_quadrant():
                     series = (ma4.pct_change(13) * 100).dropna()
                     latest_val = float(series.iloc[-1])
                     display_val = f"{float(ma4.iloc[-1]):,.0f} 4wk avg ({latest_val:+.1f}% 13w)"
+                elif transform == "chg_13w":
+                    weekly_val = df["value"].resample("W-FRI").last().dropna()
+                    series = weekly_val.diff(13).dropna()
+                    latest_val = float(series.iloc[-1])
+                    display_val = f"{float(df['value'].iloc[-1]):.2f} ({latest_val:+.2f} 13w)"
+                elif transform == "roc_13w":
+                    weekly_val = df["value"].resample("W-FRI").last().dropna()
+                    series = (weekly_val.pct_change(13) * 100).dropna()
+                    latest_val = float(series.iloc[-1])
+                    display_val = f"${float(df['value'].iloc[-1]):.2f} ({latest_val:+.1f}% 13w)"
                 else:
                     series = df["value"].dropna()
                     latest_val = float(series.iloc[-1])
@@ -65137,9 +65154,9 @@ def macro_quadrant():
                 # Format previous display value
                 if transform == "roc_3m":
                     prev_display = f"{prev_val:.2f}%"
-                elif transform == "yoy_accel" or transform == "chg_3m":
+                elif transform in ("yoy_accel", "chg_3m", "chg_13w"):
                     prev_display = f"{prev_val:+.2f}"
-                elif transform == "ma4_roc_13w":
+                elif transform in ("ma4_roc_13w", "roc_13w"):
                     prev_display = f"{prev_val:+.1f}%"
                 elif name == "Jobless Claims":
                     prev_display = f"{prev_val:,.0f}"
@@ -65361,8 +65378,19 @@ def macro_quadrant():
                     adjusted_row[3] += momentum_strength * 0.75  # Q4
                     adjusted_row[2] += momentum_strength * 0.25  # Q3
 
+            if fred_inflation_z is not None and fred_inflation_z < -1.0 and transition_anchor_quad in (2, 3):
+                # Macro inflation decelerating while markets price inflation-UP
+                # → risk of the inflation-DOWN counterpart (Q2→Q1, Q3→Q4).
+                momentum_strength = min((abs(fred_inflation_z) - 1.0) * 0.15, 0.25)
+                adjusted_row[transition_anchor_quad - 1] -= momentum_strength
+                if transition_anchor_quad == 2:
+                    adjusted_row[0] += momentum_strength  # Q1
+                else:
+                    adjusted_row[3] += momentum_strength  # Q4
+
             if fred_inflation_z is not None and fred_inflation_z > 1.0 and transition_anchor_quad in (1, 4):
-                # Inflation rising in a low-inflation quad → risk of Q2/Q3
+                # Macro inflation accelerating while markets price inflation-DOWN
+                # → risk of the inflation-UP counterpart (Q1→Q2, Q4→Q3).
                 reversion_strength = min((fred_inflation_z - 1.0) * 0.15, 0.25)
                 if transition_anchor_quad == 1:
                     adjusted_row[transition_anchor_quad - 1] -= reversion_strength
@@ -65391,12 +65419,12 @@ def macro_quadrant():
             if transition_anchor_quad in (1, 2):
                 # Growth-UP quads → risk of moving to growth-DOWN
                 if fred_inflation_z is not None and fred_inflation_z > 0.5:
-                    # Inflation still elevated → Stagflation risk
+                    # Inflation still accelerating → Stagflation risk
                     adjusted_row[transition_anchor_quad - 1] -= stress_strength
                     adjusted_row[2] += stress_strength * 0.7   # Q3 Stagflation
                     adjusted_row[3] += stress_strength * 0.3   # Q4 Deflation
                 else:
-                    # Inflation low → Deflation risk
+                    # Inflation flat/decelerating → Deflation risk
                     adjusted_row[transition_anchor_quad - 1] -= stress_strength
                     adjusted_row[3] += stress_strength * 0.7   # Q4 Deflation
                     adjusted_row[2] += stress_strength * 0.3   # Q3 Stagflation
@@ -65420,7 +65448,7 @@ def macro_quadrant():
             if transition_anchor_quad in (1, 2):
                 adjusted_row[transition_anchor_quad - 1] -= sent_strength
                 if fred_inflation_z is not None and fred_inflation_z > 0.5:
-                    # Weak sentiment + elevated inflation → Stagflation
+                    # Weak sentiment + accelerating inflation → Stagflation
                     adjusted_row[2] += sent_strength * 0.65  # Q3 Stagflation
                     adjusted_row[3] += sent_strength * 0.35  # Q4 Deflation
                 else:
@@ -65597,10 +65625,15 @@ def macro_quadrant():
 
             # Inflation composite analysis
             n_inflation = len([v for v in fred_indicators.values() if v["category"] == "inflation"])
-            if fred_inflation_z is not None and fred_inflation_z > 1.5:
+            if fred_inflation_z is not None and fred_inflation_z > 1.0:
                 direction_parts.append(
-                    f"Inflation composite Z-score ({fred_inflation_z:.2f}, avg of {n_inflation} indicators) indicates persistent "
-                    f"inflation pressure well above historical norms."
+                    f"Inflation momentum Z-score ({fred_inflation_z:.2f}, avg of {n_inflation} indicators) shows "
+                    f"inflation clearly accelerating."
+                )
+            elif fred_inflation_z is not None and fred_inflation_z < -1.0:
+                direction_parts.append(
+                    f"Inflation momentum Z-score ({fred_inflation_z:.2f}, avg of {n_inflation} indicators) shows "
+                    f"inflation clearly decelerating — the inflation-down quadrants (Q1/Q4) are favoured."
                 )
 
             # Financial conditions warning
@@ -65640,7 +65673,7 @@ def macro_quadrant():
                     and fred_inflation_z is not None and fred_inflation_z > 1.0):
                 direction_parts.append(
                     f"Macro growth is decelerating (Z {fred_growth_z:.2f}) while "
-                    f"inflation Z-score ({fred_inflation_z:.2f}) remains elevated — "
+                    f"inflation is accelerating (Z {fred_inflation_z:.2f}) — "
                     f"high probability of a shift toward Q3 (Stagflation) if "
                     f"growth keeps slowing."
                 )

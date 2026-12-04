@@ -1382,7 +1382,7 @@ const PROJECTION_KEYS = ['1_week', '2_week', '4_week', '8_week', '13_week']
 const PROJECTION_LABELS = ['1 Week', '2 Weeks', '4 Weeks', '8 Weeks', '13 Weeks']
 const FRED_CATEGORIES = [
   { key: 'growth', label: 'Growth Momentum (+ = accelerating / improving)', color: '#4caf50' },
-  { key: 'inflation', label: 'Inflation', color: '#ff9800' },
+  { key: 'inflation', label: 'Inflation Momentum (+ = accelerating)', color: '#ff9800' },
   { key: 'financial', label: 'Financial Conditions', color: '#42a5f5' },
   { key: 'sentiment', label: 'Sentiment', color: '#b39ddb' },
 ]
@@ -1674,7 +1674,7 @@ function QuadrantTab({ pf }) {
               <span style={{ color: 'var(--p-4caf50)' }}>* Normal (&lt;1.0)</span>
               <span style={{ color: 'var(--p-ff9800)' }}>* Elevated (1.0-2.0)</span>
               <span style={{ color: 'var(--neg-2)' }}>* Extreme (&gt;2.0)</span>
-              <span style={{ color: 'var(--text-dim-2)' }}>| + positive = above avg | - negative = below avg | Growth scores its 3-month change, so + means growth is accelerating</span>
+              <span style={{ color: 'var(--text-dim-2)' }}>| + positive = above avg | - negative = below avg | Growth and inflation score their recent change, so + means accelerating</span>
             </div>
             {categories.map(cat => {
               const catEntries = entries.filter(([, v]) => v.category === cat.key)
@@ -1752,12 +1752,12 @@ function QuadrantTab({ pf }) {
                   flex: '1 1 200px', background: 'var(--p-0e1525)', borderRadius: 8, padding: '0.55rem 0.75rem',
                   border: '1px solid #ff980033',
                 }}>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim-2)', marginBottom: 3 }}>Composite Inflation Z</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim-2)', marginBottom: 3 }}>Composite Inflation Momentum Z</div>
                   <div style={{ fontSize: '1.1rem', fontWeight: 700, color: data.fred_inflation_z > 0 ? 'var(--neg-2)' : 'var(--p-4caf50)' }}>
                     {data.fred_inflation_z.toFixed(2)}
                   </div>
                   <div style={{ fontSize: '0.65rem', color: 'var(--p-666)', marginTop: 2 }}>
-                    Average of {inflationCount} inflation indicators
+                    Average of {inflationCount} inflation momentum indicators
                   </div>
                 </div>
               )}
