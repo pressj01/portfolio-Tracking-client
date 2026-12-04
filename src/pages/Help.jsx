@@ -7291,26 +7291,45 @@ function MacroDashboardHelp() {
         The current quadrant is determined using real economic data from FRED (Federal Reserve Economic Data):
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
-        <li><strong>Growth</strong> — Composite Z-score of Industrial Production (INDPRO) and Housing Starts (HOUST), using their 3-month rate of change.</li>
-        <li><strong>Inflation</strong> — Z-score of CPI (CPIAUCSL) 3-month rate of change.</li>
-        <li><strong>Z-score</strong> — Measures how far current values are from their historical average in standard deviations. Positive = above average (rising), negative = below average (falling).</li>
+        <li><strong>Both axes measure direction, not level.</strong> The question is whether growth and inflation are speeding up or slowing down, not whether they are high or low compared with history.</li>
+        <li><strong>Growth</strong> — Average of five Z-scores: Industrial Production, Housing Starts and Nonfarm Payrolls (year-over-year growth now minus 3 months ago), the Unemployment Rate (3-month change, rising counts against growth) and Jobless Claims (13-week change in the 4-week average, rising counts against growth).</li>
+        <li><strong>Inflation</strong> — Average of two Z-scores: CPI and Core CPI (year-over-year inflation now minus 3 months ago).</li>
+        <li><strong>Leading inflation signals</strong> — 10Y breakevens, Brent crude and retail gasoline (13-week change). These move before measured CPI, so they are shown separately and only tilt the forecast; they do not set the current quadrant.</li>
+        <li><strong>Z-score</strong> — How unusual the recent change is compared with its typical change since 2000, using the median and median absolute deviation so the 2020 spike does not distort the scale. Positive = accelerating (or improving), negative = decelerating (or worsening).</li>
         <li>If Growth Z {'>'} 0 and Inflation Z {'<'} 0 → Q1 Goldilocks. Growth Z {'>'} 0 and Inflation Z {'>'} 0 → Q2 Reflation. And so on.</li>
       </ul>
 
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Headline vs. Forecast Starting Point</h4>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The headline quadrant comes from FRED economic data, which is monthly. The forecast needs a long weekly
+        history to learn how often each quadrant turns into another, so it is trained on market prices instead:
+        stock momentum (SPY + XLI) against the TIPS-to-Treasury ratio (TIP / IEF), weekly since 2007. The forecast
+        therefore starts from the quadrant those market prices show today, listed as the <strong>Transition
+        Engine</strong>. When the two disagree, <strong>State Alignment</strong> reads <strong>Mixed Signal</strong>:
+        the economy and markets are telling different stories, and the forecast probabilities are measured from the
+        market quadrant, not the headline. FRED growth and inflation momentum, the leading inflation signals and
+        stress indicators then tilt those probabilities (see below).
+      </p>
+
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>FRED Economic Indicators Card</h4>
       <p style={{ marginBottom: '0.75rem' }}>
-        Shows the raw Z-scores for each FRED series along with their direction (Rising/Falling) and
-        extremity level (Normal, Elevated, or Extreme). "Elevated" means the Z-score is above 1.0,
-        "Extreme" means above 2.0. These labels help gauge how far conditions have moved from normal
-        and whether mean-reversion is likely.
+        Shows each FRED series with its previous and current reading (in the same units), its Z-score,
+        its direction (Accelerating/Decelerating or Improving/Worsening for growth and inflation;
+        Rising/Falling for financial conditions and sentiment) and an extremity level (Normal, Elevated,
+        or Extreme). "Elevated" means the Z-score is beyond ±1.0, "Extreme" beyond ±2.0. Growth,
+        inflation and leading-inflation cards score recent change; HY spreads, the yield curve and
+        consumer sentiment are still scored by level.
       </p>
 
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Regime Quadrant Map (Scatter Plot)</h4>
       <p style={{ marginBottom: '0.75rem' }}>
-        A 2D scatter plot showing 5 years of weekly observations. The X-axis is the growth score
-        and the Y-axis is the inflation score. Each dot is color-coded by quadrant. The orange
-        diamond marked "Now" shows where current conditions sit. The quadrant lines cross at
-        the origin (0,0) — points in the upper-right are Q2 Reflation, upper-left are Q3 Stagflation, etc.
+        A 2D scatter plot of every week since 2007 (about 1,000 weekly observations — the same history
+        the Markov forecast is trained on). It uses market prices, not FRED data: the X-axis is stock
+        momentum (average 13-week change of SPY and XLI) and the Y-axis is the 13-week change in the
+        TIPS-to-Treasury ratio (TIP / IEF). Each dot is color-coded by quadrant, and the diamond marked
+        "Now" (colored by its quadrant) shows where markets sit today. Because the axes differ, the map
+        can show a different quadrant from the FRED headline. The quadrant lines cross at the origin
+        (0,0) — points in the upper-right are Q2 Reflation, upper-left are Q3 Stagflation, etc.
       </p>
 
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>This Week's Outlook — Next Week Probabilities</h4>
@@ -7321,7 +7340,7 @@ function MacroDashboardHelp() {
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
         <li><strong>Conditional matching</strong> — Filters historical transitions to only weeks with similar growth/inflation momentum direction, so the probabilities reflect periods that "looked like now."</li>
-        <li><strong>FRED Z-score mean reversion</strong> — When economic indicators (Industrial Production, Housing Starts, CPI) are at extreme Z-scores, the model increases the probability of reverting toward the opposite quadrant.</li>
+        <li><strong>FRED momentum tilts</strong> — When FRED growth or inflation is clearly moving (Z beyond ±1.0) against the market-price quadrant, the model shifts probability toward the quadrant that matches the FRED direction. Leading inflation signals (breakevens, Brent, gasoline) do the same for the inflation side when their average is beyond ±0.75. Credit spreads, the yield curve and consumer sentiment add stress tilts.</li>
         <li><strong>Historical baseline</strong> — Shown below each probability for comparison. This is the long-run average from the full transition matrix.</li>
         <li><strong>Delta arrows (▲/▼ Xpp)</strong> — The difference in percentage points between this week's adjusted probability and the historical baseline. For example, "▲ 4.0pp" means this week's probability is 4 percentage points higher than usual. On the "Stay" card, a green ▲ means conditions favor persistence; an orange ▲ on a transition card means elevated risk of moving to that quadrant.</li>
         <li><strong>Similar historical weeks</strong> — The subtitle shows how many past weeks matched current momentum conditions. More matches mean higher confidence in the adjusted probabilities.</li>
@@ -7351,9 +7370,11 @@ function MacroDashboardHelp() {
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Forward Projections (Stacked Bar Chart)</h4>
       <p style={{ marginBottom: '0.75rem' }}>
         Shows the probability distribution across all four quadrants at 1, 2, 4, 8, and 13 week
-        horizons. Calculated using matrix exponentiation (raising the transition matrix to the
-        power of N weeks). Over longer horizons, probabilities tend to converge toward the
-        long-run equilibrium distribution as mean-reversion takes effect.
+        horizons. Calculated week by week: the first weeks use this week's adjusted probabilities,
+        and the adjustments fade toward the unadjusted historical matrix (to about half by week 4
+        and under 10% by week 13),
+        because current signals have a shelf life of weeks, not a quarter. Over longer horizons,
+        probabilities converge toward the long-run historical distribution.
       </p>
 
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Markov Chain Transition Bars</h4>
@@ -7369,10 +7390,10 @@ function MacroDashboardHelp() {
         A narrative summary that puts the numbers in context:
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
-        <li><strong>Regime Change indicator</strong> — GREEN (stable, high self-transition), YELLOW (moderate risk), or RED (regime shift likely).</li>
-        <li><strong>Growth/Inflation trends</strong> — Direction and 4-week rate of change for each factor.</li>
-        <li><strong>Primary Risk</strong> — The most likely alternative quadrant and its weekly probability.</li>
-        <li><strong>Likely Direction of Change</strong> — A paragraph explaining what FRED data suggests about where conditions are heading, including specific Z-scores and their implications.</li>
+        <li><strong>Regime Change badge</strong> — <strong>Regime Stable</strong> (green: high chance of staying put), <strong>Regime Change Possible</strong> (orange: moderate risk, or one FRED indicator at an extreme), or <strong>Regime Change Imminent</strong> (red: low chance of staying put, or two or more FRED indicators at extremes), followed by the headline quadrant. When market prices sit in a different quadrant from the headline, the badge is never green, and the card names the quadrant markets are pricing (where the forecast starts).</li>
+        <li><strong>Growth/Inflation trends</strong> — Direction and 4-week change of the market-price measures (stock momentum and the TIP / IEF ratio), not the FRED scores.</li>
+        <li><strong>Primary Risk</strong> — The most likely alternative quadrant and its weekly probability, measured from the market (Transition Engine) quadrant.</li>
+        <li><strong>Likely Direction of Change</strong> — A paragraph explaining what FRED data suggests about where conditions are heading: growth and inflation momentum, leading inflation signals when they disagree with measured CPI, credit and curve stress, and sentiment.</li>
       </ul>
 
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Asset Class Performance Table</h4>

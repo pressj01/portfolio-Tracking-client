@@ -1383,6 +1383,7 @@ const PROJECTION_LABELS = ['1 Week', '2 Weeks', '4 Weeks', '8 Weeks', '13 Weeks'
 const FRED_CATEGORIES = [
   { key: 'growth', label: 'Growth Momentum (+ = accelerating / improving)', color: '#4caf50' },
   { key: 'inflation', label: 'Inflation Momentum (+ = accelerating)', color: '#ff9800' },
+  { key: 'inflation_leading', label: 'Leading Inflation Signals (forecast only, not in quadrant)', color: '#ffb74d' },
   { key: 'financial', label: 'Financial Conditions', color: '#42a5f5' },
   { key: 'sentiment', label: 'Sentiment', color: '#b39ddb' },
 ]
@@ -1513,6 +1514,7 @@ function QuadrantTab({ pf }) {
       entries,
       growthCount: entries.filter(([, value]) => value.category === 'growth').length,
       inflationCount: entries.filter(([, value]) => value.category === 'inflation').length,
+      leadingCount: entries.filter(([, value]) => value.category === 'inflation_leading').length,
       groupedEntries: FRED_CATEGORIES.map(category => ({
         ...category,
         entries: entries.filter(([, value]) => value.category === category.key),
@@ -1522,6 +1524,7 @@ function QuadrantTab({ pf }) {
   const entries = fredDisplay?.entries || []
   const growthCount = fredDisplay?.growthCount || 0
   const inflationCount = fredDisplay?.inflationCount || 0
+  const leadingCount = fredDisplay?.leadingCount || 0
   const categories = fredDisplay?.groupedEntries || []
 
   const adjustedTransitionCards = useMemo(() => (
@@ -1567,14 +1570,19 @@ function QuadrantTab({ pf }) {
     })),
   }), [proj])
 
+  const mapFirstYear = dates.length ? String(dates[0]).slice(0, 4) : null
+  const mapLastYear = dates.length ? String(dates[dates.length - 1]).slice(0, 4) : null
+  const mapTitle = mapFirstYear
+    ? `Regime Quadrant Map (Weekly, ${mapFirstYear}–${mapLastYear})`
+    : 'Regime Quadrant Map'
   const marketHistoryNote = safeData.classification_source === 'FRED'
-    ? `Quadrant classification currently uses FRED Z-scores, but this map stays in market-proxy momentum space for apples-to-apples comparison with the 5-year Markov history. Current market-proxy state: Q${scatterMeta.marketCurrentQuadrant} ${getQuadrantShortName(scatterMeta.marketCurrentQuadrant)}.`
-    : 'This map and the current classification are both using market-proxy momentum data.'
+    ? `The headline quadrant (Q${currentQuadrant} ${getQuadrantShortName(currentQuadrant)}) comes from FRED economic data. This map plots market prices instead — stock momentum (SPY + XLI, 13-week change) against the TIPS-to-Treasury ratio (TIP / IEF, 13-week change) — because that is the ${dates.length.toLocaleString()}-week history the Markov forecast is trained on. On this map the current state is Q${scatterMeta.marketCurrentQuadrant} ${getQuadrantShortName(scatterMeta.marketCurrentQuadrant)}.`
+    : 'This map and the current classification both use market prices: stock momentum (SPY + XLI) against the TIPS-to-Treasury ratio (TIP / IEF).'
   const transitionEngineNote = statesAligned
     ? `Transition engine is anchored to Q${transitionAnchorQuadrant} ${getQuadrantShortName(transitionAnchorQuadrant)} using market-proxy history.`
     : `FRED classifies the current macro state as Q${currentQuadrant} ${getQuadrantShortName(currentQuadrant)}, while the transition engine is anchored to market-proxy Q${transitionAnchorQuadrant} ${getQuadrantShortName(transitionAnchorQuadrant)} for consistency with the Markov training data.`
 
-  if (loading) return <p style={{ color: 'var(--accent-2)' }}>Loading quadrant analysis (fetching 5 years of data)...</p>
+  if (loading) return <p style={{ color: 'var(--accent-2)' }}>Loading quadrant analysis (fetching about 20 years of weekly data)...</p>
   if (error) return <p style={{ color: 'var(--neg-2)' }}>{error}</p>
   if (!data) return null
 
@@ -1761,6 +1769,20 @@ function QuadrantTab({ pf }) {
                   </div>
                 </div>
               )}
+              {data.fred_inflation_leading_z != null && (
+                <div style={{
+                  flex: '1 1 200px', background: 'var(--p-0e1525)', borderRadius: 8, padding: '0.55rem 0.75rem',
+                  border: '1px solid #ffb74d33',
+                }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim-2)', marginBottom: 3 }}>Leading Inflation Signals Z</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 700, color: data.fred_inflation_leading_z > 0 ? 'var(--neg-2)' : 'var(--p-4caf50)' }}>
+                    {data.fred_inflation_leading_z.toFixed(2)}
+                  </div>
+                  <div style={{ fontSize: '0.65rem', color: 'var(--p-666)', marginTop: 2 }}>
+                    Average of {leadingCount} market signals · forecast only
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )
@@ -1771,6 +1793,12 @@ function QuadrantTab({ pf }) {
         const interp = data.interpretation
         const flagColors = { GREEN: '#4caf50', YELLOW: '#ff9800', RED: '#ef5350' }
         const flagBg = { GREEN: 'rgba(76,175,80,0.12)', YELLOW: 'rgba(255,152,0,0.12)', RED: 'rgba(239,83,80,0.12)' }
+        const flagLevel = { GREEN: 'Regime Stable', YELLOW: 'Regime Change Possible', RED: 'Regime Change Imminent' }
+        // Name the headline regime: that is the one the page is about.
+        const flagQuad = currentQuadrant
+        // The badge already states the level, so drop the matching lead-in sentence.
+        const flagDetail = (interp.regime_flag_text || '')
+          .replace(/^(Regime Change (POSSIBLE|IMMINENT)|Regime is STABLE)\.\s*/, '')
         return (
           <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem', borderLeft: `4px solid ${flagColors[interp.regime_flag]}` }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
@@ -1779,9 +1807,16 @@ function QuadrantTab({ pf }) {
                 borderRadius: 6, padding: '0.4rem 0.75rem', fontWeight: 700,
                 color: flagColors[interp.regime_flag], fontSize: '0.85rem',
               }}>
-                {interp.regime_flag === 'GREEN' ? 'OK' : interp.regime_flag === 'YELLOW' ? 'WATCH' : 'ALERT'} Regime Change: {interp.regime_flag}
+                {flagLevel[interp.regime_flag] || interp.regime_flag} · Q{flagQuad} {getQuadrantShortName(flagQuad)}
               </div>
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>{interp.regime_flag_text}</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                {!statesAligned && (
+                  <span style={{ color: 'var(--text-dim-2)' }}>
+                    Markets are pricing Q{transitionAnchorQuadrant} {getQuadrantShortName(transitionAnchorQuadrant)}, so the forecast starts there.{' '}
+                  </span>
+                )}
+                {flagDetail}
+              </span>
             </div>
 
             <div style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
@@ -1819,7 +1854,7 @@ function QuadrantTab({ pf }) {
 
       {/* 2x2 Quadrant Scatter Chart */}
       <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
-        <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>Regime Quadrant Map (5-Year History)</h3>
+        <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>{mapTitle}</h3>
         <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', margin: '0 0 0.75rem' }}>
           {marketHistoryNote}
         </p>

@@ -64983,9 +64983,9 @@ def portfolio_drip_ledger():
 #   "ma4_roc_13w"= % change of the 4-week average over 13 weeks (weekly series)
 #   "chg_13w"    = change in the weekly (Friday) value over 13 weeks (daily series)
 #   "roc_13w"    = % change in the weekly (Friday) value over 13 weeks
-# Inflation uses the same direction transforms: CPI/Core CPI YoY acceleration,
-# the 13-week change in 10Y breakevens, and the 13-week % change in Brent crude
-# and retail gasoline (energy is the fastest-moving inflation input).
+# Inflation uses the same direction transforms: CPI/Core CPI YoY acceleration
+# set the quadrant; the 13-week change in 10Y breakevens and the 13-week %
+# change in Brent crude and retail gasoline are leading signals for the forecast.
 # Direction transforms are scored with a robust Z (median / MAD) so the 2020
 # spike does not flatten every other reading toward zero.
 # invert: True = negate Z-score (higher raw value = worse for that category)
@@ -64999,9 +64999,14 @@ FRED_SERIES_CONFIG = {
     # Inflation indicators (direction-based, same idea as growth)
     "CPI":                   {"id": "CPIAUCSL",      "category": "inflation", "transform": "yoy_accel"},
     "Core CPI":              {"id": "CPILFESL",      "category": "inflation", "transform": "yoy_accel"},
-    "Breakeven Inflation":   {"id": "T10YIE",        "category": "inflation", "transform": "chg_13w"},
-    "Brent Crude":           {"id": "DCOILBRENTEU",  "category": "inflation", "transform": "roc_13w"},
-    "Retail Gasoline":       {"id": "GASREGW",       "category": "inflation", "transform": "roc_13w"},
+    # Leading inflation signals: market prices that move BEFORE measured CPI.
+    # They are shown and tilt the forecast, but do not set the current
+    # quadrant — the quadrant is defined by realized growth and inflation.
+    # (Gasoline is also a CPI component and breakevens track oil, so counting
+    # them in the headline would triple-count energy.)
+    "Breakeven Inflation":   {"id": "T10YIE",        "category": "inflation_leading", "transform": "chg_13w"},
+    "Brent Crude":           {"id": "DCOILBRENTEU",  "category": "inflation_leading", "transform": "roc_13w"},
+    "Retail Gasoline":       {"id": "GASREGW",       "category": "inflation_leading", "transform": "roc_13w"},
     # Financial conditions
     "HY Credit Spread":     {"id": "BAMLH0A0HYM2",  "category": "financial", "transform": "level", "invert": True},
     "Yield Curve (10Y-2Y)":  {"id": "T10Y2Y",       "category": "financial", "transform": "level"},
@@ -65083,46 +65088,52 @@ def macro_quadrant():
             for name, df in fred_dfs.items():
                 cfg = FRED_SERIES_CONFIG[name]
                 transform = cfg["transform"]
+                # `series` is the scored signal; `base` holds the underlying
+                # value on the same dates so current and previous readings
+                # are displayed in identical units.
+                base = None
                 if transform == "roc_3m":
                     df["roc_3m"] = df["value"].pct_change(3) * 100
                     series = df["roc_3m"].dropna()
-                    latest_val = float(series.iloc[-1])
-                    display_val = f"{latest_val:.2f}% (3m ROC)"
                 elif transform == "yoy_accel":
-                    yoy = df["value"].pct_change(12) * 100
-                    series = yoy.diff(3).dropna()
-                    latest_val = float(series.iloc[-1])
-                    yoy_now = float(yoy.dropna().iloc[-1])
-                    display_val = f"{yoy_now:.2f}% YoY ({latest_val:+.2f}pp 3m)"
+                    base = df["value"].pct_change(12) * 100
+                    series = base.diff(3).dropna()
                 elif transform == "chg_3m":
-                    series = df["value"].diff(3).dropna()
-                    latest_val = float(series.iloc[-1])
-                    display_val = f"{float(df['value'].iloc[-1]):.2f} ({latest_val:+.2f} 3m)"
+                    base = df["value"]
+                    series = base.diff(3).dropna()
                 elif transform == "ma4_roc_13w":
-                    ma4 = df["value"].rolling(4).mean()
-                    series = (ma4.pct_change(13) * 100).dropna()
-                    latest_val = float(series.iloc[-1])
-                    display_val = f"{float(ma4.iloc[-1]):,.0f} 4wk avg ({latest_val:+.1f}% 13w)"
-                elif transform == "chg_13w":
-                    weekly_val = df["value"].resample("W-FRI").last().dropna()
-                    series = weekly_val.diff(13).dropna()
-                    latest_val = float(series.iloc[-1])
-                    display_val = f"{float(df['value'].iloc[-1]):.2f} ({latest_val:+.2f} 13w)"
-                elif transform == "roc_13w":
-                    weekly_val = df["value"].resample("W-FRI").last().dropna()
-                    series = (weekly_val.pct_change(13) * 100).dropna()
-                    latest_val = float(series.iloc[-1])
-                    display_val = f"${float(df['value'].iloc[-1]):.2f} ({latest_val:+.1f}% 13w)"
+                    base = df["value"].rolling(4).mean()
+                    series = (base.pct_change(13) * 100).dropna()
+                elif transform in ("chg_13w", "roc_13w"):
+                    base = df["value"].resample("W-FRI").last().dropna()
+                    series = (base.diff(13) if transform == "chg_13w"
+                              else base.pct_change(13) * 100).dropna()
                 else:
                     series = df["value"].dropna()
-                    latest_val = float(series.iloc[-1])
-                    # Format display based on series type
-                    if name == "Jobless Claims":
-                        display_val = f"{latest_val:,.0f}"
-                    elif name == "Nonfarm Payrolls":
-                        display_val = f"{latest_val:,.0f}K"
-                    else:
-                        display_val = f"{latest_val:.2f}"
+
+                def _fmt_reading(pos, _t=transform, _s=series, _b=base, _n=name):
+                    sig = float(_s.iloc[pos])
+                    b = float(_b.loc[_s.index[pos]]) if _b is not None else None
+                    if _t == "roc_3m":
+                        return f"{sig:.2f}% (3m ROC)"
+                    if _t == "yoy_accel":
+                        return f"{b:.2f}% YoY ({sig:+.2f}pp 3m)"
+                    if _t == "chg_3m":
+                        return f"{b:.2f} ({sig:+.2f} 3m)"
+                    if _t == "ma4_roc_13w":
+                        return f"{b:,.0f} 4wk avg ({sig:+.1f}% 13w)"
+                    if _t == "chg_13w":
+                        return f"{b:.2f} ({sig:+.2f} 13w)"
+                    if _t == "roc_13w":
+                        return f"${b:.2f} ({sig:+.1f}% 13w)"
+                    if _n == "Jobless Claims":
+                        return f"{sig:,.0f}"
+                    if _n == "Nonfarm Payrolls":
+                        return f"{sig:,.0f}K"
+                    return f"{sig:.2f}"
+
+                latest_val = float(series.iloc[-1])
+                display_val = _fmt_reading(-1)
 
                 if transform in direction_transforms:
                     # Robust Z: median / MAD, clipped, so the 2020 spike
@@ -65151,19 +65162,8 @@ def macro_quadrant():
                 extremity = ("Extreme" if abs(z) > 2 else
                              "Elevated" if abs(z) > 1 else "Normal")
 
-                # Format previous display value
-                if transform == "roc_3m":
-                    prev_display = f"{prev_val:.2f}%"
-                elif transform in ("yoy_accel", "chg_3m", "chg_13w"):
-                    prev_display = f"{prev_val:+.2f}"
-                elif transform in ("ma4_roc_13w", "roc_13w"):
-                    prev_display = f"{prev_val:+.1f}%"
-                elif name == "Jobless Claims":
-                    prev_display = f"{prev_val:,.0f}"
-                elif name == "Nonfarm Payrolls":
-                    prev_display = f"{prev_val:,.0f}K"
-                else:
-                    prev_display = f"{prev_val:.2f}"
+                # Previous reading in exactly the same format as the current one
+                prev_display = _fmt_reading(-2) if len(series) >= 2 else display_val
 
                 # Direction logic
                 raw_change = latest_val - prev_val
@@ -65201,11 +65201,14 @@ def macro_quadrant():
             inflation_zs = [v["z_score"] for v in fred_indicators.values() if v["category"] == "inflation"]
             fred_growth_z = round(sum(growth_zs) / len(growth_zs), 2) if growth_zs else None
             fred_inflation_z = round(sum(inflation_zs) / len(inflation_zs), 2) if inflation_zs else None
+            leading_zs = [v["z_score"] for v in fred_indicators.values() if v["category"] == "inflation_leading"]
+            fred_inflation_leading_z = round(sum(leading_zs) / len(leading_zs), 2) if leading_zs else None
 
         except Exception:
             fred_ok = False
             fred_growth_z = None
             fred_inflation_z = None
+            fred_inflation_leading_z = None
 
         # ── B. Market proxy data for historical transition matrix ─────────
         # 20y window: TIP launched 2003-12 and IEF 2002-07, so ~2005 is the
@@ -65410,6 +65413,22 @@ def macro_quadrant():
                     adjusted_row[transition_anchor_quad - 1] -= momentum_strength
                     adjusted_row[0] += momentum_strength  # Q1
 
+        # ── Leading inflation signals (breakevens, Brent, gasoline) ──
+        # These move before measured CPI. When they point against the
+        # market-proxy state's inflation side, tilt toward the counterpart.
+        # The threshold is lower than for single indicators because this is
+        # an average of three, which shrinks its spread.
+        lead_z = fred_inflation_leading_z if fred_ok else None
+        if lead_z is not None:
+            if lead_z < -0.75 and transition_anchor_quad in (2, 3):
+                lead_strength = min((abs(lead_z) - 0.75) * 0.15, 0.20)
+                adjusted_row[transition_anchor_quad - 1] -= lead_strength
+                adjusted_row[0 if transition_anchor_quad == 2 else 3] += lead_strength  # Q1 / Q4
+            elif lead_z > 0.75 and transition_anchor_quad in (1, 4):
+                lead_strength = min((lead_z - 0.75) * 0.15, 0.20)
+                adjusted_row[transition_anchor_quad - 1] -= lead_strength
+                adjusted_row[1 if transition_anchor_quad == 1 else 2] += lead_strength  # Q2 / Q3
+
         # ── Financial conditions adjustments ──
         # HY credit spreads widening → stress building → favor downside quadrants
         hy_z = fred_indicators.get("HY Credit Spread", {}).get("z_score")
@@ -65584,6 +65603,17 @@ def macro_quadrant():
             regime_flag = "GREEN"
             regime_flag_text = "Regime is STABLE. High probability of remaining in current quadrant."
 
+        # The badge names the headline (FRED) quadrant. When market prices
+        # already sit in a different quadrant, the headline is at risk even if
+        # the market state itself is sticky, so never call it STABLE.
+        if not states_aligned and regime_flag == "GREEN":
+            regime_flag = "YELLOW"
+            regime_flag_text = (
+                f"Regime Change POSSIBLE. Economic data shows Q{current_quad} "
+                f"({QUADRANT_NAMES[current_quad]}) but market prices are in "
+                f"Q{transition_anchor_quad} ({QUADRANT_NAMES[transition_anchor_quad]})."
+            )
+
         # Build narrative about likely direction
         direction_parts = []
 
@@ -65635,6 +65665,23 @@ def macro_quadrant():
                     f"Inflation momentum Z-score ({fred_inflation_z:.2f}, avg of {n_inflation} indicators) shows "
                     f"inflation clearly decelerating — the inflation-down quadrants (Q1/Q4) are favoured."
                 )
+
+            # Leading inflation signals vs measured inflation
+            if fred_inflation_leading_z is not None and fred_inflation_z is not None:
+                if fred_inflation_leading_z < -0.75 and fred_inflation_z > 0:
+                    direction_parts.append(
+                        f"Leading inflation signals (breakevens, Brent, gasoline) are falling "
+                        f"(Z {fred_inflation_leading_z:.2f}) while measured CPI is still accelerating — "
+                        f"inflation may be near a peak; a turn lower would move growth-up toward Q1 "
+                        f"and growth-down toward Q4."
+                    )
+                elif fred_inflation_leading_z > 0.75 and fred_inflation_z < 0:
+                    direction_parts.append(
+                        f"Leading inflation signals (breakevens, Brent, gasoline) are rising "
+                        f"(Z {fred_inflation_leading_z:.2f}) while measured CPI is still decelerating — "
+                        f"inflation may be bottoming; a turn higher would move growth-up toward Q2 "
+                        f"and growth-down toward Q3."
+                    )
 
             # Financial conditions warning
             hy_info = fred_indicators.get("HY Credit Spread", {})
@@ -65837,6 +65884,7 @@ def macro_quadrant():
             "fred_key_required": fred_key_required,
             "fred_growth_z": fred_growth_z,
             "fred_inflation_z": fred_inflation_z,
+            "fred_inflation_leading_z": fred_inflation_leading_z,
             "transition_matrix": adjusted_matrix,
             "static_transition_matrix": transition_matrix,
             "transition_counts": transition_counts.tolist(),
