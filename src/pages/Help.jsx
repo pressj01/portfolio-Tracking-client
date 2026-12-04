@@ -7310,6 +7310,17 @@ function MacroDashboardHelp() {
         market quadrant, not the headline. FRED growth and inflation momentum, the leading inflation signals and
         stress indicators then tilt those probabilities (see below).
       </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Every card and section on the page carries a small tag saying which side it comes from:{' '}
+        <strong>Economic data</strong> (cyan) for the headline, or <strong>Market prices</strong> (pink) for the
+        forecast. Economic data covers the Current Quadrant, the Growth and Inflation Z-Score cards, Macro
+        Classification, the FRED Economic Indicators and the Economic Data Map. Market prices covers the{' '}
+        <strong>Stay Next Week</strong> card, Transition Engine, the Market Growth Trend / Market Inflation Trend /
+        Primary Risk chips, the Market Price Map, every forecast section, Historical Regime Distribution and Model
+        Accuracy. Without a FRED key the headline
+        also uses market prices, and its tags change to match. Open <strong>How to read this page</strong> under the
+        classification row for a side-by-side comparison with today&apos;s readings.
+      </p>
 
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>FRED Economic Indicators Card</h4>
       <p style={{ marginBottom: '0.75rem' }}>
@@ -7321,16 +7332,27 @@ function MacroDashboardHelp() {
         consumer sentiment are still scored by level.
       </p>
 
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Regime Quadrant Map (Scatter Plot)</h4>
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Economic Data Map and Market Price Map</h4>
       <p style={{ marginBottom: '0.75rem' }}>
-        A 2D scatter plot of every week since 2007 (about 1,000 weekly observations — the same history
-        the Markov forecast is trained on). It uses market prices, not FRED data: the X-axis is stock
-        momentum (average 13-week change of SPY and XLI) and the Y-axis is the 13-week change in the
-        TIPS-to-Treasury ratio (TIP / IEF). Each dot is color-coded by quadrant, and the diamond marked
-        "Now" (colored by its quadrant) shows where markets sit today. Because the axes differ, the map
-        can show a different quadrant from the FRED headline. The quadrant lines cross at the origin
-        (0,0) — points in the upper-right are Q2 Reflation, upper-left are Q3 Stagflation, etc.
+        Two scatter plots, one per side of the page. In both, each dot is color-coded by quadrant, the
+        quadrant lines cross at the origin (0,0) — upper-right is Q2 Reflation, upper-left Q3 Stagflation,
+        lower-left Q4 Deflation, lower-right Q1 Goldilocks — and the diamond marked &ldquo;Now&rdquo; is
+        today&apos;s reading, colored by its quadrant.
       </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Economic Data Map</strong> (needs a FRED key) — the headline&apos;s growth and inflation composites,
+          one dot per month since 2001, using exactly the same Z-scores as the Current Quadrant. A month is plotted only
+          when most growth inputs and both CPI measures have a reading for it. A line traces the last 12 months into
+          &ldquo;Now&rdquo;, which is today&apos;s headline and uses each indicator&apos;s latest reading even when they come
+          from different months. The Z-scores are measured against each series&apos; full history, including later years,
+          so this map describes the past rather than replaying what the model would have said at the time.</li>
+        <li><strong>Market Price Map</strong> — every week since 2007 (about 1,000 weekly observations, the same history
+          the Markov forecast is trained on). The X-axis is stock momentum (average 13-week change of SPY and XLI) and
+          the Y-axis is the 13-week change in the TIPS-to-Treasury ratio (TIP / IEF).</li>
+        <li><strong>How often they agree</strong> — the Economic Data Map&apos;s description shows the share of months
+          since 2007 in which both maps were in the same quadrant (comparing each month with the last market week of
+          that month). It has been well under half, so a Mixed Signal is common.</li>
+      </ul>
 
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>This Week's Outlook — Next Week Probabilities</h4>
       <p style={{ marginBottom: '0.75rem' }}>

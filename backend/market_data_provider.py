@@ -348,7 +348,22 @@ def _period_start(period, now=None):
         return None
     if period == "ytd":
         return pd.Timestamp(year=now.year, month=1, day=1)
-    offset = offsets.get(period, pd.DateOffset(months=1))
+    offset = offsets.get(period)
+    if offset is None:
+        # Any other yfinance-style period ("15y", "20y", "18mo", "2wk", "45d").
+        # Without this, every period missing from the table above silently
+        # became one month, so a 20-year request came back with ~26 bars.
+        match = re.fullmatch(r"(\d+)(d|wk|mo|y)", period)
+        if match:
+            count, unit = int(match.group(1)), match.group(2)
+            offset = {
+                "d": pd.Timedelta(days=count),
+                "wk": pd.Timedelta(weeks=count),
+                "mo": pd.DateOffset(months=count),
+                "y": pd.DateOffset(years=count),
+            }[unit]
+        else:
+            offset = pd.DateOffset(months=1)
     return now - offset
 
 

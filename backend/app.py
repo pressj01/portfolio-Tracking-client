@@ -65064,6 +65064,9 @@ def macro_quadrant():
         fred_ok = bool(fred_key)
         fred_key_required = not bool(fred_key)
         fred_indicators = {}
+        # Monthly Z-score history per growth/inflation indicator, scored the
+        # same way as the headline, for the FRED quadrant map.
+        fred_hist_z = {"growth": {}, "inflation": {}}
         try:
             if not fred_key:
                 raise ValueError("A validated FRED API key is required.")
@@ -65158,6 +65161,16 @@ def macro_quadrant():
                 if cfg.get("invert"):
                     z = -z
                     prev_z = -prev_z
+
+                if cfg["category"] in fred_hist_z:
+                    hz = (series - mean_val) / std_val if std_val > 0 else series * 0.0
+                    if transform in direction_transforms:
+                        hz = hz.clip(-4.0, 4.0)
+                    if cfg.get("invert"):
+                        hz = -hz
+                    # One value per calendar month (weekly claims: last week of
+                    # the month) so monthly and weekly series line up.
+                    fred_hist_z[cfg["category"]][name] = hz.groupby(hz.index.to_period("M")).last()
 
                 extremity = ("Extreme" if abs(z) > 2 else
                              "Elevated" if abs(z) > 1 else "Normal")
@@ -65265,6 +65278,40 @@ def macro_quadrant():
 
         transition_anchor_quad = market_current_quad
         states_aligned = current_quad == transition_anchor_quad
+
+        # ── D2. FRED composite history for the economic-data quadrant map ──
+        # A month counts only when most growth inputs and all inflation inputs
+        # have a reading for it, so the latest partial month is left out; the
+        # page plots today's headline separately as the NOW point.
+        fred_history = None
+        fred_market_agreement = None
+        if fred_ok and fred_hist_z["growth"] and fred_hist_z["inflation"]:
+            g_df = pd.DataFrame(fred_hist_z["growth"])
+            i_df = pd.DataFrame(fred_hist_z["inflation"])
+            g_min = max(1, len(g_df.columns) - 2)
+            i_min = len(i_df.columns)
+            g_comp = g_df.mean(axis=1).where(g_df.count(axis=1) >= g_min)
+            i_comp = i_df.mean(axis=1).where(i_df.count(axis=1) >= i_min)
+            fred_hist = pd.DataFrame({"g": g_comp, "i": i_comp}).dropna().sort_index()
+            if len(fred_hist):
+                fred_hist_quads = [classify(g, i) for g, i in zip(fred_hist["g"], fred_hist["i"])]
+                fred_history = {
+                    "months": [str(p) for p in fred_hist.index],
+                    "growth": [round(float(v), 3) for v in fred_hist["g"]],
+                    "inflation": [round(float(v), 3) for v in fred_hist["i"]],
+                    "quadrants": fred_hist_quads,
+                }
+                # How often the two views agreed: market quadrant in the last
+                # week of each month vs that month's FRED quadrant.
+                mkt_monthly = pd.Series(regimes, index=dates).groupby(dates.to_period("M")).last()
+                fred_monthly = pd.Series(fred_hist_quads, index=fred_hist.index)
+                both = pd.concat([fred_monthly.rename("fred"), mkt_monthly.rename("mkt")], axis=1).dropna()
+                if len(both):
+                    fred_market_agreement = {
+                        "months": int(len(both)),
+                        "agree_pct": round(float((both["fred"] == both["mkt"]).mean() * 100), 1),
+                        "since": str(both.index[0]),
+                    }
 
         if len(regimes) < 2:
             return jsonify({"error": "Insufficient data for transition matrix"}), 502
@@ -65710,12 +65757,12 @@ def macro_quadrant():
             if g_accel == "decelerating":
                 direction_parts.append(f"Market growth momentum is decelerating ({g_delta:+.2f}% over 4 weeks), which could push toward Q4 (Deflation) if it turns negative.")
             if i_accel == "accelerating":
-                direction_parts.append(f"Inflation momentum is accelerating ({i_delta:+.2f}%), risking a shift to Q2 (Reflation).")
+                direction_parts.append(f"Market inflation momentum is accelerating ({i_delta:+.2f}%), risking a shift to Q2 (Reflation).")
         elif transition_anchor_quad == 2:  # Reflation
             if g_accel == "decelerating":
                 direction_parts.append(f"Market growth momentum is decelerating ({g_delta:+.2f}% over 4 weeks). If growth turns negative while inflation persists, the market shifts to Q3 (Stagflation).")
             if i_accel == "decelerating":
-                direction_parts.append(f"Inflation momentum is cooling ({i_delta:+.2f}%), which could mean a favorable shift to Q1 (Goldilocks) if growth holds.")
+                direction_parts.append(f"Market inflation momentum is cooling ({i_delta:+.2f}%), which could mean a favorable shift to Q1 (Goldilocks) if growth holds.")
             if (fred_ok and fred_growth_z is not None and fred_growth_z < 0
                     and fred_inflation_z is not None and fred_inflation_z > 1.0):
                 direction_parts.append(
@@ -65726,18 +65773,18 @@ def macro_quadrant():
                 )
         elif transition_anchor_quad == 3:  # Stagflation
             if g_accel == "accelerating":
-                direction_parts.append(f"Growth is recovering ({g_delta:+.2f}% over 4 weeks), which could push toward Q2 (Reflation) if inflation stays elevated.")
+                direction_parts.append(f"Market growth momentum is recovering ({g_delta:+.2f}% over 4 weeks), which could push toward Q2 (Reflation) if inflation stays elevated.")
             if i_accel == "decelerating":
-                direction_parts.append(f"Inflation momentum is fading ({i_delta:+.2f}%), opening a path to Q4 (Deflation) if growth remains weak.")
+                direction_parts.append(f"Market inflation momentum is fading ({i_delta:+.2f}%), opening a path to Q4 (Deflation) if growth remains weak.")
         else:  # Q4 Deflation
             if g_accel == "accelerating":
-                direction_parts.append(f"Growth is recovering ({g_delta:+.2f}% over 4 weeks), which could push toward Q1 (Goldilocks).")
+                direction_parts.append(f"Market growth momentum is recovering ({g_delta:+.2f}% over 4 weeks), which could push toward Q1 (Goldilocks).")
             if i_accel == "accelerating":
-                direction_parts.append(f"Inflation momentum is rising ({i_delta:+.2f}%), which could shift to Q3 (Stagflation) if growth stays negative.")
+                direction_parts.append(f"Market inflation momentum is rising ({i_delta:+.2f}%), which could shift to Q3 (Stagflation) if growth stays negative.")
 
         # Always add the primary risk from the transition matrix
         direction_parts.append(
-            f"Historical transition data suggests the primary risk is a shift to Q{primary_risk_quad} "
+            f"From the market quadrant (Q{transition_anchor_quad} {QUADRANT_NAMES[transition_anchor_quad]}), historical transition data suggests the primary risk is a shift to Q{primary_risk_quad} "
             f"({primary_risk_name}) with {primary_risk_pct}% weekly probability."
         )
 
@@ -65746,7 +65793,7 @@ def macro_quadrant():
         p4_sorted = sorted(p4.items(), key=lambda x: -x[1])
         top2 = p4_sorted[:2]
         direction_parts.append(
-            f"At the 4-week horizon, the most likely states are "
+            f"At the 4-week horizon, the forecast's most likely states are "
             f"{top2[0][0]} {QUADRANT_NAMES[int(top2[0][0][1])]} ({top2[0][1]*100:.1f}%) and "
             f"{top2[1][0]} {QUADRANT_NAMES[int(top2[1][0][1])]} ({top2[1][1]*100:.1f}%)."
         )
@@ -65885,6 +65932,8 @@ def macro_quadrant():
             "fred_growth_z": fred_growth_z,
             "fred_inflation_z": fred_inflation_z,
             "fred_inflation_leading_z": fred_inflation_leading_z,
+            "fred_history": fred_history,
+            "fred_market_agreement": fred_market_agreement,
             "transition_matrix": adjusted_matrix,
             "static_transition_matrix": transition_matrix,
             "transition_counts": transition_counts.tolist(),

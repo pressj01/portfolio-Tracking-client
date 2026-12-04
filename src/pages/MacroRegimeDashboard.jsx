@@ -1405,6 +1405,28 @@ function getQuadrantShortName(q) {
   return QUAD_LABELS[q]?.split(' ').slice(1).join(' ') || `Q${q}`
 }
 
+// Marks which side of the page a number comes from: the headline (FRED
+// economic data) or the forecast (market prices). Colors avoid the four
+// quadrant colors so a tag is never read as a quadrant.
+const SOURCE_TAGS = {
+  econ: { label: 'Economic data', color: '#4dd0e1', title: 'Headline: FRED economic data (monthly)' },
+  market: { label: 'Market prices', color: '#f48fb1', title: 'Forecast: market prices — SPY + XLI momentum vs. TIP / IEF (weekly)' },
+}
+
+function SourceTag({ kind, style }) {
+  const tag = SOURCE_TAGS[kind]
+  if (!tag) return null
+  return (
+    <span title={tag.title} style={{
+      display: 'inline-block', fontSize: '0.6rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6,
+      color: tag.color, border: `1px solid ${tag.color}66`, background: `${tag.color}14`, borderRadius: 4,
+      padding: '1px 6px', verticalAlign: 'middle', whiteSpace: 'nowrap', lineHeight: 1.5, ...style,
+    }}>
+      {tag.label}
+    </span>
+  )
+}
+
 function getMaxProjectionQuadrant(projection = {}) {
   return QUAD_IDS.reduce((best, q) => (
     (projection[`Q${q}`] || 0) > (projection[`Q${best}`] || 0) ? q : best
@@ -1447,6 +1469,8 @@ function QuadrantTab({ pf }) {
   const transitionAnchorQuadrant = safeData.transition_anchor_quadrant || currentQuadrant
   const transitionAnchorName = safeData.transition_anchor_name || safeData.current_quadrant_name || QUAD_LABELS[transitionAnchorQuadrant]
   const statesAligned = safeData.states_aligned !== false
+  // Without a FRED key the headline falls back to market prices.
+  const headlineSource = safeData.classification_source === 'FRED' ? 'econ' : 'market'
   const quadLabels = useMemo(() => QUAD_IDS.map(q => QUAD_LABELS[q]), [])
   const currentTransitionRow = tm[transitionAnchorQuadrant - 1] || []
   const maxAdjustedTransitionProb = useMemo(
@@ -1506,6 +1530,73 @@ function QuadrantTab({ pf }) {
       ],
     }
   }, [safeData.growth_score, safeData.inflation_score, safeData.market_growth_score, safeData.market_inflation_score, dates, gScores, iScores, quads])
+
+  // Economic-data (FRED) map: the headline's growth and inflation composites,
+  // one point per month, with the last 12 months traced and today's headline
+  // as NOW. Same quadrant rules and colors as the market-price map.
+  const fredHistory = safeData.fred_history
+  const fredNowGrowth = safeData.fred_growth_z
+  const fredNowInflation = safeData.fred_inflation_z
+  const fredMap = useMemo(() => {
+    const months = fredHistory?.months || []
+    if (!months.length || fredNowGrowth == null || fredNowInflation == null) return null
+    const g = fredHistory.growth
+    const i = fredHistory.inflation
+    const q = fredHistory.quadrants
+    const pad = 0.5
+    const gMin = Math.min(...g, fredNowGrowth) - pad
+    const gMax = Math.max(...g, fredNowGrowth) + pad
+    const iMin = Math.min(...i, fredNowInflation) - pad
+    const iMax = Math.max(...i, fredNowInflation) + pad
+    const nowQuadrant = classifyQuadrant(fredNowGrowth, fredNowInflation)
+    const trail = 12
+    const trailMonths = months.slice(-trail)
+    const trailG = g.slice(-trail)
+    const trailI = i.slice(-trail)
+    return {
+      firstYear: months[0].slice(0, 4),
+      lastYear: months[months.length - 1].slice(0, 4),
+      count: months.length,
+      nowQuadrant,
+      gMin, gMax, iMin, iMax,
+      traces: [
+        {
+          x: g, y: i,
+          mode: 'markers',
+          marker: { size: 6, color: q.map(v => QUAD_COLORS[v]), opacity: 0.4 },
+          text: months.map((m, k) => `${m}<br>${QUAD_LABELS[q[k]]}<br>Growth Z: ${g[k].toFixed(2)}<br>Inflation Z: ${i[k].toFixed(2)}`),
+          hoverinfo: 'text',
+          name: 'Monthly history',
+        },
+        {
+          x: [...trailG, fredNowGrowth], y: [...trailI, fredNowInflation],
+          mode: 'lines+markers',
+          line: { color: 'rgba(255,255,255,0.45)', width: 1.5 },
+          marker: { size: 7, color: [...trailG.map((v, k) => QUAD_COLORS[classifyQuadrant(v, trailI[k])]), QUAD_COLORS[nowQuadrant]], line: { width: 1, color: '#fff' } },
+          text: [...trailMonths.map((m, k) => `${m} (last 12 months)<br>${QUAD_LABELS[classifyQuadrant(trailG[k], trailI[k])]}<br>Growth Z: ${trailG[k].toFixed(2)}<br>Inflation Z: ${trailI[k].toFixed(2)}`), 'NOW'],
+          hoverinfo: 'text',
+          name: 'Last 12 months',
+        },
+        {
+          x: [fredNowGrowth], y: [fredNowInflation],
+          mode: 'markers+text',
+          marker: { size: 18, color: QUAD_COLORS[nowQuadrant], symbol: 'diamond', line: { width: 2, color: '#fff' } },
+          text: ['NOW'],
+          textposition: 'top center',
+          textfont: { color: '#fff', size: 12, family: 'monospace' },
+          hoverinfo: 'text',
+          hovertext: `Headline today: ${QUAD_LABELS[nowQuadrant]}<br>Growth Z: ${Number(fredNowGrowth).toFixed(2)}<br>Inflation Z: ${Number(fredNowInflation).toFixed(2)}`,
+          name: 'Headline now',
+        },
+      ],
+      annotations: [
+        { x: gMax * 0.7, y: iMin * 0.7, text: 'Q1 Goldilocks', showarrow: false, font: { color: QUAD_COLORS[1], size: 13, family: 'monospace' }, opacity: 0.7 },
+        { x: gMax * 0.7, y: iMax * 0.7, text: 'Q2 Reflation', showarrow: false, font: { color: QUAD_COLORS[2], size: 13, family: 'monospace' }, opacity: 0.7 },
+        { x: gMin * 0.7, y: iMax * 0.7, text: 'Q3 Stagflation', showarrow: false, font: { color: QUAD_COLORS[3], size: 13, family: 'monospace' }, opacity: 0.7 },
+        { x: gMin * 0.7, y: iMin * 0.7, text: 'Q4 Deflation', showarrow: false, font: { color: QUAD_COLORS[4], size: 13, family: 'monospace' }, opacity: 0.7 },
+      ],
+    }
+  }, [fredHistory, fredNowGrowth, fredNowInflation])
 
   const fredDisplay = useMemo(() => {
     if (!safeData.fred_indicators) return null
@@ -1573,8 +1664,9 @@ function QuadrantTab({ pf }) {
   const mapFirstYear = dates.length ? String(dates[0]).slice(0, 4) : null
   const mapLastYear = dates.length ? String(dates[dates.length - 1]).slice(0, 4) : null
   const mapTitle = mapFirstYear
-    ? `Regime Quadrant Map (Weekly, ${mapFirstYear}–${mapLastYear})`
-    : 'Regime Quadrant Map'
+    ? `Market Price Map (Weekly, ${mapFirstYear}–${mapLastYear})`
+    : 'Market Price Map'
+  const agreement = safeData.fred_market_agreement
   const marketHistoryNote = safeData.classification_source === 'FRED'
     ? `The headline quadrant (Q${currentQuadrant} ${getQuadrantShortName(currentQuadrant)}) comes from FRED economic data. This map plots market prices instead — stock momentum (SPY + XLI, 13-week change) against the TIPS-to-Treasury ratio (TIP / IEF, 13-week change) — because that is the ${dates.length.toLocaleString()}-week history the Markov forecast is trained on. On this map the current state is Q${scatterMeta.marketCurrentQuadrant} ${getQuadrantShortName(scatterMeta.marketCurrentQuadrant)}.`
     : 'This map and the current classification both use market prices: stock momentum (SPY + XLI) against the TIPS-to-Treasury ratio (TIP / IEF).'
@@ -1611,13 +1703,18 @@ function QuadrantTab({ pf }) {
           border: `2px solid ${QUAD_COLORS[data.current_quadrant]}`,
           borderRadius: 10, padding: '0.75rem 1.5rem', textAlign: 'center',
         }}>
-          <div style={{ fontSize: '0.7rem', color: 'var(--text-dim-2)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 1 }}>Current Quadrant</div>
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-dim-2)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 1 }}>
+            Current Quadrant <SourceTag kind={headlineSource} style={{ marginLeft: 6 }} />
+          </div>
           <div style={{ fontSize: '1.4rem', fontWeight: 700, color: QUAD_COLORS[data.current_quadrant] }}>
             Q{data.current_quadrant} - {data.current_quadrant_name}
           </div>
         </div>
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.75rem 1.25rem' }}>
-          <div style={{ fontSize: '0.7rem', color: 'var(--text-dim-2)', marginBottom: 4 }}>Confidence (Self-Transition)</div>
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-dim-2)', marginBottom: 4 }}>
+            {statesAligned ? '' : 'Market '}Q{transitionAnchorQuadrant} {getQuadrantShortName(transitionAnchorQuadrant)} — Stay Next Week
+            <SourceTag kind="market" style={{ marginLeft: 6 }} />
+          </div>
           <div style={{ fontSize: '1.2rem', fontWeight: 700, color: data.confidence_pct >= 50 ? 'var(--p-4caf50)' : data.confidence_pct >= 30 ? 'var(--p-ff9800)' : 'var(--neg-2)' }}>
             {data.confidence_pct}%
           </div>
@@ -1625,6 +1722,7 @@ function QuadrantTab({ pf }) {
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.75rem 1.25rem' }}>
           <div style={{ fontSize: '0.7rem', color: 'var(--text-dim-2)', marginBottom: 4 }}>
             Growth {data.classification_source === 'FRED' ? 'Z-Score' : 'Momentum'}
+            <SourceTag kind={headlineSource} style={{ marginLeft: 6 }} />
           </div>
           <div style={{ fontSize: '1.1rem', fontWeight: 600, color: data.growth_score > 0 ? 'var(--p-4caf50)' : 'var(--neg-2)' }}>
             {data.growth_score > 0 ? 'Up' : 'Down'} {data.growth_score.toFixed(2)}{data.classification_source !== 'FRED' ? '%' : ''}
@@ -1633,6 +1731,7 @@ function QuadrantTab({ pf }) {
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.75rem 1.25rem' }}>
           <div style={{ fontSize: '0.7rem', color: 'var(--text-dim-2)', marginBottom: 4 }}>
             Inflation {data.classification_source === 'FRED' ? 'Z-Score' : 'Momentum'}
+            <SourceTag kind={headlineSource} style={{ marginLeft: 6 }} />
           </div>
           <div style={{ fontSize: '1.1rem', fontWeight: 600, color: data.inflation_score > 0 ? 'var(--neg-2)' : 'var(--p-4caf50)' }}>
             {data.inflation_score > 0 ? 'Up' : 'Down'} {data.inflation_score.toFixed(2)}{data.classification_source !== 'FRED' ? '%' : ''}
@@ -1646,13 +1745,17 @@ function QuadrantTab({ pf }) {
       <div className="card" style={{ padding: '0.7rem 1rem', marginBottom: '1rem', background: 'var(--p-10192b)', border: '1px solid var(--p-1d3357)' }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
           <div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-dim-2)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>Macro Classification</div>
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-dim-2)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
+              Macro Classification <SourceTag kind={headlineSource} style={{ marginLeft: 6 }} />
+            </div>
             <div style={{ fontSize: '0.9rem', color: 'var(--text-strong)', fontWeight: 600 }}>
               Q{currentQuadrant} {data.current_quadrant_name} via {data.classification_source}
             </div>
           </div>
           <div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-dim-2)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>Transition Engine</div>
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-dim-2)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
+              Transition Engine <SourceTag kind="market" style={{ marginLeft: 6 }} />
+            </div>
             <div style={{ fontSize: '0.9rem', color: 'var(--text-strong)', fontWeight: 600 }}>
               Q{transitionAnchorQuadrant} {getQuadrantShortName(transitionAnchorQuadrant)} market anchor
             </div>
@@ -1666,12 +1769,113 @@ function QuadrantTab({ pf }) {
         </div>
       </div>
 
+      {/* How to read this page (collapsed by default) */}
+      <details className="card" style={{ padding: '0.6rem 1rem', marginBottom: '1rem', borderLeft: '3px solid var(--accent-2)' }}>
+        <summary style={{ cursor: 'pointer', color: 'var(--accent-2)', fontWeight: 600, fontSize: '0.85rem' }}>
+          How to read this page — economic data vs. market prices
+        </summary>
+        <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+          <p style={{ margin: '0 0 0.6rem' }}>
+            This page measures growth and inflation two ways, so it can land in two different quadrants.
+            When they differ, <strong>State Alignment</strong> shows <strong>Mixed Signal</strong>. Every card and
+            section on the page carries a tag saying which side it comes from:{' '}
+            <SourceTag kind="econ" /> for the headline and <SourceTag kind="market" /> for the map and forecast.
+          </p>
+          {data.classification_source === 'FRED' ? (
+            <div style={{ overflowX: 'auto', marginBottom: '0.6rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                    <th style={{ textAlign: 'left', padding: '4px 8px', color: 'var(--text-dim-2)', fontWeight: 600 }}></th>
+                    <th style={{ textAlign: 'left', padding: '4px 8px', color: 'var(--text-strong)', fontWeight: 600 }}>
+                      <SourceTag kind="econ" style={{ marginRight: 6 }} />Headline
+                    </th>
+                    <th style={{ textAlign: 'left', padding: '4px 8px', color: 'var(--text-strong)', fontWeight: 600 }}>
+                      <SourceTag kind="market" style={{ marginRight: 6 }} />Map &amp; forecast
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ['Source', 'FRED economic data', 'Market prices'],
+                    ['Growth', 'Payrolls, industrial production, housing starts, jobless claims, unemployment', 'Stock momentum (SPY + XLI, 13-week change)'],
+                    ['Inflation', 'CPI and Core CPI', 'TIPS vs. Treasuries (TIP / IEF, 13-week change)'],
+                    ['Units', 'Z-scores: how unusual the recent change is', '% change'],
+                    ['Updated', 'Monthly, released with a lag', 'Weekly'],
+                    ['Map', `Economic Data Map (monthly${fredMap ? `, ${fredMap.count.toLocaleString()} months` : ''})`, `Market Price Map (weekly${dates.length ? `, ${dates.length.toLocaleString()} weeks` : ''})`],
+                    ['Used for', 'The headline quadrant', 'The forecast: learned from the Market Price Map’s weekly history'],
+                    [
+                      'Today',
+                      `Q${currentQuadrant} ${getQuadrantShortName(currentQuadrant)} (growth ${Number(data.growth_score).toFixed(2)}, inflation ${Number(data.inflation_score).toFixed(2)})`,
+                      `Q${transitionAnchorQuadrant} ${getQuadrantShortName(transitionAnchorQuadrant)} (stocks ${Number(data.market_growth_score ?? 0).toFixed(1)}%, TIP / IEF ${Number(data.market_inflation_score ?? 0).toFixed(1)}%)`,
+                    ],
+                  ].map(([label, headline, market]) => (
+                    <tr key={label} style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                      <td style={{ padding: '4px 8px', color: 'var(--text-dim-2)', whiteSpace: 'nowrap' }}>{label}</td>
+                      <td style={{ padding: '4px 8px' }}>{headline}</td>
+                      <td style={{ padding: '4px 8px' }}>{market}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p style={{ margin: '0 0 0.6rem' }}>
+              Without a FRED key, the headline and the forecast both use market prices, so they always agree.
+            </p>
+          )}
+          <p style={{ margin: '0 0 0.6rem' }}>
+            In plain terms, the headline describes what the economy <strong>has been doing</strong>; the market side
+            shows what markets are <strong>pricing now</strong>. Markets usually move first, so a Mixed Signal often
+            means markets are betting the economic data is about to turn.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.5rem 1.5rem' }}>
+            <div>
+              <div style={{ color: 'var(--text-strong)', fontWeight: 600, marginBottom: 2 }}>
+                <SourceTag kind="econ" style={{ marginRight: 6 }} />Headline
+              </div>
+              <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
+                <li>Current Quadrant</li>
+                <li>Growth and Inflation Z-Score cards</li>
+                <li>Macro Classification</li>
+                <li>FRED Economic Indicators section</li>
+                <li>Economic Data Map</li>
+                <li>The quadrant named on the Regime Change badge</li>
+              </ul>
+            </div>
+            <div>
+              <div style={{ color: 'var(--text-strong)', fontWeight: 600, marginBottom: 2 }}>
+                <SourceTag kind="market" style={{ marginRight: 6 }} />Map &amp; forecast
+              </div>
+              <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
+                <li>The &ldquo;Stay Next Week&rdquo; card (chance markets stay in their quadrant)</li>
+                <li>Transition Engine</li>
+                <li>Market Growth Trend, Market Inflation Trend and Primary Risk</li>
+                <li>Market Price Map</li>
+                <li>This Week&rsquo;s Outlook, Transition Matrix, Forward Projections and Markov Chain Transition</li>
+                <li>Historical Regime Distribution and Model Accuracy</li>
+              </ul>
+            </div>
+          </div>
+          <p style={{ margin: '0.6rem 0 0' }}>
+            The two sides get separate maps because their axes use different units (Z-scores vs. % changes): the
+            Economic Data Map plots the headline, and the Market Price Map plots market prices.
+            {agreement && (
+              <> Since {agreement.since.slice(0, 4)} they have shown the same quadrant in {agreement.agree_pct}% of
+              months, so a Mixed Signal is common, not unusual.</>
+            )}
+          </p>
+        </div>
+      </details>
+
       {/* FRED Economic Indicators */}
       {fredDisplay && (() => {
         return (
           <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-              <h3 style={{ color: 'var(--accent-2)', margin: 0, fontSize: '1rem' }}>FRED Economic Indicators (Z-Scores)</h3>
+              <h3 style={{ color: 'var(--accent-2)', margin: 0, fontSize: '1rem' }}>
+                FRED Economic Indicators (Z-Scores) <SourceTag kind="econ" style={{ marginLeft: 8 }} />
+              </h3>
               <span style={{ fontSize: '0.7rem', color: 'var(--p-666)', background: 'var(--p-0e1525)', padding: '2px 8px', borderRadius: 4 }}>
                 Source: {data.classification_source || 'FRED'} | {entries.length} indicators via FRED API
               </span>
@@ -1819,23 +2023,24 @@ function QuadrantTab({ pf }) {
               </span>
             </div>
 
-            <div style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <SourceTag kind="market" />
               <div style={{ background: 'var(--p-0e1525)', borderRadius: 6, padding: '0.5rem 0.75rem', fontSize: '0.8rem' }}>
-                <span style={{ color: 'var(--text-dim-2)' }}>Growth Trend: </span>
+                <span style={{ color: 'var(--text-dim-2)' }}>Market Growth Trend: </span>
                 <span style={{ color: interp.growth_trend === 'accelerating' ? 'var(--p-4caf50)' : interp.growth_trend === 'decelerating' ? 'var(--neg-2)' : 'var(--p-ff9800)', fontWeight: 600 }}>
                   {interp.growth_trend.charAt(0).toUpperCase() + interp.growth_trend.slice(1)}
                 </span>
                 <span style={{ color: 'var(--p-666)', marginLeft: 6 }}>({interp.growth_delta_4w >= 0 ? '+' : ''}{interp.growth_delta_4w.toFixed(2)}% / 4wk)</span>
               </div>
               <div style={{ background: 'var(--p-0e1525)', borderRadius: 6, padding: '0.5rem 0.75rem', fontSize: '0.8rem' }}>
-                <span style={{ color: 'var(--text-dim-2)' }}>Inflation Trend: </span>
+                <span style={{ color: 'var(--text-dim-2)' }}>Market Inflation Trend: </span>
                 <span style={{ color: interp.inflation_trend === 'accelerating' ? 'var(--neg-2)' : interp.inflation_trend === 'decelerating' ? 'var(--p-4caf50)' : 'var(--p-ff9800)', fontWeight: 600 }}>
                   {interp.inflation_trend.charAt(0).toUpperCase() + interp.inflation_trend.slice(1)}
                 </span>
                 <span style={{ color: 'var(--p-666)', marginLeft: 6 }}>({interp.inflation_delta_4w >= 0 ? '+' : ''}{interp.inflation_delta_4w.toFixed(2)}% / 4wk)</span>
               </div>
               <div style={{ background: 'var(--p-0e1525)', borderRadius: 6, padding: '0.5rem 0.75rem', fontSize: '0.8rem' }}>
-                <span style={{ color: 'var(--text-dim-2)' }}>Primary Risk: </span>
+                <span style={{ color: 'var(--text-dim-2)' }}>Primary Risk from Q{transitionAnchorQuadrant}: </span>
                 <span style={{ color: QUAD_COLORS[interp.primary_risk_quad], fontWeight: 600 }}>
                   Q{interp.primary_risk_quad} {interp.primary_risk_name} ({interp.primary_risk_pct}%)
                 </span>
@@ -1852,9 +2057,51 @@ function QuadrantTab({ pf }) {
         )
       })()}
 
-      {/* 2x2 Quadrant Scatter Chart */}
+      {/* Economic-data (FRED) quadrant map */}
+      {fredMap && (
+        <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
+          <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
+            Economic Data Map (Monthly, {fredMap.firstYear}–{fredMap.lastYear}) <SourceTag kind="econ" style={{ marginLeft: 8 }} />
+          </h3>
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', margin: '0 0 0.75rem' }}>
+            The headline&rsquo;s growth and inflation composites (the same FRED scores as the top cards), one point
+            per month for {fredMap.count.toLocaleString()} months. The line traces the last 12 months into{' '}
+            <strong>NOW</strong>, today&rsquo;s headline (Q{fredMap.nowQuadrant} {getQuadrantShortName(fredMap.nowQuadrant)}),
+            which uses each indicator&rsquo;s latest reading even when they come from different months.
+            {agreement && (
+              <> Since {agreement.since.slice(0, 4)}, this map and the Market Price Map below were in the same quadrant
+              in <strong>{agreement.agree_pct}%</strong> of {agreement.months} months (random chance would be about 25%).</>
+            )}
+          </p>
+          <Plot
+            data={fredMap.traces}
+            layout={{
+              template: 'plotly_dark',
+              paper_bgcolor: 'transparent', plot_bgcolor: '#0e1525',
+              margin: { l: 60, r: 30, t: 10, b: 50 },
+              height: 420,
+              xaxis: { title: 'Growth Momentum (Z-score, FRED)', zeroline: true, zerolinecolor: '#556', zerolinewidth: 2, gridcolor: '#1a2233', range: [fredMap.gMin, fredMap.gMax] },
+              yaxis: { title: 'Inflation Momentum (Z-score, FRED)', zeroline: true, zerolinecolor: '#556', zerolinewidth: 2, gridcolor: '#1a2233', range: [fredMap.iMin, fredMap.iMax] },
+              shapes: [
+                { type: 'rect', x0: 0, x1: fredMap.gMax + 10, y0: fredMap.iMin - 10, y1: 0, fillcolor: QUAD_BG[1], line: { width: 0 }, layer: 'below' },
+                { type: 'rect', x0: 0, x1: fredMap.gMax + 10, y0: 0, y1: fredMap.iMax + 10, fillcolor: QUAD_BG[2], line: { width: 0 }, layer: 'below' },
+                { type: 'rect', x0: fredMap.gMin - 10, x1: 0, y0: 0, y1: fredMap.iMax + 10, fillcolor: QUAD_BG[3], line: { width: 0 }, layer: 'below' },
+                { type: 'rect', x0: fredMap.gMin - 10, x1: 0, y0: fredMap.iMin - 10, y1: 0, fillcolor: QUAD_BG[4], line: { width: 0 }, layer: 'below' },
+              ],
+              annotations: fredMap.annotations,
+              showlegend: false,
+            }}
+            config={RESPONSIVE_PLOT_CONFIG}
+            style={{ width: '100%' }}
+          />
+        </div>
+      )}
+
+      {/* Market-price quadrant map (the Markov forecast's training history) */}
       <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
-        <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>{mapTitle}</h3>
+        <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
+          {mapTitle} <SourceTag kind="market" style={{ marginLeft: 8 }} />
+        </h3>
         <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', margin: '0 0 0.75rem' }}>
           {marketHistoryNote}
         </p>
@@ -1884,7 +2131,7 @@ function QuadrantTab({ pf }) {
       {/* This Week's Outlook - current-week-specific probabilities */}
       <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
         <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
-          This Week's Outlook - Next Week Probabilities
+          This Week's Outlook - Next Week Probabilities <SourceTag kind="market" style={{ marginLeft: 8 }} />
         </h3>
         <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', marginBottom: '0.75rem' }}>
           {transitionEngineNote}
@@ -1942,7 +2189,7 @@ function QuadrantTab({ pf }) {
         {/* Transition Matrix (Historical Baseline) */}
         <div className="card" style={{ padding: '0.75rem 1rem' }}>
           <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
-            Historical Transition Matrix (Weekly Probabilities)
+            Historical Transition Matrix (Weekly Probabilities) <SourceTag kind="market" style={{ marginLeft: 8 }} />
           </h3>
           <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', marginBottom: '0.5rem' }}>
             Based on {data.total_observations} weekly observations - {'>'} indicates the transition anchor state
@@ -1975,7 +2222,7 @@ function QuadrantTab({ pf }) {
         {/* Forward Projections */}
         <div className="card" style={{ padding: '0.75rem 1rem' }}>
           <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
-            Forward Projections (from Q{transitionAnchorQuadrant})
+            Forward Projections (from Q{transitionAnchorQuadrant}) <SourceTag kind="market" style={{ marginLeft: 8 }} />
           </h3>
           {/* 2-Month Forecast Hero */}
           {proj['8_week'] && (
@@ -2076,7 +2323,7 @@ function QuadrantTab({ pf }) {
         {/* Where We're Headed */}
         <div className="card" style={{ padding: '0.75rem 1rem' }}>
           <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.75rem', fontSize: '1rem' }}>
-            Markov Chain Transition (from Q{transitionAnchorQuadrant} {transitionAnchorName})
+            Markov Chain Transition (from Q{transitionAnchorQuadrant} {transitionAnchorName}) <SourceTag kind="market" style={{ marginLeft: 8 }} />
           </h3>
           {QUAD_IDS.map(q => {
             const prob = (tm[transitionAnchorQuadrant - 1]?.[q - 1] || 0) * 100
@@ -2163,7 +2410,9 @@ function QuadrantTab({ pf }) {
 
       {/* Regime Distribution */}
       <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
-        <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>Historical Regime Distribution</h3>
+        <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
+          Historical Regime Distribution <SourceTag kind="market" style={{ marginLeft: 8 }} />
+        </h3>
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
           {QUAD_IDS.map(q => {
             const d = data.regime_distribution?.[`Q${q}`] || {}
@@ -2185,7 +2434,7 @@ function QuadrantTab({ pf }) {
       {/* Brier Score - Model Accuracy Tracker */}
       <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
         <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.5rem', fontSize: '1rem' }}>
-          Model Accuracy - Brier Score
+          Model Accuracy - Brier Score <SourceTag kind="market" style={{ marginLeft: 8 }} />
         </h3>
         <div style={{ fontSize: '0.75rem', color: 'var(--text-dim-2)', marginBottom: '0.75rem', lineHeight: 1.5, background: 'var(--p-0e1525)', padding: '0.5rem 0.75rem', borderRadius: 6 }}>
           <p style={{ margin: '0 0 0.4rem' }}>
