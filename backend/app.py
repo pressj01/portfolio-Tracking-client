@@ -64974,14 +64974,23 @@ def portfolio_drip_ledger():
 
 # FRED series configuration for regime classification
 # transform: "roc_3m" = 3-month rate-of-change then Z-score; "level" = Z-score raw value
+# Growth uses DIRECTION transforms (is growth accelerating or decelerating?),
+# not levels. A level Z-score compares today with the 2000+ average, so a 4.1%
+# unemployment rate scores as "strong growth" next to 2009/2020 even while it
+# is rising. The quadrant framework asks about the rate of change, so:
+#   "yoy_accel"  = YoY % change now minus YoY % change 3 months ago (pp)
+#   "chg_3m"     = change in the raw value over 3 months (e.g. unemployment pp)
+#   "ma4_roc_13w"= % change of the 4-week average over 13 weeks (weekly series)
+# Direction transforms are scored with a robust Z (median / MAD) so the 2020
+# spike does not flatten every other reading toward zero.
 # invert: True = negate Z-score (higher raw value = worse for that category)
 FRED_SERIES_CONFIG = {
-    # Growth indicators
-    "Industrial Production": {"id": "INDPRO",        "category": "growth",    "transform": "roc_3m"},
-    "Housing Starts":        {"id": "HOUST",         "category": "growth",    "transform": "roc_3m"},
-    "Nonfarm Payrolls":      {"id": "PAYEMS",        "category": "growth",    "transform": "roc_3m"},
-    "Jobless Claims":        {"id": "ICSA",          "category": "growth",    "transform": "level", "invert": True},
-    "Unemployment Rate":     {"id": "UNRATE",        "category": "growth",    "transform": "level", "invert": True},
+    # Growth indicators (direction-based)
+    "Industrial Production": {"id": "INDPRO",        "category": "growth",    "transform": "yoy_accel"},
+    "Housing Starts":        {"id": "HOUST",         "category": "growth",    "transform": "yoy_accel"},
+    "Nonfarm Payrolls":      {"id": "PAYEMS",        "category": "growth",    "transform": "yoy_accel"},
+    "Jobless Claims":        {"id": "ICSA",          "category": "growth",    "transform": "ma4_roc_13w", "invert": True},
+    "Unemployment Rate":     {"id": "UNRATE",        "category": "growth",    "transform": "chg_3m", "invert": True},
     # Inflation indicators
     "CPI":                   {"id": "CPIAUCSL",      "category": "inflation", "transform": "roc_3m"},
     "Core CPI":              {"id": "CPILFESL",      "category": "inflation", "transform": "roc_3m"},
@@ -65063,13 +65072,30 @@ def macro_quadrant():
             if len(fred_dfs) < 3:
                 raise ValueError("Too few FRED series returned")
 
+            direction_transforms = ("yoy_accel", "chg_3m", "ma4_roc_13w")
             for name, df in fred_dfs.items():
                 cfg = FRED_SERIES_CONFIG[name]
-                if cfg["transform"] == "roc_3m":
+                transform = cfg["transform"]
+                if transform == "roc_3m":
                     df["roc_3m"] = df["value"].pct_change(3) * 100
                     series = df["roc_3m"].dropna()
                     latest_val = float(series.iloc[-1])
                     display_val = f"{latest_val:.2f}% (3m ROC)"
+                elif transform == "yoy_accel":
+                    yoy = df["value"].pct_change(12) * 100
+                    series = yoy.diff(3).dropna()
+                    latest_val = float(series.iloc[-1])
+                    yoy_now = float(yoy.dropna().iloc[-1])
+                    display_val = f"{yoy_now:.2f}% YoY ({latest_val:+.2f}pp 3m)"
+                elif transform == "chg_3m":
+                    series = df["value"].diff(3).dropna()
+                    latest_val = float(series.iloc[-1])
+                    display_val = f"{float(df['value'].iloc[-1]):.2f} ({latest_val:+.2f} 3m)"
+                elif transform == "ma4_roc_13w":
+                    ma4 = df["value"].rolling(4).mean()
+                    series = (ma4.pct_change(13) * 100).dropna()
+                    latest_val = float(series.iloc[-1])
+                    display_val = f"{float(ma4.iloc[-1]):,.0f} 4wk avg ({latest_val:+.1f}% 13w)"
                 else:
                     series = df["value"].dropna()
                     latest_val = float(series.iloc[-1])
@@ -65081,13 +65107,24 @@ def macro_quadrant():
                     else:
                         display_val = f"{latest_val:.2f}"
 
-                mean_val = float(series.mean())
-                std_val = float(series.std())
+                if transform in direction_transforms:
+                    # Robust Z: median / MAD, clipped, so the 2020 spike
+                    # doesn't swamp the scale for every other reading.
+                    mean_val = float(series.median())
+                    mad = float((series - mean_val).abs().median())
+                    std_val = 1.4826 * mad if mad > 0 else float(series.std())
+                else:
+                    mean_val = float(series.mean())
+                    std_val = float(series.std())
                 z = (latest_val - mean_val) / std_val if std_val > 0 else 0.0
 
                 # Previous value and Z-score for trend comparison
                 prev_val = float(series.iloc[-2]) if len(series) >= 2 else latest_val
                 prev_z = (prev_val - mean_val) / std_val if std_val > 0 else 0.0
+
+                if transform in direction_transforms:
+                    z = max(-4.0, min(4.0, z))
+                    prev_z = max(-4.0, min(4.0, prev_z))
 
                 # Invert Z-score for indicators where higher = worse
                 if cfg.get("invert"):
@@ -65098,8 +65135,12 @@ def macro_quadrant():
                              "Elevated" if abs(z) > 1 else "Normal")
 
                 # Format previous display value
-                if cfg["transform"] == "roc_3m":
+                if transform == "roc_3m":
                     prev_display = f"{prev_val:.2f}%"
+                elif transform == "yoy_accel" or transform == "chg_3m":
+                    prev_display = f"{prev_val:+.2f}"
+                elif transform == "ma4_roc_13w":
+                    prev_display = f"{prev_val:+.1f}%"
                 elif name == "Jobless Claims":
                     prev_display = f"{prev_val:,.0f}"
                 elif name == "Nonfarm Payrolls":
@@ -65109,8 +65150,14 @@ def macro_quadrant():
 
                 # Direction logic
                 raw_change = latest_val - prev_val
-                if cfg["transform"] == "roc_3m":
+                if transform == "roc_3m":
                     direction = "Rising" if latest_val > 0 else "Falling"
+                elif transform in direction_transforms:
+                    # The signal itself is a change: its sign is the direction.
+                    if cfg.get("invert"):
+                        direction = "Improving" if latest_val < 0 else ("Worsening" if latest_val > 0 else "Stable")
+                    else:
+                        direction = "Accelerating" if latest_val > 0 else ("Decelerating" if latest_val < 0 else "Stable")
                 else:
                     if cfg.get("invert"):
                         direction = "Improving" if raw_change < 0 else ("Worsening" if raw_change > 0 else "Stable")
@@ -65296,30 +65343,23 @@ def macro_quadrant():
             conditional_row = static_anchor_row.tolist()
             use_conditional = False
 
-        # Further adjust conditional row using FRED Z-score mean-reversion
-        # If FRED growth Z is high (>1.0), increase probability of moving to
-        # quadrants where growth is DOWN (Q3, Q4) — mean reversion pressure
+        # Further adjust conditional row using FRED growth MOMENTUM.
+        # The growth Z is direction-based (accelerating > 0, decelerating < 0),
+        # so a strong reading argues for the market-proxy state moving toward
+        # the matching growth side — momentum, not mean reversion.
         adjusted_row = list(conditional_row)
         if fred_ok and fred_growth_z is not None:
-            # Mean-reversion adjustment factor
-            # Higher Z → stronger pull toward opposite-growth quadrants
-            if fred_growth_z > 1.0 and transition_anchor_quad in (1, 2):
-                # Growth is elevated in a growth-UP quad → risk of Q3/Q4
-                reversion_strength = min((fred_growth_z - 1.0) * 0.15, 0.25)
-                # Move probability from self → growth-DOWN quads
+            if fred_growth_z < -1.0 and transition_anchor_quad in (1, 2):
+                # Macro growth decelerating while markets still price growth-UP
+                # → risk of the growth-DOWN counterpart (Q1→Q4, Q2→Q3).
+                momentum_strength = min((abs(fred_growth_z) - 1.0) * 0.15, 0.25)
+                adjusted_row[transition_anchor_quad - 1] -= momentum_strength
                 if transition_anchor_quad == 2:  # Reflation
-                    # Risk: Q3 (Stagflation) if inflation stays, Q4 if both fall
-                    shift_to_q3 = reversion_strength * 0.75
-                    shift_to_q4 = reversion_strength * 0.25
-                    adjusted_row[transition_anchor_quad - 1] -= reversion_strength
-                    adjusted_row[2] += shift_to_q3  # Q3
-                    adjusted_row[3] += shift_to_q4  # Q4
-                elif transition_anchor_quad == 1:  # Goldilocks
-                    shift_to_q4 = reversion_strength * 0.75
-                    shift_to_q2 = reversion_strength * 0.25
-                    adjusted_row[transition_anchor_quad - 1] -= reversion_strength
-                    adjusted_row[3] += shift_to_q4
-                    adjusted_row[1] += shift_to_q2
+                    adjusted_row[2] += momentum_strength * 0.75  # Q3
+                    adjusted_row[3] += momentum_strength * 0.25  # Q4
+                else:  # Goldilocks
+                    adjusted_row[3] += momentum_strength * 0.75  # Q4
+                    adjusted_row[2] += momentum_strength * 0.25  # Q3
 
             if fred_inflation_z is not None and fred_inflation_z > 1.0 and transition_anchor_quad in (1, 4):
                 # Inflation rising in a low-inflation quad → risk of Q2/Q3
@@ -65331,15 +65371,16 @@ def macro_quadrant():
                     adjusted_row[transition_anchor_quad - 1] -= reversion_strength
                     adjusted_row[2] += reversion_strength  # Q3
 
-            if fred_growth_z < -1.0 and transition_anchor_quad in (3, 4):
-                # Growth depressed → risk of recovery to Q1/Q2
-                reversion_strength = min((abs(fred_growth_z) - 1.0) * 0.15, 0.25)
+            if fred_growth_z > 1.0 and transition_anchor_quad in (3, 4):
+                # Macro growth re-accelerating while markets price growth-DOWN
+                # → chance of recovery to the growth-UP counterpart.
+                momentum_strength = min((fred_growth_z - 1.0) * 0.15, 0.25)
                 if transition_anchor_quad == 3:
-                    adjusted_row[transition_anchor_quad - 1] -= reversion_strength
-                    adjusted_row[1] += reversion_strength  # Q2
+                    adjusted_row[transition_anchor_quad - 1] -= momentum_strength
+                    adjusted_row[1] += momentum_strength  # Q2
                 elif transition_anchor_quad == 4:
-                    adjusted_row[transition_anchor_quad - 1] -= reversion_strength
-                    adjusted_row[0] += reversion_strength  # Q1
+                    adjusted_row[transition_anchor_quad - 1] -= momentum_strength
+                    adjusted_row[0] += momentum_strength  # Q1
 
         # ── Financial conditions adjustments ──
         # HY credit spreads widening → stress building → favor downside quadrants
@@ -65543,15 +65584,15 @@ def macro_quadrant():
 
             # Growth composite analysis
             n_growth = len([v for v in fred_indicators.values() if v["category"] == "growth"])
-            if fred_growth_z is not None and fred_growth_z > 1.5:
+            if fred_growth_z is not None and fred_growth_z > 1.0:
                 direction_parts.append(
-                    f"Growth composite Z-score ({fred_growth_z:.2f}, avg of {n_growth} indicators) is elevated — "
-                    f"historical mean reversion suggests growth may decelerate."
+                    f"Growth momentum Z-score ({fred_growth_z:.2f}, avg of {n_growth} indicators) shows growth "
+                    f"clearly re-accelerating."
                 )
             elif fred_growth_z is not None and fred_growth_z < -1.0:
                 direction_parts.append(
-                    f"Growth composite Z-score ({fred_growth_z:.2f}, avg of {n_growth} indicators) is depressed — "
-                    f"potential for recovery/bounce."
+                    f"Growth momentum Z-score ({fred_growth_z:.2f}, avg of {n_growth} indicators) shows growth "
+                    f"clearly decelerating — the growth-down quadrants (Q3/Q4) are favoured."
                 )
 
             # Inflation composite analysis
@@ -65595,12 +65636,13 @@ def macro_quadrant():
                 direction_parts.append(f"Market growth momentum is decelerating ({g_delta:+.2f}% over 4 weeks). If growth turns negative while inflation persists, the market shifts to Q3 (Stagflation).")
             if i_accel == "decelerating":
                 direction_parts.append(f"Inflation momentum is cooling ({i_delta:+.2f}%), which could mean a favorable shift to Q1 (Goldilocks) if growth holds.")
-            if fred_ok and fred_growth_z is not None and fred_growth_z > 0 and fred_growth_z < 0.5 and fred_inflation_z > 1.0:
+            if (fred_ok and fred_growth_z is not None and fred_growth_z < 0
+                    and fred_inflation_z is not None and fred_inflation_z > 1.0):
                 direction_parts.append(
-                    f"Growth Z-score ({fred_growth_z:.2f}) is weakening while "
+                    f"Macro growth is decelerating (Z {fred_growth_z:.2f}) while "
                     f"inflation Z-score ({fred_inflation_z:.2f}) remains elevated — "
                     f"high probability of a shift toward Q3 (Stagflation) if "
-                    f"growth continues to mean-revert."
+                    f"growth keeps slowing."
                 )
         elif transition_anchor_quad == 3:  # Stagflation
             if g_accel == "accelerating":
