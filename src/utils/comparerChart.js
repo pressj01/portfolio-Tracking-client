@@ -10,7 +10,7 @@ import {
   comparerLogHoverData,
   comparerReturnModeLabel,
   comparerSeriesColor,
-  computeBlendTrace,
+  rebasedComparerTrace,
   selectComparerTraces,
   shiftColorForReinvest,
   shouldUseComparerLogScale,
@@ -353,17 +353,17 @@ export function buildComparerChart({
     const divRatio = series.div_ratio
     selectComparerTraces(traceMap, returnMode, effectiveReinvest).forEach(([key, rawValues]) => {
       // Rebuild the blend line locally for the live slider % (exact, not an
-      // approximation) so dragging Reinvest never refetches the chart.
-      const values = key === 'blend'
-        ? (computeBlendTrace(traceMap.price, divRatio, effectiveReinvest / 100) || rawValues)
-        : rawValues
+      // approximation) so dragging Reinvest never refetches the chart. The
+      // cash-holding lines (Price + Divs, blend) start their walk at the first
+      // visible point so dividends paid before the window stay out of the base.
+      const baseIdx = firstVisibleIndex(dates, visibleStart, visibleEnd)
+      const values = rebasedComparerTrace(key, rawValues, traceMap, divRatio, effectiveReinvest, baseIdx)
       // In Total Return / Both, a partial reinvest shows the blend as the
       // headline line — solid like full DRIP, tinted so it still reads as
       // this fund's line.
       const blendAsTotal = key === 'blend' && ['total', 'both'].includes(returnMode)
       const color = blendAsTotal && !isDimmed ? shiftColorForReinvest(baseColor, effectiveReinvest) : baseColor
       const style = blendAsTotal ? TRACE_STYLES.total : (TRACE_STYLES[key] || TRACE_STYLES.total)
-      const baseIdx = firstVisibleIndex(dates, visibleStart, visibleEnd)
       const base = Number(baseIdx >= 0 ? values?.[baseIdx] : values?.[0])
       const normalized = base ? values.map(v => v / base * 100 * growthScale) : values
       const returnValues = normalized.map(v => Number(v) / growthScale - 100)

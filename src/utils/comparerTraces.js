@@ -80,7 +80,14 @@ export function shiftColorForReinvest(hex, reinvestPct = 100) {
 // ships alongside it. This is an exact reproduction of the server's
 // _blend_price_drip walk, so moving the Reinvest slider is a local recompute
 // (no refetch, no chart blink) instead of another market-data round-trip.
-export function computeBlendTrace(priceTrace = [], divRatio = [], frac = 1) {
+//
+// `fromIndex` starts the walk at a later point: dividends on or before it are
+// ignored. The chart rebases every line to its first visible date, which only
+// works for a purely multiplicative line. A line that holds dividends as cash
+// (Price + Divs, partial reinvest) carries any cash paid before the window
+// into its base, so rebasing it by division understates the return (KO's
+// Nov 30, 2023 payment cut a 3Y Price + Divs $10K from $17,384 to $17,327).
+export function computeBlendTrace(priceTrace = [], divRatio = [], frac = 1, fromIndex = -1) {
   const f = Math.max(0, Math.min(1, Number(frac)))
   if (!Array.isArray(priceTrace) || !priceTrace.length || !Array.isArray(divRatio) || !divRatio.length) {
     return null
@@ -90,14 +97,23 @@ export function computeBlendTrace(priceTrace = [], divRatio = [], frac = 1) {
   const out = new Array(priceTrace.length)
   for (let i = 0; i < priceTrace.length; i += 1) {
     const p = Number(priceTrace[i])
-    const y = Number(divRatio[i]) || 0
+    const y = i > fromIndex ? (Number(divRatio[i]) || 0) : 0
     if (y > 0 && Number.isFinite(p)) {
       cash += y * p * shares * (1 - f)
       shares += y * shares * f
     }
-    out[i] = Number((shares * p + cash).toFixed(4))
+    out[i] = Number((shares * p + cash).toFixed(8))
   }
   return out
+}
+
+// The cash-holding lines rebuilt from the chart's first visible point, so
+// rebasing them there by division is exact. Other lines, or a bundle without
+// per-point dividend ratios, come back unchanged.
+export function rebasedComparerTrace(key, values, traceMap = {}, divRatio = [], reinvestPct = 100, baseIdx = -1) {
+  if (key !== 'pricediv' && key !== 'blend') return values
+  const frac = key === 'pricediv' ? 0 : Number(reinvestPct) / 100
+  return computeBlendTrace(traceMap.price, divRatio, frac, baseIdx) || values
 }
 
 // Reconstruct dollar closes for Actual Price mode. Prefer the un-normalized
