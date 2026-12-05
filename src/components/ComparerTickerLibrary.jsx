@@ -68,10 +68,10 @@ export default function ComparerTickerLibrary({
 
   const unsavedCount = symbols.filter(symbol => !savedTickers.includes(symbol)).length
   const entries = useMemo(() => {
-    if (panel === 'saved') {
-      return savedTickers.map(ticker => ({ ticker, description: '', categories: [], current_value: null }))
-    }
-    return portfolioHoldings
+    const rows = panel === 'saved'
+      ? savedTickers.map(ticker => ({ ticker, description: '', categories: [], current_value: null }))
+      : portfolioHoldings
+    return [...rows].sort((a, b) => a.ticker.localeCompare(b.ticker))
   }, [panel, portfolioHoldings, savedTickers])
 
   const visibleEntries = useMemo(() => {
