@@ -9,7 +9,9 @@ import {
   carryOverNote,
   copyChangeNote,
   readCarrySelection,
+  readExcludedCarryTargets,
   rememberCarrySelection,
+  rememberExcludedCarryTargets,
   seedCarrySelections,
 } from '../utils/cashFlowCarryOver'
 
@@ -115,7 +117,7 @@ function SummaryTile({ label, value, sub, detail, tone = '' }) {
   )
 }
 
-function CarryOverField({ carry, selected, onToggle, scopeName, isAggregate }) {
+function CarryOverField({ carry, selected, onToggle, excluded, onToggleExcluded, scopeName, isAggregate }) {
   if (!carry) return null
   if (carry.source_profile_id == null) {
     return (
@@ -128,39 +130,66 @@ function CarryOverField({ carry, selected, onToggle, scopeName, isAggregate }) {
   }
   if (!carry.targets.length) return null
   const open = carry.targets.filter(target => target.state === 'open')
+  const visible = open.filter(target => !excluded.includes(target.profile_id))
   const shared = carry.targets.filter(target => target.state === 'shared')
   const borrowed = carry.targets.filter(target => target.state === 'borrowed')
   return (
-    <fieldset className="cf-carry">
-      <legend>Also add to your other portfolios</legend>
-      {open.length > 0 && (
-        <div className="cf-carry-options">
-          {open.map(target => (
-            <label key={target.profile_id}>
-              <input
-                type="checkbox"
-                checked={selected.includes(target.profile_id)}
-                onChange={() => onToggle(target.profile_id)}
-              />
-              <span>{target.name}</span>
-            </label>
-          ))}
-        </div>
-      )}
-      {shared.length > 0 && (
-        <small>Already show this plan&apos;s entries: {shared.map(target => target.name).join(', ')}.</small>
-      )}
-      {borrowed.length > 0 && (
+    <details className="cf-carry" open>
+      <summary className="cf-carry-summary">
+        Also add to your other portfolios <span>({selected.length} selected)</span>
+      </summary>
+      <div className="cf-carry-content">
+        {visible.length > 0 && (
+          <div className="cf-carry-options" role="group" aria-label="Portfolios to copy this expense to">
+            {visible.map(target => (
+              <label key={target.profile_id}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(target.profile_id)}
+                  onChange={() => onToggle(target.profile_id)}
+                />
+                <span>{target.name}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        {shared.length > 0 && (
+          <small>Already show this plan&apos;s entries: {shared.map(target => target.name).join(', ')}.</small>
+        )}
+        {borrowed.length > 0 && (
+          <small>
+            Follow another plan, so add it there:{' '}
+            {borrowed.map(target => `${target.name} (${target.source_label})`).join(', ')}.
+          </small>
+        )}
+        {open.length > 0 && (
+          <details className="cf-carry-manage">
+            <summary>Manage portfolio list</summary>
+            <ul>
+              {open.map(target => {
+                const action = excluded.includes(target.profile_id) ? 'Restore' : 'Remove'
+                return (
+                  <li key={target.profile_id}>
+                    <span>{target.name}</span>
+                    <button
+                      type="button"
+                      aria-label={action + ' ' + target.name}
+                      onClick={() => onToggleExcluded(target.profile_id)}
+                    >
+                      {action}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </details>
+        )}
         <small>
-          Follow another plan, so add it there:{' '}
-          {borrowed.map(target => `${target.name} (${target.source_label})`).join(', ')}.
+          Only portfolios marked User-owned in Manage Portfolios are eligible. Your selections are remembered.
+          When you later edit or delete a copy, you choose which of the others change with it.
         </small>
-      )}
-      <small>
-        Only portfolios marked User-owned in Manage Portfolios are listed. Your ticks are remembered.
-        When you later edit or delete a copy, you choose which of the others change with it.
-      </small>
-    </fieldset>
+      </div>
+    </details>
   )
 }
 
@@ -256,7 +285,7 @@ function ItemEditor({ kind, value, onChange, onSubmit, onCancel, saving, extra =
   // label or datalist pointing at a repeated id resolves to the other pane's
   // field.
   const uid = useId()
-  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(kind === 'income')
   const isEdit = Boolean(value.id)
   const detailsLabel = kind === 'income'
     ? 'Dates, taxes, Medicare and notes'
@@ -788,6 +817,7 @@ export default function CashFlowSustainability() {
   const [borrowed, setBorrowed] = useState(false)
   const [carry, setCarry] = useState(null)
   const [carrySelected, setCarrySelected] = useState([])
+  const [carryExcluded, setCarryExcluded] = useState(readExcludedCarryTargets)
   const [carryNote, setCarryNote] = useState('')
   const [editCopySelected, setEditCopySelected] = useState([])
   const [copyChoice, setCopyChoice] = useState(null)
@@ -944,7 +974,10 @@ export default function CashFlowSustainability() {
     setCarryNote('')
     try {
       const isEdit = Boolean(draft.id)
-      const carryTo = kind === 'expense' && !isEdit ? carrySelected : []
+      const excluded = new Set([...carryExcluded, ...readExcludedCarryTargets()])
+      const carryTo = kind === 'expense' && !isEdit
+        ? carrySelected.filter(id => !excluded.has(id))
+        : []
       const copies = kind === 'expense' && isEdit
         ? (draft.linked_copies || []).filter(copy => editCopySelected.includes(copy.id))
         : []
@@ -975,6 +1008,15 @@ export default function CashFlowSustainability() {
     } finally {
       setSaving(false)
     }
+  }
+
+  const toggleCarryExcluded = profileId => {
+    const next = carryExcluded.includes(profileId)
+      ? carryExcluded.filter(id => id !== profileId)
+      : [...carryExcluded, profileId]
+    rememberExcludedCarryTargets(next)
+    setCarryExcluded(next)
+    setCarrySelected(current => current.filter(id => id !== profileId))
   }
 
   const toggleCarry = profileId => {
@@ -1489,6 +1531,8 @@ export default function CashFlowSustainability() {
                 carry={carry}
                 selected={carrySelected}
                 onToggle={toggleCarry}
+                excluded={carryExcluded}
+                onToggleExcluded={toggleCarryExcluded}
                 scopeName={currentProfileName}
                 isAggregate={isAggregate}
               />
