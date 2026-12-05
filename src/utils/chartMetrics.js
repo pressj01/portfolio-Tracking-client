@@ -212,12 +212,37 @@ export function ttmDividendSeries(dates = [], events = []) {
   })
 }
 
+// Whether the TTM at `ms` holds a full year of payments. A young fund's
+// first TTMs hold only its first few payments, so measuring growth from one
+// would read a partial year against a full one (+287% for a monthly payer
+// whose window opens two payments after launch). Same rule as YoY: the fund
+// has made at least a year's worth of payments at its cadence. A lone
+// payment (cadence unknown) counts once it is nearly a year old.
+function makeFullYearTtmCheck(events = []) {
+  const times = events.map(event => event.t)
+  const cadence = paymentCadence(events)
+  return function isFullYear(ms) {
+    if (ms == null) return false
+    const latest = lastEventAtOrBefore(times, ms)
+    if (latest < 0) return false
+    const { count, slack } = cadence[latest]
+    if (latest < count - 1) return false
+    return count > 1 || ms - times[0] >= YEAR_MS - slack
+  }
+}
+
 // Percent change of the TTM dividend from the first date at or after
-// `startDate` that has one, so the visible window always starts at 0%.
+// `startDate` whose TTM covers a full year of payments, so the line starts
+// at 0% there and stays blank before it.
 export function dividendGrowthSeries(dates = [], events = [], startDate = null) {
   const ttm = ttmDividendSeries(dates, events)
+  const isFullYear = makeFullYearTtmCheck(events)
   const startKey = startDate ? dayKey(startDate) : null
-  const baseIndex = ttm.findIndex((value, index) => value > 0 && (!startKey || dayKey(dates[index]) >= startKey))
+  const baseIndex = ttm.findIndex((value, index) => (
+    value > 0
+    && (!startKey || dayKey(dates[index]) >= startKey)
+    && isFullYear(dayMs(dates[index]))
+  ))
   if (baseIndex < 0) return dates.map(() => null)
   const base = ttm[baseIndex]
   return ttm.map((value, index) => (index < baseIndex || value == null ? null : round((value / base - 1) * 100, 4)))
