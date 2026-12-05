@@ -42978,7 +42978,13 @@ def total_return_compare():
             price_series[t] = [_clean(v) for v in price_norm]
             d = divs[market_symbol].reindex(close.index).fillna(0) if market_symbol in divs.columns else pd.Series(0, index=close.index)
             cg = cap_gains[market_symbol].reindex(close.index).fillna(0) if market_symbol in cap_gains.columns else pd.Series(0, index=close.index)
-            pricediv_norm = ((c + (d + cg).cumsum()) / base * 100)
+            # The base close is the baseline already held going into the
+            # window, so cash paid on (or before) it is not window income —
+            # the same rule as the adjusted-close total line and the owned
+            # replay. Counting it put HCOW's 7D Price + Divs at +1.83% when
+            # the Nov 27 ex-date close was the anchor (price and total +1.01%).
+            flows = (d + cg).where(close.index > valid_close.index[0], 0)
+            pricediv_norm = ((c + flows.cumsum()) / base * 100)
             pricediv_series[t] = [_clean(v) for v in pricediv_norm]
 
             # Total return: prefer adjusted close because it captures reinvested
