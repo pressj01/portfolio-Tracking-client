@@ -175,6 +175,7 @@ from market_calendar import (
     nyse_closure_reason,
     eastern_now,
     market_has_closed,
+    nyse_session_close_hour,
 )
 from nav_history import activity_flows, build_nav_history_payload, dividend_outflows, flow_coverage_gaps
 from refresh_sessions import (
@@ -45277,13 +45278,14 @@ def _etf_screen_intraday_series(intraday_close, daily_close=None, daily_divs=Non
         bars = pd.concat([pd.Series([prior_close], index=pd.DatetimeIndex([stamp])), bars])
         has_baseline = True
 
-    # End each finished session at its official close. The last bar opens at
-    # 15:55 (5m) or 15:45 (15m) and its close is the last trade before the
-    # closing auction, so a 1D/5D line ended a few cents off the day's close
-    # (KO +0.90% instead of +0.92%). The daily download already carries the
-    # official close; once a session is over it is added at 15:59 (12:59 on a
-    # half day), the same stamp as the baseline: the chart hides 16:00-09:30,
-    # so a point at the bell itself would not be drawn.
+    # End each finished session at its official close. The last bar is at
+    # best the last trade before the closing auction (15:55 for 5m bars), and
+    # a thinly traded fund's last bar can be much earlier (HCOW's 15:40 bar
+    # put its 1D at +0.76% against an official +0.53%). The daily download
+    # already carries the official close; once the session is over by the
+    # clock (16:00, or 13:00 on an NYSE early-close day) it is added at
+    # 15:59 / 12:59, the same stamp as the baseline: the chart hides
+    # 16:00-09:30, so a point at the bell itself would not be drawn.
     if daily_close is not None and not daily_close.empty:
         official = {}
         for ts, value in daily_close.dropna().items():
@@ -45301,13 +45303,9 @@ def _etf_screen_intraday_series(intraday_close, daily_close=None, daily_divs=Non
             if day not in official or len(day_bars) == 0:
                 continue
             last_ts = day_bars.index[-1]
-            step = day_bars.index[-1] - day_bars.index[-2] if len(day_bars) > 1 else pd.Timedelta(minutes=5)
-            session_end = last_ts + step
-            # Only a bar that ends the session (16:00, or 13:00 on a half
-            # day) is followed by the close; bars that stop mid-session are
-            # a data gap, not a finished day.
-            if session_end.time() not in (datetime.time(16, 0), datetime.time(13, 0)):
-                continue
+            session_end = pd.Timestamp(datetime.datetime.combine(
+                day, datetime.time(nyse_session_close_hour(day), 0),
+            )).tz_localize(index.tz)
             close_ts = session_end - pd.Timedelta(minutes=1)
             if current >= session_end and close_ts > last_ts:
                 closes_to_add.append((close_ts, official[day]))

@@ -32,7 +32,8 @@ class IntradaySeriesTest(unittest.TestCase):
             index=pd.to_datetime(["2026-11-18", "2026-11-19", "2026-11-20"]),
         )
 
-        closes, divs = _etf_screen_intraday_series(bars, daily, pd.Series(dtype=float))
+        # Mid-session: the official close is not in yet.
+        closes, divs = _etf_screen_intraday_series(bars, daily, pd.Series(dtype=float), now=pd.Timestamp("2026-11-20 15:58", tz="America/New_York"))
 
         self.assertEqual(closes.tolist(), [100.0, 101.0, 102.0, 103.0])
         self.assertEqual(closes.index[0].strftime("%Y-%m-%d %H:%M"), "2026-11-19 15:59")
@@ -99,7 +100,7 @@ class IntradaySeriesTest(unittest.TestCase):
         self.assertEqual(round((closes.iloc[-1] / closes.iloc[0] - 1) * 100, 2), 0.92)
         self.assertEqual(len(divs), len(closes))
 
-    def test_open_or_cut_short_sessions_get_no_close_point(self):
+    def test_open_sessions_get_no_close_point(self):
         bars = self._bars(
             ["2026-12-04 15:45", "2026-12-04 15:50", "2026-12-04 15:55"],
             [95.60, 95.65, 95.70],
@@ -111,12 +112,16 @@ class IntradaySeriesTest(unittest.TestCase):
         )
         self.assertEqual(closes.iloc[-1], 95.70)
 
-        # Bars that stop mid-session are a data gap, not a finished day.
-        early = self._bars(["2026-12-04 10:00", "2026-12-04 10:05"], [95.0, 95.1])
+    def test_thinly_traded_fund_still_ends_at_its_official_close(self):
+        # HCOW, Dec 4 2026: no trade after the 15:40 bar (25.85), official
+        # close 25.791. Going by the bar left its 1D at +0.76%, not +0.53%.
+        bars = self._bars(["2026-12-04 15:30", "2026-12-04 15:40"], [25.83, 25.85])
+        daily = pd.Series([25.655, 25.791], index=pd.to_datetime(["2026-12-03", "2026-12-04"]))
         closes, _ = _etf_screen_intraday_series(
-            early, daily, now=pd.Timestamp("2026-12-04 18:00", tz="America/New_York"),
+            bars, daily, sessions=1, now=pd.Timestamp("2026-12-04 18:00", tz="America/New_York"),
         )
-        self.assertEqual(closes.index[-1].strftime("%H:%M"), "10:05")
+        self.assertEqual(closes.index[-1].strftime("%H:%M"), "15:59")
+        self.assertEqual(round((closes.iloc[-1] / closes.iloc[0] - 1) * 100, 2), 0.53)
 
     def test_half_day_session_closes_at_one(self):
         bars = self._bars(["2026-11-27 12:45", "2026-11-27 12:50", "2026-11-27 12:55"], [97.3, 97.35, 97.38])
@@ -139,13 +144,15 @@ class IntradaySeriesTest(unittest.TestCase):
             index=pd.to_datetime(["2026-11-18", "2026-11-19", "2026-11-20"]),
         )
 
-        closes, _divs = _etf_screen_intraday_series(bars, daily, sessions=1)
+        closes, _divs = _etf_screen_intraday_series(bars, daily, sessions=1, now=pd.Timestamp("2026-11-20 15:58", tz="America/New_York"))
 
         self.assertEqual(closes.tolist(), [96.5, 99.0, 101.0])
         self.assertEqual(closes.index[0].strftime("%Y-%m-%d %H:%M"), "2026-11-19 15:59")
 
-        five_day, _ = _etf_screen_intraday_series(bars, daily, sessions=5)
-        self.assertEqual(len(five_day), 6)  # fewer sessions than asked: all kept
+        five_day, _ = _etf_screen_intraday_series(bars, daily, sessions=5, now=pd.Timestamp("2026-11-20 15:58", tz="America/New_York"))
+        # Fewer sessions than asked: all kept. The two finished sessions (11-18,
+        # 11-19) also end at their official close; 11-20 is still open.
+        self.assertEqual(len(five_day), 8)
 
     def test_trimmed_window_falls_back_to_the_prior_intraday_close(self):
         bars = self._bars(
@@ -200,8 +207,9 @@ class IntradayEndpointTest(unittest.TestCase):
         self.assertTrue(payload["intraday"])
         self.assertEqual(payload["interval"], "5m")
         series = payload["series"]["SPY"]
-        self.assertEqual(series["dates"], ["2026-11-19 15:59", "2026-11-20 09:30", "2026-11-20 09:35"])
-        self.assertEqual(series["closes"], [594.0, 600.0, 606.0])
+        # The finished session ends at its official daily close, stamped 15:59.
+        self.assertEqual(series["dates"], ["2026-11-19 15:59", "2026-11-20 09:30", "2026-11-20 09:35", "2026-11-20 15:59"])
+        self.assertEqual(series["closes"], [594.0, 600.0, 606.0, 606.0])
         self.assertAlmostEqual(series["traces"]["price"][-1], 606.0 / 594.0 * 100, places=3)
         self.assertIsNone(payload["profiles"]["SPY"]["sharpe"])
         self.assertTrue(any(call.get("interval") == "5m" and call.get("period") == "1d" for call in calls))
