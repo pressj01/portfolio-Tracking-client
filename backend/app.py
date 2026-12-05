@@ -1178,18 +1178,27 @@ def _resolve_total_return_period(
             },
         }
 
+    # Rolling periods are measured back from the latest market session, as the
+    # ETF/stock comparers and StockAnalysis do. Counting from a weekend or
+    # holiday "today" shifted every window by a day or two on those days only
+    # (on Saturday Dec 5, 2026 COWS 1Y read +26.07% here and +26.52% on the
+    # comparer, which ran Dec 4 -> Dec 4).
+    session_end = today
+    while not is_nyse_trading_day(session_end):
+        session_end -= datetime.timedelta(days=1)
+
     if key == "7d":
-        start_date = today - datetime.timedelta(days=7)
+        start_date = session_end - datetime.timedelta(days=7)
     elif key == "1m":
-        start_date = _calendar_months_ago(today, 1)
+        start_date = _calendar_months_ago(session_end, 1)
     elif key == "3m":
-        start_date = _calendar_months_ago(today, 3)
+        start_date = _calendar_months_ago(session_end, 3)
     elif key == "6m":
-        start_date = _calendar_months_ago(today, 6)
+        start_date = _calendar_months_ago(session_end, 6)
     elif key == "ytd":
-        start_date = datetime.date(today.year, 1, 1)
+        start_date = datetime.date(session_end.year, 1, 1)
     elif key in _PERFORMANCE_YEAR_PERIOD_KEYS:
-        start_date = _calendar_years_ago(today, _PERFORMANCE_YEAR_PERIOD_KEYS[key])
+        start_date = _calendar_years_ago(session_end, _PERFORMANCE_YEAR_PERIOD_KEYS[key])
     else:
         raise ValueError(f"Unsupported period: {period}")
 
@@ -1217,6 +1226,9 @@ def _resolve_total_return_period(
         "key": key,
         "label": labels[key],
         "start_date": start_date.isoformat(),
+        # The end stays on today: prices stop at the last close regardless,
+        # and distributions or trades recorded with a weekend date must still
+        # fall inside the window.
         "end_date": today.isoformat(),
         "yf_kwargs": yf_kwargs,
     }

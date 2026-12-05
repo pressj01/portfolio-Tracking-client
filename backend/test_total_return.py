@@ -2007,6 +2007,33 @@ class WeekendStartAnchorTest(unittest.TestCase):
                     "the download has to reach past the closure to find a baseline",
                 )
 
+    def test_presets_count_back_from_the_last_session(self):
+        # Saturday Dec 5, 2026: windows run back from Friday Dec 4, as the
+        # comparers do, so COWS 1Y covers Dec 4, 2025 -> Dec 4, 2026 on both.
+        saturday = datetime.date(2026, 12, 5)
+        expected = {
+            "7d": "2026-11-27", "1m": "2026-11-04", "3m": "2026-09-04",
+            "6m": "2026-06-04", "ytd": "2026-01-01", "1y": "2025-12-04",
+            "3y": "2023-12-04",
+        }
+        for period, start in expected.items():
+            with self.subTest(period=period):
+                result = _resolve_total_return_period(period, today=saturday)
+                self.assertEqual(result["start_date"], start)
+                self.assertEqual(result["yf_kwargs"]["anchor_on_or_before"], start)
+                # The end stays on today so weekend-dated cash still counts.
+                self.assertEqual(result["end_date"], "2026-12-05")
+
+    def test_presets_count_back_from_the_session_before_a_holiday(self):
+        # Thanksgiving, Thursday Nov 26, 2026: the last session is Wed Nov 25.
+        result = _resolve_total_return_period("1m", today=datetime.date(2026, 11, 26))
+        self.assertEqual(result["start_date"], "2026-10-25")
+
+    def test_trading_day_presets_are_unchanged(self):
+        result = _resolve_total_return_period("1y", today=datetime.date(2026, 12, 4))
+        self.assertEqual(result["start_date"], "2025-12-04")
+        self.assertEqual(result["end_date"], "2026-12-04")
+
     def test_the_anchor_reaches_past_a_long_holiday_closure(self):
         # Independence Day 2026 falls on a Saturday and is observed Friday the
         # 3rd, so a start on the 4th has to look back through a three-day gap.
