@@ -116,7 +116,10 @@ def _stats(weekly_returns):
     years = len(r) / WEEKS_PER_YEAR
     total = float(curve.iloc[-1] - 1)
     cagr = float(curve.iloc[-1] ** (1 / years) - 1) if years > 0 and curve.iloc[-1] > 0 else None
-    drawdown = float((curve / curve.cummax() - 1).min())
+    # The peak starts at the starting balance (1.0), so losses in the opening
+    # weeks count; curve.cummax() alone would start from the end of week one.
+    peak = curve.cummax().clip(lower=1.0)
+    drawdown = float(min((curve / peak - 1).min(), 0.0))
     vol = float(r.std() * np.sqrt(WEEKS_PER_YEAR)) if len(r) > 1 else None
     return {
         "total_pct": round(total * 100, 1),

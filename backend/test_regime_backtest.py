@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from regime_backtest import (  # noqa: E402
     econ_signals,
     market_signals,
+    _stats,
     run_backtest,
     strength_level,
 )
@@ -98,6 +99,26 @@ class BacktestTests(unittest.TestCase):
         nxt = weekly.index[weekly.index.get_loc(first) + 1]
         expected = weekly.at[nxt, ticker] / weekly.at[first, ticker]
         self.assertAlmostEqual(result["curves"]["market"][0], round(expected, 4), places=4)
+
+
+class DrawdownTests(unittest.TestCase):
+    """Max drawdown is measured from the starting balance, not week one."""
+
+    def test_two_losing_opening_weeks_count_in_full(self):
+        stats = _stats(pd.Series([-0.10, -0.10]))
+        self.assertEqual(stats["max_drawdown_pct"], -19.0)
+
+    def test_a_single_losing_week_is_a_drawdown(self):
+        stats = _stats(pd.Series([-0.10]))
+        self.assertEqual(stats["max_drawdown_pct"], -10.0)
+
+    def test_gains_only_have_no_drawdown(self):
+        stats = _stats(pd.Series([0.05, 0.02]))
+        self.assertEqual(stats["max_drawdown_pct"], 0.0)
+
+    def test_later_drawdown_still_measured_from_the_peak(self):
+        stats = _stats(pd.Series([0.10, -0.10, 0.05]))
+        self.assertEqual(stats["max_drawdown_pct"], -10.0)
 
 
 if __name__ == "__main__":
