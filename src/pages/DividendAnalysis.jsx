@@ -805,6 +805,17 @@ export default function DividendAnalysis() {
   const [error, setError] = useState(null)
   const [categories, setCategories] = useState([])
   const [subcategories, setSubcategories] = useState([])
+  // Category ids belong to one account (or one aggregate's combined list), so
+  // a pick made before the header selection changed would stay selected but
+  // unseen: counted in the button, and on its own filtering to nothing.
+  // Clear the picks during the render that sees the new selection, so the
+  // fetch never goes out with the old ids.
+  const [categoryScope, setCategoryScope] = useState(selection)
+  if (categoryScope !== selection) {
+    setCategoryScope(selection)
+    setCategories([])
+    setSubcategories([])
+  }
   const [catOpen, setCatOpen] = useState(false)
   const catRef = useRef(null)
   // The chart containers are found inside this page's own grid, never by a
