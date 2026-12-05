@@ -46269,7 +46269,11 @@ def etf_screen_data():
                 display_start = preset_bounds[0].isoformat()
                 if dates[0] < display_start:
                     dates[0] = display_start
-            norm_price = [round(float(v), 4) for v in (base / float(base.iloc[0]) * 100)]
+            # Indexed traces (start = 100) keep 8 decimals: at 4 the index can
+            # land exactly on a rounding midpoint (103.975 for a +3.97500524%
+            # move) and the chart labels then round the wrong way (+3.97%).
+            _TRACE_DP = 8
+            norm_price = [round(float(v), _TRACE_DP) for v in (base / float(base.iloc[0]) * 100)]
 
             # Per-point dividend/price ratio so the client can rebuild the
             # blended reinvestment line for any slider % locally — moving the
@@ -46288,28 +46292,28 @@ def etf_screen_data():
                 traces["price"] = norm_price
             elif mode == "pricediv":
                 pd_series = _blend_price_drip(div_close, divs, 0.0, track_cash=True)
-                traces["pricediv"] = [round(v, 4) for v in pd_series.tolist()]
+                traces["pricediv"] = [round(v, _TRACE_DP) for v in pd_series.tolist()]
             elif mode == "total":
                 tot = _blend_price_drip(div_close, divs, 1.0, track_cash=True)
-                traces["total"] = [round(v, 4) for v in tot.tolist()]
+                traces["total"] = [round(v, _TRACE_DP) for v in tot.tolist()]
             elif mode == "both":
                 tot = _blend_price_drip(div_close, divs, 1.0, track_cash=True)
-                traces["total"] = [round(v, 4) for v in tot.tolist()]
+                traces["total"] = [round(v, _TRACE_DP) for v in tot.tolist()]
                 traces["price"] = norm_price
             elif mode == "all3":
                 traces["price"] = norm_price
                 blend = _blend_price_drip(div_close, divs, frac, track_cash=True)
-                traces["blend"] = [round(v, 4) for v in blend.tolist()]
+                traces["blend"] = [round(v, _TRACE_DP) for v in blend.tolist()]
                 drip = _blend_price_drip(div_close, divs, 1.0, track_cash=True)
-                traces["drip"] = [round(v, 4) for v in drip.tolist()]
+                traces["drip"] = [round(v, _TRACE_DP) for v in drip.tolist()]
             elif mode in ("all4", "bundle"):
                 traces["price"] = norm_price
                 pdiv = _blend_price_drip(div_close, divs, 0.0, track_cash=True)
-                traces["pricediv"] = [round(v, 4) for v in pdiv.tolist()]
+                traces["pricediv"] = [round(v, _TRACE_DP) for v in pdiv.tolist()]
                 blend = _blend_price_drip(div_close, divs, frac, track_cash=True)
-                traces["blend"] = [round(v, 4) for v in blend.tolist()]
+                traces["blend"] = [round(v, _TRACE_DP) for v in blend.tolist()]
                 drip = _blend_price_drip(div_close, divs, 1.0, track_cash=True)
-                traces["drip"] = [round(v, 4) for v in drip.tolist()]
+                traces["drip"] = [round(v, _TRACE_DP) for v in drip.tolist()]
 
             # Statistics — use base (daily) consistently with traces
             price_ret = round((float(base.iloc[-1]) / float(base.iloc[0]) - 1) * 100, 2)
