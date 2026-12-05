@@ -65149,8 +65149,9 @@ def portfolio_drip_ledger():
 # Inflation uses the same direction transforms: CPI/Core CPI YoY acceleration
 # set the quadrant; the 13-week change in 10Y breakevens and the 13-week %
 # change in Brent crude and retail gasoline are leading signals for the forecast.
-# Direction transforms are scored with a robust Z (median / MAD) so the 2020
-# spike does not flatten every other reading toward zero.
+# Direction transforms are scored from zero with a robust spread, so the Z is
+# positive only while accelerating and the 2020 spike does not flatten every
+# other reading toward zero (see _fred_z_basis).
 # invert: True = negate Z-score (higher raw value = worse for that category)
 FRED_SERIES_CONFIG = {
     # Growth indicators (direction-based)
@@ -65176,6 +65177,26 @@ FRED_SERIES_CONFIG = {
     # Sentiment
     "Consumer Sentiment":    {"id": "UMCSENT",       "category": "sentiment", "transform": "level"},
 }
+
+FRED_DIRECTION_TRANSFORMS = ("yoy_accel", "chg_3m", "ma4_roc_13w", "chg_13w", "roc_13w")
+
+
+def _fred_z_basis(series, transform):
+    """(center, spread) a FRED signal's Z-score is measured from.
+
+    A direction signal is itself a change, so it is measured from zero: its Z
+    is positive only when the series is accelerating, matching the card's
+    Accelerating/Decelerating label. Measured from its historical median, a
+    slowdown smaller than usual scored positive and the quadrant said growth
+    was up while the card said Decelerating. The spread is a robust one
+    (median absolute size, scaled like a standard deviation) so the 2020 spike
+    does not flatten every other reading toward zero.
+    """
+    if transform in FRED_DIRECTION_TRANSFORMS:
+        mad = float(series.abs().median())
+        spread = 1.4826 * mad if mad > 0 else float(series.pow(2).mean()) ** 0.5
+        return 0.0, spread
+    return float(series.mean()), float(series.std())
 
 
 def _fetch_fred_series(series_id, api_key, start="2000-01-01"):
@@ -65250,7 +65271,7 @@ def macro_quadrant():
             if len(fred_dfs) < 3:
                 raise ValueError("Too few FRED series returned")
 
-            direction_transforms = ("yoy_accel", "chg_3m", "ma4_roc_13w", "chg_13w", "roc_13w")
+            direction_transforms = FRED_DIRECTION_TRANSFORMS
             for name, df in fred_dfs.items():
                 cfg = FRED_SERIES_CONFIG[name]
                 transform = cfg["transform"]
@@ -65301,15 +65322,9 @@ def macro_quadrant():
                 latest_val = float(series.iloc[-1])
                 display_val = _fmt_reading(-1)
 
-                if transform in direction_transforms:
-                    # Robust Z: median / MAD, clipped, so the 2020 spike
-                    # doesn't swamp the scale for every other reading.
-                    mean_val = float(series.median())
-                    mad = float((series - mean_val).abs().median())
-                    std_val = 1.4826 * mad if mad > 0 else float(series.std())
-                else:
-                    mean_val = float(series.mean())
-                    std_val = float(series.std())
+                # Direction signals are measured from zero with a robust
+                # spread; levels from their mean (see _fred_z_basis).
+                mean_val, std_val = _fred_z_basis(series, transform)
                 z = (latest_val - mean_val) / std_val if std_val > 0 else 0.0
 
                 # Previous value and Z-score for trend comparison
