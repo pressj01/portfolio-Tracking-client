@@ -2,6 +2,7 @@
 // Per-computer, like the app's other remembered choices. Having to remember each
 // time is the whole complaint this exists for, so the ticks stick.
 const CARRY_KEY = 'cash_flow_carry_to_v1'
+const EXCLUDED_TARGETS = 'excludedTargets'
 
 function readAll() {
   try {
@@ -20,19 +21,43 @@ function writeAll(all) {
   }
 }
 
+function excludedTargets(all) {
+  const ids = all[EXCLUDED_TARGETS]
+  return Array.isArray(ids) ? ids : []
+}
+
+export function readExcludedCarryTargets() {
+  return excludedTargets(readAll())
+}
+
+export function rememberExcludedCarryTargets(ids) {
+  const all = readAll()
+  const excluded = new Set(ids)
+  for (const [profileId, selected] of Object.entries(all)) {
+    if (profileId !== EXCLUDED_TARGETS && Array.isArray(selected)) {
+      all[profileId] = selected.filter(id => !excluded.has(id))
+    }
+  }
+  writeAll({ ...all, [EXCLUDED_TARGETS]: ids })
+}
+
 // Only a portfolio that can take a copy right now stays ticked, so one since
 // marked Test / non-owned or linked to another plan is never sent.
 export function readCarrySelection(profileId, targets) {
-  const saved = readAll()[profileId]
+  const all = readAll()
+  const saved = all[profileId]
   if (!Array.isArray(saved)) return []
+  const excluded = new Set(excludedTargets(all))
   const open = new Set(
     targets.filter(target => target.state === 'open').map(target => target.profile_id),
   )
-  return saved.filter(id => open.has(id))
+  return saved.filter(id => open.has(id) && !excluded.has(id))
 }
 
 export function rememberCarrySelection(profileId, selected) {
-  writeAll({ ...readAll(), [profileId]: selected })
+  const all = readAll()
+  const excluded = new Set(excludedTargets(all))
+  writeAll({ ...all, [profileId]: selected.filter(id => !excluded.has(id)) })
 }
 
 // The first add from one portfolio pre-ticks the same group on each portfolio it
@@ -40,9 +65,12 @@ export function rememberCarrySelection(profileId, selected) {
 // already made on that portfolio, including "none", is left alone.
 export function seedCarrySelections(profileId, selected) {
   const all = readAll()
-  for (const id of selected) {
+  const excluded = new Set(excludedTargets(all))
+  const destinations = selected.filter(id => !excluded.has(id))
+  const group = [profileId, ...destinations].filter(id => !excluded.has(id))
+  for (const id of destinations) {
     if (!Array.isArray(all[id])) {
-      all[id] = [profileId, ...selected.filter(other => other !== id)]
+      all[id] = group.filter(other => other !== id)
     }
   }
   writeAll(all)
