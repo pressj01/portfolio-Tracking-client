@@ -1785,6 +1785,7 @@ def _symbols_closed_outside_price_window(
 _NON_ACTUAL_DISTRIBUTION_SOURCES = {
     "refresh_estimate", "projection", "estimate", "estimated",
 }
+_DISTRIBUTION_MATCH_LOOKBACK = datetime.timedelta(days=120)
 
 
 def _distribution_payment_metadata_select(conn, alias=""):
@@ -1897,9 +1898,12 @@ def _distribution_payment_policy(payment_rows, period_range, allowed_tickers=Non
     )
     start_date = (period_range or {}).get("start_date")
     end_date = (period_range or {}).get("end_date")
+    period_start = _portfolio_event_date(start_date)
+    period_end = _portfolio_event_date(end_date)
     covered_positions = set()
     coverage_by_position = {}
     events = []
+    matching_payments = []
     totals_by_position = {}
     cash_totals_by_position = {}
     sources = set()
@@ -1952,18 +1956,28 @@ def _distribution_payment_policy(payment_rows, period_range, allowed_tickers=Non
             cash_totals_by_position[position_key] = (
                 cash_totals_by_position.get(position_key, 0.0) + amount
             )
-        if start_date and effective_date < start_date:
-            continue
-        if end_date and effective_date > end_date:
-            continue
-        events.append({
+        event = {
             "position_key": position_key,
             "ticker": ticker,
             "payment_date": payment_date,
             "ex_date": ex_date or None,
             "effective_date": effective_date,
             "amount": amount,
-        })
+        }
+        if start_date and effective_date < start_date:
+            day = _portfolio_event_date(effective_date)
+            if day and period_start and period_start - day <= _DISTRIBUTION_MATCH_LOOKBACK:
+                matching_payments.append({**event, "match_only": True})
+            continue
+        if end_date and effective_date > end_date:
+            # A later import can confirm the amount of an ex-date already in
+            # this range. It contributes only if it matches that market event.
+            if not ex_date and period_end:
+                day = _portfolio_event_date(payment_date)
+                if day and day - period_end <= _DISTRIBUTION_MATCH_LOOKBACK:
+                    matching_payments.append({**event, "match_only": True})
+            continue
+        events.append(event)
         totals_by_position[position_key] = (
             totals_by_position.get(position_key, 0.0) + amount
         )
@@ -1981,6 +1995,7 @@ def _distribution_payment_policy(payment_rows, period_range, allowed_tickers=Non
         "fully_covered_positions": fully_covered_positions,
         "coverage_by_position": coverage_by_position,
         "events": events,
+        "replay_events": events + matching_payments,
         "totals_by_position": totals_by_position,
         "cash_totals_by_position": cash_totals_by_position,
         "sources": sorted(sources),
@@ -2009,6 +2024,7 @@ def _distribution_source_label(
     transactions,
     holdings,
     fully_covered_positions=None,
+    used_yahoo_in_broker_coverage=False,
 ):
     """Describe the actual/market mix for one tracker scope."""
     positions = _tracker_position_keys(transactions, holdings)
@@ -2021,6 +2037,8 @@ def _distribution_source_label(
         else covered
     )
     uncovered_count = len(positions - complete)
+    if used_yahoo_in_broker_coverage:
+        return "Broker payment history with Yahoo ex-date distributions"
     if not uncovered_count:
         return "Broker payment history"
     return (
@@ -2028,6 +2046,150 @@ def _distribution_source_label(
         f"{uncovered_count} partially covered or uncovered account-position"
         f"{'' if uncovered_count == 1 else 's'}"
     )
+
+
+def _tracker_market_window(download, symbols, period, payment_events):
+    """Keep enough market history to match payments without moving the price baseline."""
+    kwargs = dict(period["yf_kwargs"])
+    start = _portfolio_event_date(period.get("start_date"))
+    payment_days = (
+        _portfolio_event_date(event["payment_date"])
+        for event in payment_events if not event["ex_date"]
+    )
+    needs_lookback = start and any(
+        pd.notna(day) and abs(day - start) <= _DISTRIBUTION_MATCH_LOOKBACK for day in payment_days
+    )
+    market_options = {"auto_adjust": False, "actions": True, "progress": False}
+    if not needs_lookback:
+        return download(" ".join(symbols), **kwargs, **market_options), None
+
+    price_start = _portfolio_event_date(kwargs.get("start"))
+    anchor = kwargs.pop("anchor_on_or_before", None)
+    bars = kwargs.pop("trim_to_last_bars", None)
+    kwargs["start"] = (start - _DISTRIBUTION_MATCH_LOOKBACK).isoformat()
+    raw = download(" ".join(symbols), **kwargs, **market_options)
+    if raw.empty:
+        return raw, None
+    fields = _field_symbol_market_frame(raw, symbols)
+    actions = [fields[field] for field in ("Dividends", "Capital Gains") if field in fields]
+    history = None
+    if actions:
+        history = actions[0].fillna(0)
+        for action in actions[1:]:
+            history = history.add(action.fillna(0), fill_value=0)
+    if price_start:
+        raw = raw.loc[raw.index.date >= price_start]
+    return _trim_to_last_bars(_anchor_from_prior_close(raw, anchor), bars), history
+
+
+def _reconcile_tracker_payments(
+    row_days, distribution_history, payment_events, included_positions, share_events,
+    position_market_symbols, period,
+):
+    """Match ex-dates before applying the visible window to broker dollars."""
+    import numpy as np
+
+    recorded = np.zeros(len(row_days))
+    replaced = {}
+    undated = []
+    resolved_dates = {}
+    period_start = _portfolio_event_date((period or {}).get("start_date"))
+    period_end = _portfolio_event_date((period or {}).get("end_date"))
+
+    def record(position, pay_date, day, amount, *, matched, match_only):
+        if matched:
+            replaced.setdefault(position, set()).add(day)
+            resolved_dates[(position, pay_date)] = day.isoformat()
+        elif match_only:
+            return
+        if (period_start and day < period_start) or (period_end and day > period_end):
+            return
+        # An in-period payment can post on a non-trading day after the final quote.
+        row = min(bisect.bisect_left(row_days, day), len(row_days) - 1)
+        recorded[row] += amount
+
+    for event in payment_events or ():
+        if not isinstance(event, dict):
+            continue
+        position = event.get("position_key")
+        if isinstance(position, list):
+            position = tuple(position)
+        if position not in included_positions:
+            continue
+        payment_date = _portfolio_event_date(event.get("payment_date"))
+        ex_date = _portfolio_event_date(event.get("ex_date"))
+        effective_date = ex_date or _portfolio_event_date(event.get("effective_date")) or payment_date
+        try:
+            amount = float(event.get("amount") or 0)
+        except (TypeError, ValueError):
+            continue
+        if effective_date is None or not math.isfinite(amount):
+            continue
+        match_only = event.get("match_only", False)
+        if ex_date is not None:
+            record(position, payment_date, ex_date, amount, matched=True, match_only=match_only)
+        else:
+            undated.append((payment_date or effective_date, position, amount, match_only))
+
+    positions_to_match = {position for _, position, _, _ in undated}
+    balances = {}
+    for day, position, _, delta in share_events:
+        if position not in positions_to_match:
+            continue
+        dates, shares = balances.setdefault(position, ([], []))
+        dates.append(day)
+        shares.append((shares[-1] if shares else 0.0) + delta)
+
+    market_events = {}
+
+    def candidates(position, payment_date):
+        symbol = position_market_symbols.get(position)
+        if symbol not in distribution_history.columns:
+            return ()
+        if symbol not in market_events:
+            amounts = distribution_history[symbol]
+            amounts = amounts[np.isfinite(amounts) & (amounts != 0)]
+            market_events[symbol] = (list(amounts.index.date), amounts.tolist())
+        dates, amounts = market_events[symbol]
+        first = bisect.bisect_left(dates, payment_date - _DISTRIBUTION_MATCH_LOOKBACK)
+        last = bisect.bisect_right(dates, payment_date)
+        return zip(reversed(dates[first:last]), reversed(amounts[first:last]))
+
+    unmatched = []
+    for payment_date, position, amount, match_only in sorted(undated, key=lambda item: item[0]):
+        taken = replaced.setdefault(position, set())
+        trade_dates, quantities = balances.get(position, ((), ()))
+        for ex_date, per_share in candidates(position, payment_date):
+            if ex_date in taken:
+                continue
+            prior = bisect.bisect_left(trade_dates, ex_date) - 1
+            shares = quantities[prior] if prior >= 0 else 0.0
+            expected = shares * per_share
+            # Market rates can be rounded to three decimals and broker cash to cents.
+            if shares > 0 and amount * expected > 0 and abs(amount - expected) <= 0.01 + shares * 0.0005:
+                record(position, payment_date, ex_date, amount, matched=True, match_only=match_only)
+                break
+        else:
+            if not match_only:
+                unmatched.append((payment_date, position, amount))
+
+    for payment_date, position, amount in unmatched:
+        # Keep the payment date when we cannot confirm the ex-date. Retain the
+        # closest-event fallback for broker amounts that differ from market history.
+        record(position, payment_date, payment_date, amount, matched=False, match_only=False)
+        taken = replaced[position]
+        candidate = next(
+            (day for day, _ in candidates(position, payment_date) if day >= row_days[0] and day not in taken),
+            None,
+        )
+        if candidate is not None:
+            taken.add(candidate)
+
+    replacement_rows = {
+        position: {bisect.bisect_left(row_days, day) for day in dates if row_days[0] <= day <= row_days[-1]}
+        for position, dates in replaced.items()
+    }
+    return recorded, replacement_rows, resolved_dates
 
 
 def _build_transaction_aware_portfolio_series(
@@ -2041,6 +2203,9 @@ def _build_transaction_aware_portfolio_series(
     actual_distribution_events=None,
     actual_distribution_covered_positions=None,
     actual_distribution_coverage=None,
+    distribution_match_history=None,
+    distribution_period=None,
+    include_distribution_details=False,
 ):
     """Build cash-flow-adjusted portfolio return indexes.
 
@@ -2061,6 +2226,9 @@ def _build_transaction_aware_portfolio_series(
         "market_value": [],
         "price_gain_dollar": 0.0,
         "distribution_dollar": 0.0,
+        "used_yahoo_in_broker_coverage": False,
+        "resolved_payment_dates": {},
+        "market_distribution_details": [],
         "total_gain_dollar": 0.0,
         "price_gain_dollar_series": [],
         "distribution_dollar_series": [],
@@ -2616,67 +2784,8 @@ def _build_transaction_aware_portfolio_series(
     # Sorted with the index, so a date range is two bisects instead of a walk
     # over every row for every payment and every position.
     row_days = [timestamp.date() for timestamp in prices.index]
-    actual_distributions_by_row = {}
-    actual_replacement_rows = {}
-    matched_market_rows = {}
-    for raw_event in actual_distribution_events or []:
-        if not isinstance(raw_event, dict):
-            continue
-        position_key = raw_event.get("position_key")
-        if isinstance(position_key, list):
-            position_key = tuple(position_key)
-        if position_key not in included_position_keys:
-            continue
-        payment_date = _portfolio_event_date(raw_event.get("payment_date"))
-        ex_date = _portfolio_event_date(raw_event.get("ex_date"))
-        effective_date = _portfolio_event_date(
-            raw_event.get("effective_date") or ex_date or payment_date
-        )
-        try:
-            amount = float(raw_event.get("amount") or 0)
-        except (TypeError, ValueError):
-            continue
-        if effective_date is None or not math.isfinite(amount):
-            continue
-        payment_timestamp = pd.Timestamp(effective_date)
-        if prices.index.tz is not None:
-            payment_timestamp = payment_timestamp.tz_localize(prices.index.tz)
-        market_row = int(prices.index.searchsorted(payment_timestamp, side="left"))
-        if market_row >= len(prices.index):
-            # Broker ledgers can post cash on a weekend/holiday after the final
-            # quote in the requested window. The final market observation is
-            # the only row that can represent that in-period cash event.
-            market_row = len(prices.index) - 1
-        actual_distributions_by_row[market_row] = (
-            actual_distributions_by_row.get(market_row, 0.0) + amount
-        )
-        actual_replacement_rows.setdefault(position_key, set()).add(market_row)
-
-        # A legacy broker row without ex-date still needs to replace (not add
-        # to) its corresponding Yahoo distribution. Match the most recent
-        # unmatched market event before payment, but keep the actual cash timed
-        # on payment date until an explicit ex-date is available.
-        if ex_date is None and payment_date is not None:
-            symbol_index = symbol_indexes.get(position_market_symbols.get(position_key))
-            if symbol_index is not None:
-                earliest = payment_date - datetime.timedelta(days=120)
-                already_matched = matched_market_rows.setdefault(position_key, set())
-                first_candidate = bisect.bisect_left(row_days, earliest)
-                last_candidate = bisect.bisect_right(row_days, payment_date) - 1
-                for candidate_index in range(last_candidate, first_candidate - 1, -1):
-                    if candidate_index in already_matched:
-                        continue
-                    market_distribution = distribution_matrix[candidate_index][symbol_index]
-                    if (
-                        np.isfinite(market_distribution)
-                        and abs(float(market_distribution)) > 1e-12
-                    ):
-                        already_matched.add(candidate_index)
-                        actual_replacement_rows.setdefault(position_key, set()).add(candidate_index)
-                        break
-
     use_resolved_distributions = bool(
-        covered_distribution_positions or actual_distributions_by_row
+        covered_distribution_positions or actual_distribution_events
     )
 
     # Shares held once each row's trades are in: by symbol always, and by
@@ -2767,9 +2876,9 @@ def _build_transaction_aware_portfolio_series(
     start_values[1:] = position_starts.sum(axis=1)
     end_price_values[1:] = (carried_shares * quotes[1:]).sum(axis=1)
 
+    used_yahoo_in_broker_coverage = False
+    resolved_payment_dates = {}
     recorded_cash = np.zeros(row_count)
-    for cash_row, cash in actual_distributions_by_row.items():
-        recorded_cash[cash_row] = cash
 
     def usable_on_both_days(matrix):
         return (
@@ -2778,22 +2887,36 @@ def _build_transaction_aware_portfolio_series(
         )
 
     if use_resolved_distributions:
-        # Actual broker cash replaces market-implied income only for the
-        # account-position it covers. Uncovered accounts holding the same
-        # ticker retain Yahoo's adjusted-return history. This makes Owner
-        # the sum of its source accounts instead of letting one member's
-        # payment history switch fallback off for every member.
+        matching_history = distributions
+        if distribution_match_history is not None and not distribution_match_history.empty:
+            earlier_actions = distribution_match_history.loc[
+                distribution_match_history.index.date < first_market_date,
+                distribution_match_history.columns.intersection(distributions.columns),
+            ]
+            matching_history = pd.concat([earlier_actions, distributions]).sort_index()
+        recorded_cash, replacement_rows, resolved_payment_dates = _reconcile_tracker_payments(
+            row_days, matching_history, actual_distribution_events,
+            included_position_keys, events, position_market_symbols, distribution_period,
+        )
+        # Coverage dates describe the broker's cash ledger. Explicit market
+        # actions can go ex inside that span and pay after it. Keep the broker
+        # basis for covered rows, then add unmatched per-share actions earned
+        # by this account on the ex-date.
         uses_actual_history = np.zeros(
             (len(position_indexes), row_count), dtype=bool,
         )
+        use_market_actions = np.zeros_like(uses_actual_history)
         for position_key, position_index in position_indexes.items():
             covered_rows = uses_actual_history[position_index]
             for start, end in coverage_dates_by_position.get(position_key, []):
                 first_row = 0 if start is None else bisect.bisect_left(row_days, start)
                 last_row = row_count if end is None else bisect.bisect_right(row_days, end)
                 covered_rows[first_row:last_row] = True
-            for replaced_row in actual_replacement_rows.get(position_key, ()):
+                if end is not None:
+                    use_market_actions[position_index, first_row:last_row] = True
+            for replaced_row in replacement_rows.get(position_key, ()):
                 covered_rows[replaced_row] = True
+                use_market_actions[position_index, replaced_row] = False
         on_broker_cash = uses_actual_history.T[1:]
 
         columns = np.maximum(position_columns[:-1], 0)
@@ -2813,6 +2936,9 @@ def _build_transaction_aware_portfolio_series(
         market_distributions = np.where(
             np.isfinite(market_distributions), market_distributions, 0.0,
         )
+        earned_distributions = shares * market_distributions
+        explicit_market_income = np.where(use_market_actions.T[1:], earned_distributions, 0.0)
+        used_yahoo_in_broker_coverage = bool(explicit_market_income.any())
         adjusted_both_days = for_positions(usable_on_both_days(adjusted_matrix))
         # Shares that are not earning are zero here, and zero times a missing
         # quote is not a number until the last line masks it out.
@@ -2825,10 +2951,10 @@ def _build_transaction_aware_portfolio_series(
                 shares * (current_prices + market_distributions),
             )
             position_ends = np.where(
-                on_broker_cash, shares * current_prices, market_ends,
+                on_broker_cash, shares * current_prices + explicit_market_income, market_ends,
             )
         distribution_values[1:] = recorded_cash[1:] + np.where(
-            on_broker_cash, 0.0, shares * market_distributions,
+            on_broker_cash, explicit_market_income, earned_distributions,
         ).sum(axis=1)
         end_total_values[1:] = recorded_cash[1:] + np.where(
             earning, position_ends, 0.0,
@@ -2890,6 +3016,13 @@ def _build_transaction_aware_portfolio_series(
     ))
     price_gain_dollar = float(price_gain_running[-1])
     distribution_dollar = float(distribution_running[-1])
+    market_distribution_details = []
+    if include_distribution_details:
+        market_income = np.where(earning_rows, distribution_values - recorded_cash, 0.0)
+        market_distribution_details = [
+            {"ex_date": row_days[row].isoformat(), "amount": float(market_income[row])}
+            for row in np.flatnonzero(np.abs(market_income) > 1e-12)
+        ]
     dollar_rows = plotted_rows.copy()
     if use_resolved_distributions:
         dollar_rows[opening_row + 1:] |= recorded_cash[opening_row + 1:] != 0
@@ -2962,6 +3095,9 @@ def _build_transaction_aware_portfolio_series(
         "market_value": market_values,
         "price_gain_dollar": round(price_gain_dollar, 4),
         "distribution_dollar": round(distribution_dollar, 4),
+        "used_yahoo_in_broker_coverage": used_yahoo_in_broker_coverage,
+        "resolved_payment_dates": resolved_payment_dates,
+        "market_distribution_details": market_distribution_details,
         "total_gain_dollar": round(price_gain_dollar + distribution_dollar, 4),
         "price_gain_dollar_series": price_gain_dollar_series,
         "distribution_dollar_series": distribution_dollar_series,
@@ -41976,7 +42112,8 @@ def total_return_distributions(ticker):
     # The open-positions row counts cash paid to the accounts that still hold
     # the ticker. In Owner or an aggregate, an account that has sold out of it
     # keeps its cash with its own closed position.
-    open_view = request.args.get("view", "").strip().lower() == "open"
+    view = request.args.get("view", "").strip().lower()
+    open_view = view == "open"
     row_source = request.args.get("row_source", "").strip()
     try:
         row_total = float(request.args.get("row_total", ""))
@@ -42025,13 +42162,30 @@ def total_return_distributions(ticker):
     finally:
         conn.close()
 
+    detail = _total_return_charts(ticker, detail_open_only=open_view) if view != "realized" else None
+    replays = detail["results"] if isinstance(detail, dict) else []
+    resolved_dates = {}
+    market_distributions = {}
+    if replays:
+        start_date = detail["period"]["start_date"]
+        end_date = detail["period"]["end_date"]
+    for replay in replays:
+        resolved_dates.update(replay["resolved_payment_dates"])
+        for event in replay["market_distribution_details"]:
+            day = event["ex_date"]
+            market_distributions[day] = market_distributions.get(day, 0.0) + event["amount"]
+
     payments = []
     counted_total = 0.0
     excluded_total = 0.0
     for raw in rows:
         row = dict(raw)
         day = str(row.get("payment_date") or "")[:10]
-        ex_date = str(row.get("ex_date") or "")[:10] or None
+        position = (row.get("profile_id"), ticker)
+        ex_date = (
+            str(row.get("ex_date") or "")[:10]
+            or resolved_dates.get((position, _portfolio_event_date(day)))
+        )
         performance_day = ex_date or day
         source = str(row.get("source") or "").strip()
         try:
@@ -42066,15 +42220,23 @@ def total_return_distributions(ticker):
         })
 
     recorded_counted_total = counted_total
-    estimated_total = 0.0
-    # The selected-period row is calculated by the transaction-aware market
-    # replay. For an account-position with incomplete broker history, that
-    # replay fills the uncovered span from Yahoo's distribution history. The
-    # ledger query above cannot enumerate those dollars, so carry the exact
-    # clicked row total into this audit response and show the difference as an
-    # explicit aggregate estimate instead of presenting a smaller total as if
-    # it explained the row.
-    if row_total is not None and "yahoo" in row_source.lower():
+    estimated_total = sum(market_distributions.values())
+    counted_total += estimated_total
+    for day, amount in sorted(market_distributions.items()):
+        payments.append({
+            "payment_date": None,
+            "ex_date": day,
+            "performance_date": day,
+            "amount": round(amount, 4),
+            "source": "Yahoo market history estimate",
+            "account": None,
+            "notes": "Distribution on shares held at the ex-date.",
+            "counted": True,
+            "estimated": True,
+            "excluded_reason": None,
+        })
+    # Keep the aggregate estimate for older callers that send a row value.
+    if not market_distributions and row_total is not None and "yahoo" in row_source.lower():
         estimate = row_total - recorded_counted_total
         if estimate > 0.00005:
             estimated_total = estimate
@@ -42112,13 +42274,17 @@ def total_return_distributions(ticker):
 
 @app.route("/api/total-return/charts", methods=["GET"])
 def total_return_charts():
+    return _total_return_charts()
+
+
+def _total_return_charts(distribution_ticker=None, detail_open_only=True):
     """Period-aware holding and portfolio performance for the dashboard."""
     import math, json, warnings, traceback
     import plotly.graph_objects as go
     import plotly.utils
     warnings.filterwarnings("ignore")
 
-    period = request.args.get("period", "1y")
+    period = request.args.get("period", "ytd" if distribution_ticker else "1y")
     custom_start = request.args.get("start_date", "").strip()
     custom_end = request.args.get("end_date", "").strip()
     compare = request.args.get("compare", "").strip()
@@ -42145,9 +42311,12 @@ def total_return_charts():
         position_profile_ids,
     ).fetchall()
     holding_records = [dict(row) for row in rows]
-    df = pd.DataFrame(holding_records)
+    df = pd.DataFrame(holding_records, columns=(
+        "ticker", "profile_id", "description", "classification_type", "purchase_value",
+        "current_value", "quantity", "purchase_date", "import_date",
+    ))
 
-    if df.empty:
+    if df.empty and not distribution_ticker:
         conn.close()
         return jsonify({"error": "No portfolio data"}), 404
 
@@ -42198,7 +42367,7 @@ def total_return_charts():
         cat_names = [c["name"] for c in cats if str(c["id"]) in cat_ids]
         df = df[df["category_name"].isin(cat_names) | df["ticker"].isin(sub_tickers)]
 
-    if df.empty:
+    if df.empty and not distribution_ticker:
         conn.close()
         return jsonify({"error": "No holdings in selected categories"}), 404
 
@@ -42271,7 +42440,7 @@ def total_return_charts():
         tuple(sub_ids),
         db_signature,
     )
-    cached_payload = _cache_get(
+    cached_payload = None if distribution_ticker else _cache_get(
         _TOTAL_RETURN_DASHBOARD_CACHE,
         cache_key,
         _TOTAL_RETURN_DASHBOARD_TTL_SEC,
@@ -42298,8 +42467,7 @@ def total_return_charts():
     payment_covered_positions = payment_policy["covered_positions"]
     payment_fully_covered_positions = payment_policy["fully_covered_positions"]
     payment_coverage = payment_policy["coverage_by_position"]
-    payment_events = payment_policy["events"]
-    period_payment_totals = payment_policy["totals_by_position"]
+    payment_events = payment_policy["replay_events"]
     payment_sources = set(payment_policy["sources"])
 
     for raw_row in historical_transaction_records:
@@ -42339,9 +42507,12 @@ def total_return_charts():
             _yahoo_symbol_for_ticker(ticker) or ticker for ticker in tickers_list
         ] + extra))
 
-        raw = _total_return_market_download(
-            " ".join(all_dl), **period_range["yf_kwargs"],
-            progress=False, auto_adjust=False, actions=True,
+        if distribution_ticker:
+            detail_symbol = _yahoo_symbol_for_ticker(distribution_ticker) or distribution_ticker
+            if detail_symbol not in all_dl:
+                all_dl.append(detail_symbol)
+        raw, distribution_match_history = _tracker_market_window(
+            _total_return_market_download, all_dl, period_range, payment_events,
         )
 
         if raw.empty or "Close" not in (raw.columns.get_level_values(0) if isinstance(raw.columns, pd.MultiIndex) else raw.columns):
@@ -42437,30 +42608,43 @@ def total_return_charts():
                 actual_distribution_events=payment_events,
                 actual_distribution_covered_positions=payment_covered_positions,
                 actual_distribution_coverage=payment_coverage,
+                distribution_match_history=distribution_match_history,
+                distribution_period=period_range,
+                include_distribution_details=bool(distribution_ticker),
             )
             ticker_result_cache[cache_key] = result
             return result
 
+        if distribution_ticker:
+            opened = open_positions_by_ticker.get(distribution_ticker, set())
+            closed = historical_positions_by_ticker.get(distribution_ticker, set()) - opened
+            results = [ticker_result_for(distribution_ticker)] if opened else []
+            if not detail_open_only and closed:
+                results.append(ticker_result_for(distribution_ticker, open_only=False, positions=closed))
+            return {
+                "results": [result for result in results if result is not None],
+                "period": period_range,
+            }
+
         def position_distributions(ticker, positions, open_only):
-            """Period cash for some of one ticker's positions.
+            """Period distributions for some of one ticker's positions.
 
             Returns (dollars, used broker history, used the Yahoo fallback).
-            The shared replay now resolves this date by date: broker cash wins
-            inside imported coverage spans and Yahoo fills dates outside them.
+            The replay pairs recorded cash with ex-date actions and uses Yahoo
+            for market distributions the broker has yet to report.
             """
             ticker_result = ticker_result_for(
                 ticker,
                 open_only=open_only,
                 positions=positions if positions else None,
             )
-            ticker_metrics = (
-                _portfolio_period_metrics(ticker_result)
-                if ticker_result is not None
-                else None
-            )
-            total = float(ticker_metrics.get("distribution_dollar") or 0) if ticker_metrics else 0.0
+            ticker_result = ticker_result or {}
+            total = float(ticker_result.get("distribution_dollar") or 0)
             used_broker = bool(positions & payment_covered_positions)
-            used_fallback = bool(positions - payment_fully_covered_positions) if positions else True
+            used_fallback = (
+                not positions or bool(positions - payment_fully_covered_positions)
+                or ticker_result.get("used_yahoo_in_broker_coverage", False)
+            )
             return total, used_broker, used_fallback
 
         performance_rows = []
@@ -42498,23 +42682,21 @@ def total_return_charts():
             if broker_history:
                 metrics["distribution_dollar"] = round(distribution, 4)
                 metrics["distribution_source"] = "Broker payment history" + (
-                    " with Yahoo market history outside complete broker coverage"
+                    " with Yahoo ex-date distributions"
                     if yahoo_fallback else ""
                 )
             else:
                 metrics["distribution_source"] = "Yahoo market history"
-            # Cash the ticker paid in the range to accounts in this view that
-            # no longer hold it. It belongs to their closed positions, not to
-            # this row; the by-ticker table needs it to count the range's cash
-            # once. Always zero for a single account.
+            # The by-ticker table also counts distributions earned in accounts
+            # that no longer hold this ticker.
             closed_positions = (
                 historical_positions_by_ticker.get(accounting_ticker, set())
                 - open_positions
             )
-            metrics["closed_account_distribution_dollar"] = round(
-                sum(period_payment_totals.get(position, 0) for position in closed_positions),
-                4,
-            )
+            closed_distribution = position_distributions(
+                accounting_ticker, closed_positions, open_only=False,
+            )[0] if closed_positions else 0.0
+            metrics["closed_account_distribution_dollar"] = round(closed_distribution, 4)
             metrics["total_return_dollar"] = round(
                 float(metrics.get("price_return_dollar") or 0)
                 + float(metrics.get("distribution_dollar") or 0),
@@ -42547,6 +42729,8 @@ def total_return_charts():
             actual_distribution_events=payment_events,
             actual_distribution_covered_positions=payment_covered_positions,
             actual_distribution_coverage=payment_coverage,
+            distribution_match_history=distribution_match_history,
+            distribution_period=period_range,
         )
         open_position_result = _build_transaction_aware_portfolio_series(
             close,
@@ -42559,6 +42743,8 @@ def total_return_charts():
             actual_distribution_events=payment_events,
             actual_distribution_covered_positions=payment_covered_positions,
             actual_distribution_coverage=payment_coverage,
+            distribution_match_history=distribution_match_history,
+            distribution_period=period_range,
         )
         portfolio_metrics = _portfolio_period_metrics(portfolio_result)
         open_position_metrics = _portfolio_period_metrics(open_position_result)
@@ -44733,7 +44919,7 @@ def growth_data():
     payment_covered_positions = payment_policy["covered_positions"]
     payment_fully_covered_positions = payment_policy["fully_covered_positions"]
     payment_coverage = payment_policy["coverage_by_position"]
-    payment_events = payment_policy["events"]
+    payment_events = payment_policy["replay_events"]
     quantities = {
         ticker: sum(
             float(row["quantity"] or 0)
@@ -44757,12 +44943,8 @@ def growth_data():
     yahoo_symbols = list(dict.fromkeys(yahoo_by_symbol.values()))
 
     try:
-        raw = _chunked_yf_download(
-            " ".join(yahoo_symbols),
-            **period_range["yf_kwargs"],
-            auto_adjust=False,
-            actions=True,
-            progress=False,
+        raw, distribution_match_history = _tracker_market_window(
+            _chunked_yf_download, yahoo_symbols, period_range, payment_events,
         )
         if raw.empty:
             return jsonify({"error": "No price data"}), 500
@@ -44810,6 +44992,12 @@ def growth_data():
     # above. Reindexing them to the short price window would discard an older
     # split and reintroduce the historical-share/current-price unit mismatch.
     splits_by_ticker = pd.DataFrame(index=stock_splits.index)
+    if distribution_match_history is not None:
+        distribution_match_history = pd.DataFrame({
+            symbol: distribution_match_history[yahoo_symbol]
+            for symbol, yahoo_symbol in yahoo_by_symbol.items()
+            if yahoo_symbol in distribution_match_history.columns
+        })
     for symbol, yahoo_symbol in yahoo_by_symbol.items():
         if yahoo_symbol not in close.columns:
             continue
@@ -44889,6 +45077,8 @@ def growth_data():
         actual_distribution_events=payment_events,
         actual_distribution_covered_positions=payment_covered_positions,
         actual_distribution_coverage=payment_coverage,
+        distribution_match_history=distribution_match_history,
+        distribution_period=period_range,
     )
     canonical_metrics = _portfolio_period_metrics(canonical_result)
     if canonical_metrics is not None:
@@ -44897,6 +45087,7 @@ def growth_data():
             canonical_transactions,
             canonical_holdings,
             payment_fully_covered_positions,
+            canonical_result["used_yahoo_in_broker_coverage"],
         )
         canonical_metrics["payment_sources"] = payment_policy["sources"]
     # Keep the same two explicit scopes exposed by Total Return. The canonical
@@ -44914,6 +45105,8 @@ def growth_data():
         actual_distribution_events=payment_events,
         actual_distribution_covered_positions=payment_covered_positions,
         actual_distribution_coverage=payment_coverage,
+        distribution_match_history=distribution_match_history,
+        distribution_period=period_range,
     )
     open_position_metrics = _portfolio_period_metrics(open_position_result)
     if open_position_metrics is not None:
@@ -44922,6 +45115,7 @@ def growth_data():
             open_position_transactions,
             canonical_holdings,
             payment_fully_covered_positions,
+            open_position_result["used_yahoo_in_broker_coverage"],
         )
         open_position_metrics["payment_sources"] = payment_policy["sources"]
     canonical_indexes = [
@@ -44977,6 +45171,8 @@ def growth_data():
             actual_distribution_events=payment_events,
             actual_distribution_covered_positions=payment_covered_positions,
             actual_distribution_coverage=payment_coverage,
+            distribution_match_history=distribution_match_history,
+            distribution_period=period_range,
         )
         ticker_metrics = _portfolio_period_metrics(ticker_result)
         ticker_returns.append({
@@ -69173,14 +69369,19 @@ def growth_2_data():
     ticker_by_yahoo = {yf_t: t for t, yf_t in yahoo_by_ticker.items()}
     yahoo_tickers = list(dict.fromkeys(yahoo_by_ticker.values()))
 
+    payment_policy = _distribution_payment_policy(
+        div_rows,
+        period_range,
+        allowed_tickers=return_scope_tickers,
+    )
+    payment_covered_positions = payment_policy["covered_positions"]
+    payment_fully_covered_positions = payment_policy["fully_covered_positions"]
+    payment_coverage = payment_policy["coverage_by_position"]
+    payment_events = payment_policy["replay_events"]
     try:
-        download_kwargs = {
-            "auto_adjust": False,
-            "actions": True,
-            "progress": False,
-            **period_range["yf_kwargs"],
-        }
-        raw = _chunked_yf_download(" ".join(yahoo_tickers), **download_kwargs)
+        raw, distribution_match_history = _tracker_market_window(
+            _chunked_yf_download, yahoo_tickers, period_range, payment_events,
+        )
         if raw.empty:
             return jsonify({"error": "No price data", "tickers": all_tickers}), 500
     except Exception as e:
@@ -69220,6 +69421,8 @@ def growth_2_data():
     divs_raw = divs_raw.rename(columns=ticker_by_yahoo)
     cap_gains_raw = cap_gains_raw.rename(columns=ticker_by_yahoo)
     splits_raw = splits_raw.rename(columns=ticker_by_yahoo)
+    if distribution_match_history is not None:
+        distribution_match_history = distribution_match_history.rename(columns=ticker_by_yahoo)
     # yfinance (esp. when rate-limited across chunked downloads) can return the
     # same symbol as duplicate columns. That makes close[t] a DataFrame instead
     # of a Series, which later blows up float(series.iloc[-1]) with
@@ -69293,16 +69496,6 @@ def growth_2_data():
         row["position_key"] = (row.get("profile_id", profile_ids[0]), ticker)
         return_holdings.append(row)
 
-    payment_policy = _distribution_payment_policy(
-        div_rows,
-        period_range,
-        allowed_tickers=return_scope_tickers,
-    )
-    payment_covered_positions = payment_policy["covered_positions"]
-    payment_fully_covered_positions = payment_policy["fully_covered_positions"]
-    payment_coverage = payment_policy["coverage_by_position"]
-    payment_events = payment_policy["events"]
-
     portfolio_return_result = _build_transaction_aware_portfolio_series(
         return_close,
         return_adj,
@@ -69314,6 +69507,8 @@ def growth_2_data():
         actual_distribution_events=payment_events,
         actual_distribution_covered_positions=payment_covered_positions,
         actual_distribution_coverage=payment_coverage,
+        distribution_match_history=distribution_match_history,
+        distribution_period=period_range,
     )
     portfolio_return_metrics = _portfolio_period_metrics(portfolio_return_result)
 
@@ -69344,6 +69539,7 @@ def growth_2_data():
             return_transactions,
             return_holdings,
             payment_fully_covered_positions,
+            portfolio_return_result["used_yahoo_in_broker_coverage"],
         )
         portfolio_return_metrics["payment_sources"] = sorted(payment_sources)
 
