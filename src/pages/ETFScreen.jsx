@@ -13,6 +13,7 @@ import {
   comparerActualCloses,
   comparerLogHoverData,
   comparerStatsForMode,
+  rebasedComparerTrace,
   selectComparerTraces,
   shouldUseComparerLogScale,
 } from '../utils/comparerTraces'
@@ -3938,7 +3939,13 @@ export default function ETFScreen() {
       }
 
       const traceMap = series.traces || {}
-      selectComparerTraces(traceMap, returnMode).forEach(([key, values]) => {
+      selectComparerTraces(traceMap, returnMode).forEach(([key, rawValues]) => {
+        // Cash-holding lines restart at the first visible point so dividends
+        // paid before the window stay out of the rebase (see comparerTraces).
+        const values = rebasedComparerTrace(
+          key, rawValues, traceMap, series.div_ratio, returnData.reinvest_pct,
+          firstVisibleIndex(dates, visibleStart, visibleEnd),
+        )
         const style = TRACE_STYLES[key] || { dash: 'solid', color: '#7ecfff', width: 2.5, label: key }
 
         let color, dash, width, name

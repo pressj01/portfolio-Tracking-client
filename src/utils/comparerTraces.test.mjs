@@ -9,6 +9,7 @@ import {
   comparerSeriesColor,
   comparerStatsForMode,
   computeBlendTrace,
+  rebasedComparerTrace,
   selectComparerTraces,
   shiftColorForReinvest,
   shouldUseComparerLogScale,
@@ -106,6 +107,28 @@ test('rebuilds the blend line locally and matches the DRIP/cash extremes', () =>
   // Missing div-ratio data falls back to null so callers keep the server trace.
   assert.equal(computeBlendTrace(price, [], 0.3), null)
   assert.equal(computeBlendTrace([], divRatio, 0.3), null)
+})
+
+test('cash-holding lines restart at the first visible point', () => {
+  // A 1% dividend lands before the window opens (index 1); the window starts
+  // at index 2 with price 100 and ends at 120 after a 2% dividend at index 3.
+  const price = [100, 100, 100, 110, 120]
+  const divRatio = [0, 0.01, 0, 0.02, 0]
+  const traceMap = { price, pricediv: computeBlendTrace(price, divRatio, 0) }
+  const rebased = rebasedComparerTrace('pricediv', traceMap.pricediv, traceMap, divRatio, 100, 2)
+  // Price + Divs over the window: (120 + 2.2) / 100 = +22.2%. Dividing the
+  // server line by its value at the window start would give 123.2 / 101,
+  // +21.98%, because the pre-window dividend sits in the base.
+  assert.equal(Number((rebased.at(-1) / rebased[2] * 100 - 100).toFixed(4)), 22.2)
+  assert.equal(Number((traceMap.pricediv.at(-1) / traceMap.pricediv[2] * 100 - 100).toFixed(2)), 21.98)
+  // Partial reinvest restarts too; DRIP and price lines are left alone.
+  const blend = rebasedComparerTrace('blend', [], traceMap, divRatio, 50, 2)
+  assert.deepEqual(blend, computeBlendTrace(price, [0, 0, 0, 0.02, 0], 0.5))
+  const drip = [1, 2, 3]
+  assert.equal(rebasedComparerTrace('drip', drip, traceMap, divRatio, 100, 2), drip)
+  assert.equal(rebasedComparerTrace('price', drip, traceMap, divRatio, 100, 2), drip)
+  // Without per-point ratios the server line is kept.
+  assert.equal(rebasedComparerTrace('pricediv', drip, traceMap, [], 100, 2), drip)
 })
 
 test('tints the reinvest line below 100% and leaves full DRIP untouched', () => {
