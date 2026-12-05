@@ -39172,6 +39172,61 @@ def _combined_subcategory_ticker_set(subs_by_category, assignments, sub_ids):
     }
 
 
+# Months between payments, for the frequencies whose pay months matter to a
+# monthly projection (monthly and weekly payers pay every month anyway).
+_PAY_MONTH_SPACING = {
+    "Q": 3, "QUARTERLY": 3,
+    "SA": 6, "S": 6, "SEMI-ANN": 6, "SEMIANNUAL": 6, "SEMI-ANNUAL": 6,
+    "A": 12, "ANNUAL": 12,
+}
+_ESTIMATED_PAYMENT_SOURCES = ("refresh_estimate", "projection", "estimate", "estimated")
+
+
+def _infer_pay_months_from_payments(conn, profile_ids, df, ticker_pay_months, today):
+    """Fill in pay months for holdings with no imported schedule.
+
+    The DivMonths import is the only other source of pay months, and without
+    it every quarterly, semi-annual and annual payer is spread evenly over
+    the year, so the projection is flat. A holding's most recent recorded
+    payment in the last 400 days fixes one pay month; the others follow at
+    its frequency's spacing (every 3 months for quarterly). Estimates are not
+    payments, and an imported schedule always wins.
+    """
+    if df is None or df.empty or not profile_ids:
+        return
+    wanted = {}
+    for ticker, freq in zip(df["ticker"], df["div_frequency"]):
+        step = _PAY_MONTH_SPACING.get(str(freq or "").strip().upper())
+        if step and not ticker_pay_months.get(ticker):
+            wanted[str(ticker).strip().upper()] = (ticker, step)
+    if not wanted:
+        return
+    since = (today - datetime.timedelta(days=400)).isoformat()
+    pid_ph = ",".join("?" * len(profile_ids))
+    tick_ph = ",".join("?" * len(wanted))
+    est_ph = ",".join("?" * len(_ESTIMATED_PAYMENT_SOURCES))
+    rows = conn.execute(
+        f"""SELECT UPPER(TRIM(ticker)) AS ticker, MAX(payment_date) AS last_paid
+              FROM dividend_payments
+             WHERE profile_id IN ({pid_ph})
+               AND UPPER(TRIM(ticker)) IN ({tick_ph})
+               AND payment_date >= ? AND payment_date <= ?
+               AND IFNULL(amount, 0) > 0
+               AND LOWER(COALESCE(source, '')) NOT IN ({est_ph})
+             GROUP BY UPPER(TRIM(ticker))""",
+        list(profile_ids) + list(wanted) + [since, today.isoformat()] + list(_ESTIMATED_PAYMENT_SOURCES),
+    ).fetchall()
+    for row in rows:
+        try:
+            anchor = int(str(row["last_paid"])[5:7])
+        except (TypeError, ValueError):
+            continue
+        if not 1 <= anchor <= 12:
+            continue
+        ticker, step = wanted[row["ticker"]]
+        ticker_pay_months[ticker] = sorted({(anchor - 1 + k * step) % 12 + 1 for k in range(12 // step)})
+
+
 @app.route("/api/dividend-analysis/data", methods=["GET"])
 def dividend_analysis_data():
     """Per-ticker dividend summary with charts, totals, grade, and category filter."""
@@ -39557,6 +39612,7 @@ def dividend_analysis_data():
     ticker_pay_months = defaultdict(list)
     for r in mpt_rows:
         ticker_pay_months[r["ticker"]].append(r["pay_month"])
+    _infer_pay_months_from_payments(conn, profile_ids, df, ticker_pay_months, today_d)
 
     for _, row in df.iterrows():
         annual = _safe_float(row.get("estim_payment_per_year"))
