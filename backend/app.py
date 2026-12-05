@@ -34602,7 +34602,16 @@ def _research_with_yahoo_beta_fallback(profile, info):
 def _research_window_return(series, start_dt, annualize=False):
     if series is None or series.empty:
         return None
-    window = series.loc[series.index >= pd.Timestamp(start_dt)].dropna()
+    # A window's return is measured from the close held going into it: the
+    # last close on or before its start, as the comparer charts and
+    # StockAnalysis do. Starting at the first close after it dropped the
+    # window's first session (YTD from the Jan 2 close read COWS +25.58%
+    # against +26.26% from Dec 31). A start before the first observation
+    # (inception) still begins at that observation.
+    start = pd.Timestamp(start_dt)
+    clean = series.dropna()
+    prior = clean.loc[clean.index <= start]
+    window = clean.loc[clean.index >= prior.index[-1]] if len(prior) else clean.loc[clean.index >= start]
     if len(window) < 2:
         return None
     base = float(window.iloc[0])
