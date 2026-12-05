@@ -39103,6 +39103,130 @@ def copy_categories_to_accounts():
 
 # ── Dividend Analysis ──────────────────────────────────────────────────────────
 
+_DIVIDEND_ANALYSIS_SUMMED = (
+    "ytd_divs", "total_divs_received", "dividend_paid", "estim_payment_per_year",
+    "approx_monthly_income", "purchase_value", "current_value", "gain_or_loss", "quantity",
+)
+
+
+def _combine_dividend_analysis_rows(rows):
+    """One Dividend Analysis row per ticker across an aggregate's accounts.
+
+    Money and shares are summed. Yield on cost and paid-for-itself are
+    recomputed from the summed income and cost, so they weight each account
+    by what was paid rather than averaging percentages. Everything else
+    (description, schedule, DRIP flag, per-share dividend, price, current
+    yield) comes from the account holding the most of the ticker.
+    """
+    def num(value):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return 0.0
+        return number if math.isfinite(number) else 0.0
+
+    combined = {}
+    for row in sorted(rows, key=lambda r: num(r.get("current_value")), reverse=True):
+        ticker = row.get("ticker")
+        merged = combined.get(ticker)
+        if merged is None:
+            combined[ticker] = merged = dict(row)
+            for key in _DIVIDEND_ANALYSIS_SUMMED:
+                merged[key] = num(row.get(key))
+            continue
+        for key in _DIVIDEND_ANALYSIS_SUMMED:
+            merged[key] += num(row.get(key))
+        for key, value in row.items():
+            if key not in _DIVIDEND_ANALYSIS_SUMMED and merged.get(key) in (None, "") and value not in (None, ""):
+                merged[key] = value
+
+    for merged in combined.values():
+        cost = merged["purchase_value"]
+        merged["annual_yield_on_cost"] = merged["estim_payment_per_year"] / cost if cost > 0 else 0
+        merged["paid_for_itself"] = merged["total_divs_received"] / cost if cost > 0 else 0
+
+    return sorted(combined.values(), key=lambda r: (-r["total_divs_received"], str(r.get("ticker") or "")))
+
+
+def _combined_subcategory_ticker_set(subs_by_category, assignments, sub_ids):
+    """Tickers filed under the given combined sub-categories or ones nested in them.
+
+    The aggregate counterpart of _subcategory_ticker_set: the ids are the
+    combined ids from _combined_category_view, so the tree and the
+    assignments come from that view rather than from one account's rows.
+    """
+    children = {}
+    for subs in subs_by_category.values():
+        for sub in subs:
+            children.setdefault(sub.get("parent_id"), []).append(sub["id"])
+    wanted, stack = set(), [int(s) for s in sub_ids]
+    while stack:
+        sub_id = stack.pop()
+        if sub_id in wanted:
+            continue
+        wanted.add(sub_id)
+        stack.extend(children.get(sub_id, []))
+    return {
+        a["ticker"] for a in assignments
+        if a.get("subcategory_id") is not None and int(a["subcategory_id"]) in wanted
+    }
+
+
+# Months between payments, for the frequencies whose pay months matter to a
+# monthly projection (monthly and weekly payers pay every month anyway).
+_PAY_MONTH_SPACING = {
+    "Q": 3, "QUARTERLY": 3,
+    "SA": 6, "S": 6, "SEMI-ANN": 6, "SEMIANNUAL": 6, "SEMI-ANNUAL": 6,
+    "A": 12, "ANNUAL": 12,
+}
+_ESTIMATED_PAYMENT_SOURCES = ("refresh_estimate", "projection", "estimate", "estimated")
+
+
+def _infer_pay_months_from_payments(conn, profile_ids, df, ticker_pay_months, today):
+    """Fill in pay months for holdings with no imported schedule.
+
+    The DivMonths import is the only other source of pay months, and without
+    it every quarterly, semi-annual and annual payer is spread evenly over
+    the year, so the projection is flat. A holding's most recent recorded
+    payment in the last 400 days fixes one pay month; the others follow at
+    its frequency's spacing (every 3 months for quarterly). Estimates are not
+    payments, and an imported schedule always wins.
+    """
+    if df is None or df.empty or not profile_ids:
+        return
+    wanted = {}
+    for ticker, freq in zip(df["ticker"], df["div_frequency"]):
+        step = _PAY_MONTH_SPACING.get(str(freq or "").strip().upper())
+        if step and not ticker_pay_months.get(ticker):
+            wanted[str(ticker).strip().upper()] = (ticker, step)
+    if not wanted:
+        return
+    since = (today - datetime.timedelta(days=400)).isoformat()
+    pid_ph = ",".join("?" * len(profile_ids))
+    tick_ph = ",".join("?" * len(wanted))
+    est_ph = ",".join("?" * len(_ESTIMATED_PAYMENT_SOURCES))
+    rows = conn.execute(
+        f"""SELECT UPPER(TRIM(ticker)) AS ticker, MAX(payment_date) AS last_paid
+              FROM dividend_payments
+             WHERE profile_id IN ({pid_ph})
+               AND UPPER(TRIM(ticker)) IN ({tick_ph})
+               AND payment_date >= ? AND payment_date <= ?
+               AND IFNULL(amount, 0) > 0
+               AND LOWER(COALESCE(source, '')) NOT IN ({est_ph})
+             GROUP BY UPPER(TRIM(ticker))""",
+        list(profile_ids) + list(wanted) + [since, today.isoformat()] + list(_ESTIMATED_PAYMENT_SOURCES),
+    ).fetchall()
+    for row in rows:
+        try:
+            anchor = int(str(row["last_paid"])[5:7])
+        except (TypeError, ValueError):
+            continue
+        if not 1 <= anchor <= 12:
+            continue
+        ticker, step = wanted[row["ticker"]]
+        ticker_pay_months[ticker] = sorted({(anchor - 1 + k * step) % 12 + 1 for k in range(12 // step)})
+
+
 @app.route("/api/dividend-analysis/data", methods=["GET"])
 def dividend_analysis_data():
     """Per-ticker dividend summary with charts, totals, grade, and category filter."""
@@ -39131,16 +39255,27 @@ def dividend_analysis_data():
         return v
 
     profile_id = get_profile_id()
+    # A single account reads itself; an aggregate reads its member accounts.
+    is_agg, profile_ids = get_profile_filter()
+    pid_ph = ",".join("?" * len(profile_ids))
     conn = get_connection()
     _ensure_basis_columns(conn)
     basis_total = _basis_total_expr("")
 
-    # Categories (with sub-categories) for the filter dropdown
-    cats = conn.execute(
-        "SELECT id, name FROM categories WHERE profile_id = ? ORDER BY sort_order, name",
-        (profile_id,),
-    ).fetchall()
-    subs_by_cat = _subcategories_by_category(conn, [profile_id])
+    # Categories (with sub-categories) for the filter dropdown. An aggregate
+    # has none of its own: its members' categories are combined by name, as on
+    # the Categories page, and each ticker takes the category of the account
+    # holding the most of it.
+    agg_assignments = None
+    if is_agg:
+        agg_cats, _agg_holdings, agg_assignments, subs_by_cat = _combined_category_view(conn, profile_ids)
+        cats = [{"id": c["id"], "name": c["name"]} for c in agg_cats]
+    else:
+        cats = conn.execute(
+            "SELECT id, name FROM categories WHERE profile_id = ? ORDER BY sort_order, name",
+            (profile_id,),
+        ).fetchall()
+        subs_by_cat = _subcategories_by_category(conn, [profile_id])
     categories = [
         {"id": c["id"], "name": c["name"], "subcategories": subs_by_cat.get(c["id"], [])}
         for c in cats
@@ -39175,11 +39310,14 @@ def dividend_analysis_data():
            FROM all_account_info
            WHERE {basis_total} IS NOT NULL AND {basis_total} > 0
              AND IFNULL(quantity, 0) > 0
-             AND profile_id = ?
+             AND profile_id IN ({pid_ph})
            ORDER BY IFNULL(total_divs_received, 0) DESC, ticker""",
-        (profile_id,),
+        list(profile_ids),
     ).fetchall()
-    df = pd.DataFrame([dict(r) for r in rows])
+    rows = [dict(r) for r in rows]
+    if is_agg:
+        rows = _combine_dividend_analysis_rows(rows)
+    df = pd.DataFrame(rows)
 
     if df.empty:
         conn.close()
@@ -39187,14 +39325,29 @@ def dividend_analysis_data():
 
     # Enrich with category names
     try:
-        cat_map_rows = conn.execute(
-            "SELECT tc.ticker, c.name AS category_name, "
-            "       tc.subcategory_id, s.name AS subcategory_name "
-            "FROM ticker_categories tc "
-            "JOIN categories c ON c.id = tc.category_id "
-            "LEFT JOIN subcategories s ON s.id = tc.subcategory_id "
-            "WHERE tc.profile_id = ?", (profile_id,)
-        ).fetchall()
+        if is_agg:
+            cat_name_by_id = {c["id"]: c["name"] for c in categories}
+            sub_name_by_id = {
+                s["id"]: s["name"] for subs in subs_by_cat.values() for s in subs
+            }
+            cat_map_rows = [
+                {
+                    "ticker": a["ticker"],
+                    "category_name": cat_name_by_id.get(a["category_id"]),
+                    "subcategory_id": a["subcategory_id"],
+                    "subcategory_name": sub_name_by_id.get(a["subcategory_id"]),
+                }
+                for a in agg_assignments
+            ]
+        else:
+            cat_map_rows = conn.execute(
+                "SELECT tc.ticker, c.name AS category_name, "
+                "       tc.subcategory_id, s.name AS subcategory_name "
+                "FROM ticker_categories tc "
+                "JOIN categories c ON c.id = tc.category_id "
+                "LEFT JOIN subcategories s ON s.id = tc.subcategory_id "
+                "WHERE tc.profile_id = ?", (profile_id,)
+            ).fetchall()
         cat_map = pd.DataFrame([dict(r) for r in cat_map_rows])
         if not cat_map.empty:
             # A ticker may be assigned to multiple categories; keep one row per
@@ -39227,7 +39380,10 @@ def dividend_analysis_data():
                 keep |= set(df[df["category_name"].isin(cat_names)]["ticker"])
         if sub_ids:
             # Includes holdings in sub-categories nested under the chosen ones.
-            keep |= _subcategory_ticker_set(conn, [profile_id], sub_ids)
+            if is_agg:
+                keep |= _combined_subcategory_ticker_set(subs_by_cat, agg_assignments, sub_ids)
+            else:
+                keep |= _subcategory_ticker_set(conn, [profile_id], sub_ids)
         df = df[df["ticker"].isin(keep)]
 
     if df.empty:
@@ -39235,8 +39391,8 @@ def dividend_analysis_data():
         return jsonify({"rows": [], "totals": {}, "charts": {}, "grade": {}, "categories": categories})
 
     try:
-        calendar_holdings = _dividend_calendar_holdings_for_view(conn, False, [profile_id])
-        calendar_events = _build_cal_events(calendar_holdings, False, [profile_id])
+        calendar_holdings = _dividend_calendar_holdings_for_view(conn, is_agg, profile_ids)
+        calendar_events = _build_cal_events(calendar_holdings, is_agg, profile_ids)
         calendar_by_ticker = {event["ticker"]: event for event in calendar_events}
         df["div_pay_date_estimated"] = False
         df["div_pay_date_source"] = None
@@ -39277,7 +39433,7 @@ def dividend_analysis_data():
     # Same year-to-date cash as the Dashboard YTD Dividends card. The stored
     # holding column can lag the payment ledger, especially on Owner, whose
     # cash is recorded on the linked accounts.
-    is_agg, income_pids = get_profile_filter()
+    income_pids = profile_ids
     ytd_result = _portfolio_ytd_dividend_income(conn, is_agg, income_pids, today_d)
     if ytd_result["by_ticker"] is not None:
         recorded_ytd = ytd_result["by_ticker"]
@@ -39295,10 +39451,13 @@ def dividend_analysis_data():
         totals["total_divs_received"] = max(lifetime, float(totals["ytd_divs"] or 0))
     try:
         actual_row = conn.execute(
-            "SELECT amount FROM monthly_payouts WHERE year = ? AND month = ? AND profile_id = ?",
-            (today_d.year, today_d.month, profile_id),
+            "SELECT COUNT(*) AS n, SUM(amount) AS amount FROM monthly_payouts "
+            f"WHERE year = ? AND month = ? AND profile_id IN ({pid_ph})",
+            [today_d.year, today_d.month] + list(profile_ids),
         ).fetchone()
-        totals["actual_monthly_income"] = _clean(float(actual_row["amount"])) if actual_row else 0
+        totals["actual_monthly_income"] = (
+            _clean(float(actual_row["amount"] or 0)) if actual_row and actual_row["n"] else 0
+        )
     except Exception:
         totals["actual_monthly_income"] = 0
 
@@ -39445,13 +39604,15 @@ def dividend_analysis_data():
 
     # Load actual pay-month assignments from monthly_payout_tickers
     mpt_rows = conn.execute(
-        "SELECT ticker, pay_month FROM monthly_payout_tickers WHERE profile_id = ?",
-        (profile_id,),
+        "SELECT DISTINCT ticker, pay_month FROM monthly_payout_tickers "
+        f"WHERE profile_id IN ({pid_ph}) ORDER BY ticker, pay_month",
+        list(profile_ids),
     ).fetchall()
     from collections import defaultdict
     ticker_pay_months = defaultdict(list)
     for r in mpt_rows:
         ticker_pay_months[r["ticker"]].append(r["pay_month"])
+    _infer_pay_months_from_payments(conn, profile_ids, df, ticker_pay_months, today_d)
 
     for _, row in df.iterrows():
         annual = _safe_float(row.get("estim_payment_per_year"))
@@ -39554,9 +39715,9 @@ def dividend_analysis_data():
     try:
         pay_rows = conn.execute(
             "SELECT ticker, payment_date, amount, source, notes FROM dividend_payments "
-            "WHERE profile_id = ? AND payment_date >= ? AND payment_date <= ? "
+            f"WHERE profile_id IN ({pid_ph}) AND payment_date >= ? AND payment_date <= ? "
             "ORDER BY payment_date, ticker",
-            (profile_id, pipeline_start.isoformat(), pipeline_end.isoformat()),
+            list(profile_ids) + [pipeline_start.isoformat(), pipeline_end.isoformat()],
         ).fetchall()
         for r in pay_rows:
             pay_dt = _date_from_value(r["payment_date"])
@@ -39583,13 +39744,13 @@ def dividend_analysis_data():
         # Fallback for profiles that track received cash only in monthly_payouts.
         if not any(v["received"] > 0 for v in pipeline_totals.values()):
             mp_future = conn.execute(
-                "SELECT year, month, amount FROM monthly_payouts "
-                "WHERE (year * 100 + month) >= ? AND (year * 100 + month) <= ? AND profile_id = ?",
-                (
+                "SELECT year, month, SUM(amount) AS amount FROM monthly_payouts "
+                "WHERE (year * 100 + month) >= ? AND (year * 100 + month) <= ? "
+                f"AND profile_id IN ({pid_ph}) GROUP BY year, month",
+                [
                     pipeline_start.year * 100 + pipeline_start.month,
                     today_d.year * 100 + today_d.month,
-                    profile_id,
-                ),
+                ] + list(profile_ids),
             ).fetchall()
             for r in mp_future:
                 key = f"{int(r['year']):04d}-{int(r['month']):02d}"
@@ -39688,10 +39849,10 @@ def dividend_analysis_data():
         win_start_key = da_window[0].year * 100 + da_window[0].month
         win_end_key = da_window[-1].year * 100 + da_window[-1].month
         mp_rows = conn.execute(
-            "SELECT year, month, amount FROM monthly_payouts "
-            "WHERE (year * 100 + month) >= ? AND (year * 100 + month) <= ? AND profile_id = ? "
-            "ORDER BY year, month",
-            (win_start_key, win_end_key, profile_id),
+            "SELECT year, month, SUM(amount) AS amount FROM monthly_payouts "
+            "WHERE (year * 100 + month) >= ? AND (year * 100 + month) <= ? "
+            f"AND profile_id IN ({pid_ph}) GROUP BY year, month ORDER BY year, month",
+            [win_start_key, win_end_key] + list(profile_ids),
         ).fetchall()
         actuals = {(int(r["year"]), int(r["month"])): float(r["amount"]) for r in mp_rows}
 
@@ -64489,8 +64650,10 @@ def dividend_history_data():
             week_end = week_start + datetime.timedelta(days=6)
             # A week counts as complete only when all 7 calendar days sit inside
             # the selected lookback. The current WTD week and a lookback that
-            # starts mid-week are both partial.
-            is_partial = week_start < start_date or week_end > today
+            # starts mid-week are both partial. The current week is partial on
+            # every day: on a Sunday it ends today, but today's payments may
+            # not all be in yet, so it is still labelled and treated as WTD.
+            is_partial = week == current_week or week_start < start_date or week_end > today
             label = week_start.strftime("%b %d '%y")
             if week == current_week:
                 labels.append(f"{label} WTD")
