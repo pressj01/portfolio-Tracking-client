@@ -4964,8 +4964,8 @@ def _cash_flow_insert_item(conn, plan_id, item, carry_group_id=None):
         """INSERT INTO cash_flow_items
            (carry_group_id, plan_id, kind, name, category, amount_cents, frequency,
             start_date, end_date, due_date, pay_date, essential, tax_rate_pct,
-            annual_change_pct, notes, active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            medicare_deduction_cents, annual_change_pct, notes, active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             carry_group_id,
             plan_id,
@@ -4980,6 +4980,7 @@ def _cash_flow_insert_item(conn, plan_id, item, carry_group_id=None):
             item["pay_date"],
             item["essential"],
             item["tax_rate_pct"],
+            item["medicare_deduction_cents"],
             item["annual_change_pct"],
             item["notes"],
             item["active"],
@@ -5151,8 +5152,8 @@ def cash_flow_item_detail(item_id):
                SET kind = ?, name = ?, category = ?, amount_cents = ?,
                    frequency = ?, start_date = ?, end_date = ?, due_date = ?,
                    pay_date = ?, essential = ?, tax_rate_pct = ?,
-                   annual_change_pct = ?, notes = ?, active = ?,
-                   updated_at = CURRENT_TIMESTAMP
+                   medicare_deduction_cents = ?, annual_change_pct = ?, notes = ?,
+                   active = ?, updated_at = CURRENT_TIMESTAMP
                WHERE id = ?""",
             (
                 item["kind"],
@@ -5166,6 +5167,7 @@ def cash_flow_item_detail(item_id):
                 item["pay_date"],
                 item["essential"],
                 item["tax_rate_pct"],
+                item["medicare_deduction_cents"],
                 item["annual_change_pct"],
                 item["notes"],
                 item["active"],
@@ -5624,30 +5626,7 @@ def cash_flow_import():
                 skipped += 1
                 continue
             existing.add(signature)
-            cur = conn.execute(
-                """INSERT INTO cash_flow_items
-                   (plan_id, kind, name, category, amount_cents, frequency,
-                    start_date, end_date, due_date, pay_date, essential,
-                    tax_rate_pct, annual_change_pct, notes, active)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    plan["id"],
-                    record["kind"],
-                    record["name"],
-                    record["category"],
-                    record["amount_cents"],
-                    record["frequency"],
-                    record["start_date"],
-                    record["end_date"],
-                    record["due_date"],
-                    record["pay_date"],
-                    record["essential"],
-                    record["tax_rate_pct"],
-                    record["annual_change_pct"],
-                    record["notes"],
-                    record["active"],
-                ),
-            )
+            cur = _cash_flow_insert_item(conn, plan["id"], record)
             item_id = cur.lastrowid
             imported += 1
             for override in record["month_overrides"]:

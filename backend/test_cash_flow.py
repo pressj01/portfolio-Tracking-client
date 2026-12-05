@@ -995,7 +995,7 @@ class CashFlowApiTest(unittest.TestCase):
 
     def test_summary_combines_portfolio_and_after_tax_outside_income(self):
         self._add()
-        self._add(
+        response = self._add(
             kind="income",
             name="Pension",
             amount=500,
@@ -1003,6 +1003,17 @@ class CashFlowApiTest(unittest.TestCase):
             tax_rate_pct=10,
             essential=False,
         )
+        self.assertEqual(response.status_code, 201)
+        created = response.get_json()["item"]
+        items = self.client.get(
+            f"/api/cash-flow/items?profile_id=1&plan_id={self.plan_id}"
+        ).get_json()["items"]
+        income = next(item for item in items if item["id"] == created["id"])
+        self.assertEqual(income["amount"], 500)
+        self.assertEqual(income["after_tax_amount"], 450)
+        self.assertEqual(income["medicare_deduction"], 0)
+        self.assertEqual(income["net_amount"], 450)
+
         summary = self.client.get(
             f"/api/cash-flow/summary?profile_id=1&plan_id={self.plan_id}&month=2026-01"
         ).get_json()["summary"]
@@ -1011,6 +1022,39 @@ class CashFlowApiTest(unittest.TestCase):
         self.assertEqual(summary["portfolio_monthly_income_net"], 850)
         self.assertEqual(summary["surplus_shortfall"], 300)
         self.assertTrue(summary["covered"])
+
+    def test_medicare_is_deducted_from_each_scheduled_income_payment(self):
+        created = self._add(
+            kind="income",
+            name="Social Security",
+            amount=2491,
+            frequency="biweekly",
+            tax_rate_pct=10,
+            medicare_deduction=200.55,
+        )
+        self.assertEqual(created.status_code, 201)
+        item = created.get_json()["item"]
+        self.assertEqual(item["after_tax_amount"], 2241.90)
+        self.assertEqual(item["medicare_deduction"], 200.55)
+        self.assertEqual(item["net_amount"], 2041.35)
+
+        summary_url = (
+            f"/api/cash-flow/summary?profile_id=1&plan_id={self.plan_id}&month=2026-01"
+        )
+        summary = self.client.get(summary_url).get_json()["summary"]
+        self.assertEqual(summary["additional_income_gross"], 7473)
+        self.assertEqual(summary["additional_income_net"], 6124.05)
+
+        item_url = f"/api/cash-flow/items/{item['id']}?profile_id=1"
+        edited = self.client.put(item_url, json={**item, "medicare_deduction": 205.55})
+        self.assertEqual(edited.status_code, 200)
+        self.assertEqual(edited.get_json()["item"]["net_amount"], 2036.35)
+        summary = self.client.get(summary_url).get_json()["summary"]
+        self.assertEqual(summary["additional_income_net"], 6109.05)
+
+        cleared = self.client.put(item_url, json={**item, "medicare_deduction": ""})
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(cleared.get_json()["item"]["net_amount"], 2241.90)
 
     def test_owner_summary_reads_the_four_linked_source_accounts(self):
         conn = self._get_connection()
@@ -1283,7 +1327,7 @@ class CashFlowApiTest(unittest.TestCase):
         ).get_json()["item"]
         self._add(
             kind="income", name="Pension", amount=800, tax_rate_pct=12,
-            essential=False,
+            medicare_deduction=35.50, essential=False,
         )
         saved_off = self._add(name="Boat storage", amount=95).get_json()["item"]
         saved_off["active"] = False
@@ -1354,6 +1398,8 @@ class CashFlowApiTest(unittest.TestCase):
         self.assertEqual(by_name["Mortgage"]["notes"], "First of the month")
         self.assertEqual(by_name["Pension"]["kind"], "income")
         self.assertEqual(by_name["Pension"]["tax_rate_pct"], 12)
+        self.assertEqual(by_name["Pension"]["medicare_deduction"], 35.50)
+        self.assertEqual(by_name["Pension"]["net_amount"], 668.50)
         self.assertFalse(by_name["Boat storage"]["active"])
         self.assertEqual(by_name["Mortgage"]["current_due_date"], paid_due_date)
         self.assertTrue(by_name["Mortgage"]["paid"])
@@ -1376,7 +1422,7 @@ class CashFlowApiTest(unittest.TestCase):
         self._add(name="Mortgage", amount=1500)
         self._add(
             kind="income", name="Pension", amount=800, tax_rate_pct=12,
-            essential=False,
+            medicare_deduction=35.50, essential=False,
         )
         stored = self._add(
             name="Boat storage", amount=95, frequency="quarterly"
@@ -1396,6 +1442,7 @@ class CashFlowApiTest(unittest.TestCase):
         self.assertEqual(rows["Boat storage"]["Status"], "Saved off")
         self.assertEqual(rows["Boat storage"]["Frequency"], "Quarterly")
         self.assertEqual(rows["Pension"]["Tax %"], "12")
+        self.assertEqual(rows["Pension"]["Medicare deduction per payment"], "35.50")
         # Income has no bill schedule, so its Next due stays blank.
         self.assertEqual(rows["Pension"]["Next due"], "")
 
@@ -1406,6 +1453,8 @@ class CashFlowApiTest(unittest.TestCase):
         by_name = {row["name"]: row for row in self._plan_items()}
         self.assertEqual(by_name["Mortgage"]["amount"], 1625)
         self.assertEqual(by_name["Pension"]["tax_rate_pct"], 12)
+        self.assertEqual(by_name["Pension"]["medicare_deduction"], 35.50)
+        self.assertEqual(by_name["Pension"]["net_amount"], 668.50)
         self.assertEqual(by_name["Boat storage"]["frequency"], "quarterly")
         self.assertFalse(by_name["Boat storage"]["active"])
 

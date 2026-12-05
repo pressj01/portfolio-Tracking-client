@@ -353,6 +353,7 @@ def ensure_tables_exist(conn=None):
             pay_date            TEXT,
             essential           INTEGER NOT NULL DEFAULT 0,
             tax_rate_pct        REAL,
+            medicare_deduction_cents INTEGER NOT NULL DEFAULT 0,
             annual_change_pct   REAL,
             notes               TEXT,
             active              INTEGER NOT NULL DEFAULT 1,
@@ -372,6 +373,11 @@ def ensure_tables_exist(conn=None):
         cur.execute("ALTER TABLE cash_flow_items ADD COLUMN due_date TEXT")
     if "pay_date" not in item_cols:
         cur.execute("ALTER TABLE cash_flow_items ADD COLUMN pay_date TEXT")
+    if "medicare_deduction_cents" not in item_cols:
+        cur.execute(
+            "ALTER TABLE cash_flow_items ADD COLUMN medicare_deduction_cents "
+            "INTEGER NOT NULL DEFAULT 0"
+        )
     # An entry carried to the person's other portfolios and its copies share this
     # id (the original entry's), so a later edit or delete can reach them.
     if "carry_group_id" not in item_cols:

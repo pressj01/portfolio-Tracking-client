@@ -75,6 +75,7 @@ function blankItem(kind, month = currentMonth()) {
     pay_date: '',
     essential: kind === 'expense',
     tax_rate_pct: kind === 'income' ? 0 : '',
+    medicare_deduction: '',
     annual_change_pct: '',
     notes: '',
     active: true,
@@ -257,6 +258,9 @@ function ItemEditor({ kind, value, onChange, onSubmit, onCancel, saving, extra =
   const uid = useId()
   const [detailsOpen, setDetailsOpen] = useState(false)
   const isEdit = Boolean(value.id)
+  const detailsLabel = kind === 'income'
+    ? 'Dates, taxes, Medicare and notes'
+    : 'Dates, taxes, inflation and notes'
   const categories = kind === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES
   const set = (field, next) => onChange({ ...value, [field]: next })
   const setDueDate = next => onChange({
@@ -336,11 +340,11 @@ function ItemEditor({ kind, value, onChange, onSubmit, onCancel, saving, extra =
         className="cf-details-toggle"
         onClick={() => setDetailsOpen(open => !open)}
       >
-        {detailsOpen ? 'Hide details' : 'Dates, taxes, inflation and notes'}
+        {detailsOpen ? 'Hide details' : detailsLabel}
       </button>
 
       {detailsOpen && (
-        <div className="cf-detail-fields">
+        <div className={kind === 'income' ? 'cf-detail-fields cf-income-details' : 'cf-detail-fields'}>
           {/* Pay by is not `required`: it fills itself in from the due date,
               and a blank required field inside the collapsed drawer would
               block submit with an error the browser cannot even show. */}
@@ -373,17 +377,33 @@ function ItemEditor({ kind, value, onChange, onSubmit, onCancel, saving, extra =
             />
           </label>
           {kind === 'income' ? (
-            <label>
-              <span>Estimated tax %</span>
-              <input
-                type="number"
-                min="0"
-                max="95"
-                step="0.1"
-                value={value.tax_rate_pct ?? ''}
-                onChange={e => set('tax_rate_pct', e.target.value)}
-              />
-            </label>
+            <>
+              <label>
+                <span>Estimated tax %</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="95"
+                  step="0.1"
+                  value={value.tax_rate_pct ?? ''}
+                  onChange={e => set('tax_rate_pct', e.target.value)}
+                />
+              </label>
+              <label>
+                <span>Medicare deduction <em>per payment</em></span>
+                <div className="cf-money-input">
+                  <b aria-hidden="true">$</b>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={value.medicare_deduction || ''}
+                    onChange={e => set('medicare_deduction', e.target.value)}
+                    placeholder="0.00"
+                  />
+                </div>
+              </label>
+            </>
           ) : (
             <label className="cf-check-field">
               <input type="checkbox" checked={Boolean(value.essential)} onChange={e => set('essential', e.target.checked)} />
@@ -436,8 +456,15 @@ function ItemTable({
             <th>Active from</th>
             {kind === 'expense' && <th>Due date</th>}
             {kind === 'expense' && <th>Pay by</th>}
-            <th className="cf-num">Amount</th>
-            {kind === 'income' && <th className="cf-num">Tax</th>}
+            <th className="cf-num">{kind === 'income' ? 'Amount entered' : 'Amount'}</th>
+            {kind === 'income' && (
+              <>
+                <th className="cf-num">Tax rate</th>
+                <th className="cf-num">After tax</th>
+                <th className="cf-num">Medicare</th>
+                <th className="cf-num">Take-home</th>
+              </>
+            )}
             {kind === 'expense' && !saved && <th className="cf-center">Paid</th>}
             <th aria-label="Actions" />
           </tr>
@@ -461,7 +488,14 @@ function ItemTable({
                 {kind === 'expense' && <td className="cf-date">{item.current_due_date || 'Complete'}</td>}
                 {kind === 'expense' && <td className="cf-date">{item.current_pay_date || '—'}</td>}
                 <td className="cf-num"><strong>{money(item.amount, 2)}</strong></td>
-                {kind === 'income' && <td className="cf-num">{Number(item.tax_rate_pct || 0).toFixed(1)}%</td>}
+                {kind === 'income' && (
+                  <>
+                    <td className="cf-num">{Number(item.tax_rate_pct || 0).toFixed(1)}%</td>
+                    <td className="cf-num">{exact(item.after_tax_amount)}</td>
+                    <td className="cf-num">{item.medicare_deduction ? exact(item.medicare_deduction) : '—'}</td>
+                    <td className="cf-num"><strong>{exact(item.net_amount)}</strong></td>
+                  </>
+                )}
                 {kind === 'expense' && !saved && (
                   <td className="cf-center">
                     {item.current_due_date ? (
@@ -1403,10 +1437,10 @@ export default function CashFlowSustainability() {
           tone={coverageTone}
         />
         <SummaryTile
-          label="Other income (after tax)"
+          label="Other income (take-home)"
           value={exact(summary?.additional_income_net)}
           sub="Non-portfolio income only"
-          detail={incomes.length ? 'After each source’s tax rate' : 'No other income entered'}
+          detail={incomes.length ? 'After estimated tax and Medicare' : 'No other income entered'}
         />
       </section>
 
