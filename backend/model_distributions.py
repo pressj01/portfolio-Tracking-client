@@ -195,7 +195,7 @@ def model_holding_rows(positions, categories=None, today=None):
             "category": category.get("category"),
             "subcategory": category.get("subcategory"),
             "subcategory_id": category.get("subcategory_id"),
-            "percent_of_account": round(position["amount"] / total * 100, 4) if total > 0 and position["shares"] > 0 else 0.0,
+            "percent_of_account": round(position["amount"] / total * 100, 8) if total > 0 and position["shares"] > 0 else 0.0,
             "reinvest": None,
             "first_date": position["first_date"].isoformat() if position["first_date"] else None,
             "available": position["available"],

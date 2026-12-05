@@ -2883,7 +2883,7 @@ def _build_transaction_aware_portfolio_series(
 
     def plotted(values, shown_rows):
         return [
-            round(value, 4) if shown else None
+            round(value, 8) if shown else None
             for value, shown in zip(values.tolist(), shown_rows.tolist())
         ]
 
@@ -3008,9 +3008,9 @@ def _portfolio_period_metrics(series_result):
         "price_return_dollar": float(series_result.get("price_gain_dollar") or 0),
         "distribution_dollar": float(series_result.get("distribution_dollar") or 0),
         "total_return_dollar": float(series_result.get("total_gain_dollar") or 0),
-        "price_return_pct": round(price_end - 100, 4) if price_end is not None else None,
-        "pricediv_return_pct": round(pricediv_end - 100, 4) if pricediv_end is not None else None,
-        "total_return_pct": round(total_end - 100, 4) if total_end is not None else None,
+        "price_return_pct": round(price_end - 100, 8) if price_end is not None else None,
+        "pricediv_return_pct": round(pricediv_end - 100, 8) if pricediv_end is not None else None,
+        "total_return_pct": round(total_end - 100, 8) if total_end is not None else None,
         "transaction_count": int(series_result.get("transaction_count") or 0),
         "fallback_positions": int(series_result.get("fallback_positions") or 0),
         "inferred_opening_positions": int(series_result.get("inferred_opening_positions") or 0),
@@ -3356,7 +3356,7 @@ def _portfolio_irr_payload(conn, profile_ids, as_of_date=None, excluded_tickers=
 
     return {
         "irr": round(irr, 8) if irr is not None else None,
-        "irr_pct": round(irr * 100.0, 4) if irr is not None else None,
+        "irr_pct": round(irr * 100.0, 8) if irr is not None else None,
         "as_of_date": as_of.isoformat(),
         "start_date": valid_dates[0].isoformat() if valid_dates else None,
         "end_date": valid_dates[-1].isoformat() if valid_dates else None,
@@ -9455,8 +9455,8 @@ def _recompute_position_income_fields(
         (
             round(annual, 2),
             round(monthly, 2),
-            round(yoc, 4),
-            round(cur_yield, 4),
+            round(yoc, 8),
+            round(cur_yield, 8),
             round(current_month_income, 2),
             dividend_paid,
             ticker,
@@ -17164,7 +17164,7 @@ def _div_calc_growth_pct(divs, freq_code):
     # growth rates. Keep the editable calculator default conservative.
     if abs(cagr) > 0.50:
         return 0.0
-    return round(cagr * 100.0, 4)
+    return round(cagr * 100.0, 8)
 
 
 def _div_calc_yield_option(key, label, value, source, note=None, annual_dividend=None):
@@ -17177,7 +17177,7 @@ def _div_calc_yield_option(key, label, value, source, note=None, annual_dividend
     option = {
         "key": key,
         "label": label,
-        "yield_pct": round(value, 4),
+        "yield_pct": round(value, 8),
         "source": source,
         "note": note or "",
     }
@@ -17361,7 +17361,7 @@ def dividend_calc_lookup(ticker):
             if info_yield:
                 try:
                     iy = float(info_yield)
-                    yield_pct = round(iy * (100.0 if iy <= 1 else 1.0), 4)
+                    yield_pct = round(iy * (100.0 if iy <= 1 else 1.0), 8)
                     yield_source = "quote_yield"
                 except (TypeError, ValueError):
                     pass
@@ -17806,8 +17806,8 @@ def _build_repair_metrics_from_series(
         "div": round(latest_per_share, 6) if latest_per_share is not None else None,
         "estim_payment_per_year": round(annual_estimate, 2) if annual_estimate > 0 else None,
         "approx_monthly_income": round(monthly_estimate, 2) if monthly_estimate > 0 else None,
-        "annual_yield_on_cost": round(yoc, 4) if annual_estimate > 0 else None,
-        "current_annual_yield": round(cur_yield, 4) if annual_estimate > 0 else None,
+        "annual_yield_on_cost": round(yoc, 8) if annual_estimate > 0 else None,
+        "current_annual_yield": round(cur_yield, 8) if annual_estimate > 0 else None,
         "div_frequency": inferred_freq,
     }
 
@@ -17912,8 +17912,8 @@ def _build_repair_metadata_from_snapshot(holding, snapshot):
         "div_frequency": freq,
         "estim_payment_per_year": round(annual_cash, 2) if annual_cash > 0 else 0,
         "approx_monthly_income": round(annual_cash / 12.0, 2) if annual_cash > 0 else 0,
-        "annual_yield_on_cost": round(annual_cash / purchase_value, 4) if annual_cash > 0 and purchase_value > 0 else 0,
-        "current_annual_yield": round(annual_cash / current_value, 4) if annual_cash > 0 and current_value > 0 else 0,
+        "annual_yield_on_cost": round(annual_cash / purchase_value, 8) if annual_cash > 0 and purchase_value > 0 else 0,
+        "current_annual_yield": round(annual_cash / current_value, 8) if annual_cash > 0 and current_value > 0 else 0,
     }
 
 
@@ -31235,7 +31235,7 @@ def _build_nav_coverage_payload(ticker_info, cache_key=None, use_cache=True):
             benchmark_return = (bench_end - bench_start) / bench_start
 
             numerator = _nav_erosion_numerator(fund_return, benchmark_return)
-            coverage = round(numerator / ttm_dist_yield, 4) if ttm_dist_yield > 0 and numerator is not None else None
+            coverage = round(numerator / ttm_dist_yield, 8) if ttm_dist_yield > 0 and numerator is not None else None
             price_change_pct = fund_return * 100
             relative_drag_pct = max(0.0, (benchmark_return - fund_return) * 100.0)
             severity = _nav_erosion_from_adjusted_ratio(
@@ -31301,7 +31301,7 @@ def _build_nav_coverage_payload(ticker_info, cache_key=None, use_cache=True):
         len(unpriced) * 2 >= len(attempted)
     )
 
-    agg_coverage = round(total_price_return_dollars / total_dist_dollars, 4) if total_dist_dollars > 0 else None
+    agg_coverage = round(total_price_return_dollars / total_dist_dollars, 8) if total_dist_dollars > 0 else None
     aggregate_severity = _nav_aggregate_severity(agg_coverage, results, **bands)
     aggregate_accounting = _nav_accounting_rates(
         accounting_start_nav_dollars,
@@ -36059,7 +36059,7 @@ def security_research(kind, ticker):
     try:
         price_val = response.get("price")
         if ttm_dividend and price_val:
-            response["dividend_yield_pct"] = round(float(ttm_dividend) / float(price_val) * 100, 4)
+            response["dividend_yield_pct"] = round(float(ttm_dividend) / float(price_val) * 100, 8)
     except Exception:
         pass
     if response["dividend_yield_pct"] is None:
@@ -37197,7 +37197,7 @@ def _nav_adjusted_erosion_ratio(close, divs_series, benchmark_close):
         numerator = _nav_erosion_numerator(fund_return, benchmark_return)
         if numerator is None:
             return None
-        ratio = round(numerator / ttm_dist_yield, 4)
+        ratio = round(numerator / ttm_dist_yield, 8)
         return ratio
     except Exception:
         return None
@@ -41351,7 +41351,7 @@ def _accumulation_compare_snapshot_payload(source_id, name, snapshot, source_typ
         if value <= 0:
             continue
         annual_income = max(0.0, float(row.get("annual_income") or 0))
-        current_yield_pct = round(annual_income / value * 100.0, 4)
+        current_yield_pct = round(annual_income / value * 100.0, 8)
         # The style-specific rule waits for the run, where the style is known.
         scenario_type = refine_scenario_type(
             row.get("scenario_type") or "other", current_yield_pct
@@ -42624,7 +42624,7 @@ def total_return_charts():
         if "SPY" in market_total.columns:
             spy_series = pd.to_numeric(market_total["SPY"], errors="coerce").dropna()
             if len(spy_series) >= 2 and float(spy_series.iloc[0]) != 0:
-                spy_ret = round((float(spy_series.iloc[-1]) / float(spy_series.iloc[0]) - 1) * 100, 4)
+                spy_ret = round((float(spy_series.iloc[-1]) / float(spy_series.iloc[0]) - 1) * 100, 8)
                 spy_actual_start = pd.Timestamp(spy_series.index[0]).date().isoformat()
                 spy_actual_end = pd.Timestamp(spy_series.index[-1]).date().isoformat()
 
@@ -53957,7 +53957,7 @@ def _before_after_comparison(returns_df, opt_weights, bench_ret,
             return None
         flagged = sum(float(weights[i]) for i, t in enumerate(available_tickers)
                       if i < len(weights) and t in nav_flagged)
-        return round(flagged / total, 4)
+        return round(flagged / total, 8)
 
     curr_flagged = _flagged_share(current_weights) if current_weights is not None else None
     opt_flagged = _flagged_share(opt_weights)
@@ -57186,9 +57186,9 @@ def rebalance_category_plan():
         actual_pct = (b["current_value"] / total_value * 100.0) if total_value > 0 else 0
         bucket_results.append({
             "category": b["name"],
-            "target_pct": round(b["target_pct"], 4),
-            "actual_pct": round(actual_pct, 4),
-            "drift_pct": round(actual_pct - b["target_pct"], 4),
+            "target_pct": round(b["target_pct"], 8),
+            "actual_pct": round(actual_pct, 8),
+            "drift_pct": round(actual_pct - b["target_pct"], 8),
             "current_value": round(b["current_value"], 2),
             "target_value": round(target_value, 2),
             "gap_dollars": round(gap, 2),
@@ -57240,11 +57240,11 @@ def rebalance_category_plan():
             "ticker": ticker,
             "description": raw.get("description") or "",
             "price": round(price, 4) if price > 0 else None,
-            "yield": round(annual_yield * 100, 4) if annual_yield > 0 else None,
+            "yield": round(annual_yield * 100, 8) if annual_yield > 0 else None,
             "monthly_income_per_dollar": annual_yield / 12.0 if annual_yield > 0 else None,
             "sample_monthly_income": round(amount * annual_yield / 12.0, 2) if amount > 0 and annual_yield > 0 else None,
             "suspicious_yield": annual_yield >= suspicious_yield_threshold,
-            "suspicious_yield_threshold": round(suspicious_yield_threshold * 100, 4),
+            "suspicious_yield_threshold": round(suspicious_yield_threshold * 100, 8),
             "current_value": round(float(raw.get("current_value") or 0), 2),
             "monthly_income": round(float(raw.get("monthly_income") or 0), 2),
             "nav_erosion_scope": raw.get("nav_erosion_scope") or "auto",
@@ -57389,17 +57389,17 @@ def rebalance_category_plan():
             "value": round(total_value, 2),
             "monthly_income": round(total_monthly_income, 2),
             "annual_income": round(total_monthly_income * 12, 2),
-            "yield": round(before_yield * 100, 4),
+            "yield": round(before_yield * 100, 8),
         },
         "after": {
             "value": round(after_value, 2),
             "monthly_income": round(projected_monthly, 2),
             "annual_income": round(projected_monthly * 12, 2),
-            "yield": round(after_yield * 100, 4),
+            "yield": round(after_yield * 100, 8),
         },
         "required": {
             "monthly_income": round(required_monthly_income, 2),
-            "yield": round((required_monthly_income * 12 / after_value * 100) if after_value > 0 else 0, 4),
+            "yield": round((required_monthly_income * 12 / after_value * 100) if after_value > 0 else 0, 8),
         },
         "summary": {
             "total_buys": round(buy_total, 2),
@@ -57411,7 +57411,7 @@ def rebalance_category_plan():
         "guardrails": {
             "income_floor_enforced": required_monthly_income > 0,
             "income_floor_met": projected_monthly + 0.01 >= required_monthly_income,
-            "suspicious_yield_pct": round(suspicious_yield_threshold * 100, 4),
+            "suspicious_yield_pct": round(suspicious_yield_threshold * 100, 8),
         },
         "bucket_results": bucket_results,
         "category_candidates": category_candidates,
@@ -57421,7 +57421,7 @@ def rebalance_category_plan():
                 "amount": round(t["amount"], 2),
                 "shares": round(t["shares"], 4) if t["shares"] is not None else None,
                 "monthly_income_delta": round(t["monthly_income_delta"], 2),
-                "yield": round(t["yield"] * 100, 4),
+                "yield": round(t["yield"] * 100, 8),
                 "candidates": t.get("candidates", []),
                 "suspicious_yield": bool(t.get("suspicious_yield")),
             }
@@ -59572,7 +59572,7 @@ def distribution_compare_lookup():
     return jsonify(
         ticker=ticker,
         price=round(current_price, 4),
-        ttm_yield=round(ttm_yield * 100, 4),
+        ttm_yield=round(ttm_yield * 100, 8),
         yield_found=yield_found,
     )
 
@@ -67008,9 +67008,9 @@ def _general_scanner_refresh_impl(tickers, type_map, force_info=False):
                 "etf_category": etf_category,
                 "etf_strategy": etf_strategy,
                 "etf_cap_size": etf_cap_size,
-                "three_year_return": round(info["threeYearAverageReturn"] * 100, 4) if info.get("threeYearAverageReturn") else None,
-                "five_year_return": round(info["fiveYearAverageReturn"] * 100, 4) if info.get("fiveYearAverageReturn") else None,
-                "ytd_return": round(info["ytdReturn"], 4) if info.get("ytdReturn") else None,
+                "three_year_return": round(info["threeYearAverageReturn"] * 100, 8) if info.get("threeYearAverageReturn") else None,
+                "five_year_return": round(info["fiveYearAverageReturn"] * 100, 8) if info.get("fiveYearAverageReturn") else None,
+                "ytd_return": round(info["ytdReturn"], 8) if info.get("ytdReturn") else None,
                 "beta_3y": info.get("beta3Year"),
                 "fund_family": info.get("fundFamily", ""),
             }
@@ -67716,7 +67716,7 @@ def _annualized_return_pct(series):
         years = (series.index[-1] - series.index[0]).days / 365.25
         if years < 0.5 or series.iloc[0] <= 0:
             return None, None
-        return round(((series.iloc[-1] / series.iloc[0]) ** (1 / years) - 1) * 100, 4), years
+        return round(((series.iloc[-1] / series.iloc[0]) ** (1 / years) - 1) * 100, 8), years
     except Exception:
         return None, None
 
@@ -67821,13 +67821,13 @@ def _etf_peer_history_metrics(tickers, ref_close=None, ref_adj=None):
             years = (close.index[-1] - close.index[0]).days / 365.25
             if years < 0.5:
                 continue
-            price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 4)
+            price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 8)
             total_cagr = None
             adj = None
             if "Adj Close" in sub:
                 adj = _strip_tz_index(sub["Adj Close"].dropna())
                 if len(adj) >= 2 and adj.iloc[0] > 0:
-                    total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 4)
+                    total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 8)
             last_price = float(close.iloc[-1])
             ttm_yield = None
             if "Dividends" in sub:
@@ -67973,7 +67973,7 @@ def etf_evaluate(ticker):
         if v is None:
             return None
         try:
-            return round(float(v) * 100, 4)
+            return round(float(v) * 100, 8)
         except (TypeError, ValueError):
             return None
 
@@ -68083,11 +68083,11 @@ def etf_evaluate(ticker):
             years = (close.index[-1] - close.index[0]).days / 365.25
             if not price_history_suspect and years >= 0.5 and len(close) >= 2 and close.iloc[0] > 0:
                 history_years = round(years, 2)
-                price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 4)
+                price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 8)
                 fund_close = close
                 adj = hist["Adj Close"].dropna() if "Adj Close" in hist.columns else None
                 if adj is not None and len(adj) >= 2 and adj.iloc[0] > 0:
-                    total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 4)
+                    total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 8)
                     fund_adj = adj
                 # Risk-adjusted ratios on the total-return (dividend-adjusted)
                 # series so high-distribution funds aren't double-penalized for
@@ -68129,7 +68129,7 @@ def etf_evaluate(ticker):
         "price": info.get("regularMarketPrice") or info.get("previousClose") or history_price,
         "nav": info.get("navPrice"),
         "yield_pct": _safe_pct("yield"),
-        "dividend_yield": round(float(info["dividendYield"]), 4) if info.get("dividendYield") is not None else None,
+        "dividend_yield": round(float(info["dividendYield"]), 8) if info.get("dividendYield") is not None else None,
         "expense_ratio": round(float(info["netExpenseRatio"]), 4) if info.get("netExpenseRatio") is not None else (round(float(info["annualReportExpenseRatio"]), 4) if info.get("annualReportExpenseRatio") is not None else None),
         "three_year_return": _safe_pct("threeYearAverageReturn"),
         "five_year_return": _safe_pct("fiveYearAverageReturn"),
@@ -68462,11 +68462,11 @@ def _scan_history_metrics(tickers):
             years = (close.index[-1] - close.index[0]).days / 365.25
             if years < 0.5:
                 continue
-            price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 4)
+            price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 8)
             adj = sub["Adj Close"].dropna() if "Adj Close" in sub else None
             total_cagr = None
             if adj is not None and len(adj) >= 2 and adj.iloc[0] > 0:
-                total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 4)
+                total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 8)
             last_price = float(close.iloc[-1])
             ttm_yield = None
             if "Dividends" in sub:
@@ -68521,7 +68521,7 @@ def _build_scan_fund_row(ticker, info, kind, hist):
         if v is None:
             return None
         try:
-            return round(float(v) * 100, 4)
+            return round(float(v) * 100, 8)
         except (TypeError, ValueError):
             return None
 
@@ -68612,7 +68612,7 @@ def _enrich_cef_scan_row(row, cef_row):
     dist = cef_row.get("distribution_rate_price")
     if dist not in (None, ""):
         try:
-            row["yield_pct"] = round(float(dist), 4)
+            row["yield_pct"] = round(float(dist), 8)
         except (TypeError, ValueError):
             pass
     return row
@@ -70331,7 +70331,7 @@ def closed_cef_fund_total_return(ticker):
                     cum_d = sorted_div_values[idx] if idx >= 0 else 0.0
                     tr = (v - start_nav + cum_d) / start_nav * 100
                     nav_total_return_dates.append(d_str)
-                    nav_total_return.append(round(tr, 4))
+                    nav_total_return.append(round(tr, 8))
 
     return jsonify({
         "ticker": symbol,
