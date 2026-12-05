@@ -64650,8 +64650,10 @@ def dividend_history_data():
             week_end = week_start + datetime.timedelta(days=6)
             # A week counts as complete only when all 7 calendar days sit inside
             # the selected lookback. The current WTD week and a lookback that
-            # starts mid-week are both partial.
-            is_partial = week_start < start_date or week_end > today
+            # starts mid-week are both partial. The current week is partial on
+            # every day: on a Sunday it ends today, but today's payments may
+            # not all be in yet, so it is still labelled and treated as WTD.
+            is_partial = week == current_week or week_start < start_date or week_end > today
             label = week_start.strftime("%b %d '%y")
             if week == current_week:
                 labels.append(f"{label} WTD")
