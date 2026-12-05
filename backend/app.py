@@ -47623,6 +47623,15 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             events_by_ticker.setdefault(event_ticker, []).append(event)
     universe = holdings or [ticker_events[0] for ticker_events in events_by_ticker.values()]
     projected = []
+    # A fund marked one-time on the Holdings screen gets no projected cycle
+    # after its flagged distribution; recorded cash and a distribution the
+    # fund actually declares still show (as on the calendar's event list).
+    from one_time_distributions import flagged as _one_time_flagged
+    _flag_conn = get_connection()
+    try:
+        one_time_flags = _one_time_flagged(_flag_conn)
+    finally:
+        _flag_conn.close()
 
     for holding in universe:
         ticker = str(holding.get("ticker") or "").strip().upper()
@@ -47705,6 +47714,7 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             frequency = _payment_history_frequency(history, stored_frequency)
             schedule_history = history
         special = _calendar_declared_special(holding)
+        one_time_flag = one_time_flags.get(ticker)
 
         def cycle_ex_date(payment, pay_value, source):
             """Ex-date of the distribution paid on ``pay_value``."""
@@ -47815,6 +47825,11 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             # through this date still add their estimate, so a paid day does not
             # shrink just because one brokerage export is a few days behind.
             recorded = cash > 0
+            if one_time_flag is not None and source == "projected" and not recorded:
+                flag_ex = _date_from_value(one_time_flag.get("ex_date"))
+                cycle_ex = cycle_ex_date(payment, value, source)
+                if flag_ex is None or cycle_ex is None or cycle_ex > flag_ex:
+                    return
             pending = (
                 pending_account_income(payment, value, source, base_value)
                 if recorded else 0.0
