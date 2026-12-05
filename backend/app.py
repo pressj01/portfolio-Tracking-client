@@ -175,6 +175,7 @@ from market_calendar import (
     nyse_closure_reason,
     eastern_now,
     market_has_closed,
+    nyse_session_close_hour,
 )
 from nav_history import activity_flows, build_nav_history_payload, dividend_outflows, flow_coverage_gaps
 from refresh_sessions import (
@@ -45212,7 +45213,7 @@ _ETF_SCREEN_INTRADAY_TTL_SEC = 2 * 60
 _ETF_SCREEN_EXCHANGE_TZ = "America/New_York"
 
 
-def _etf_screen_intraday_series(intraday_close, daily_close=None, daily_divs=None, sessions=None):
+def _etf_screen_intraday_series(intraday_close, daily_close=None, daily_divs=None, sessions=None, now=None):
     """Intraday closes anchored on the prior session's close, plus dividends.
 
     A 1D or 5D return is measured from the close held going into the window, so
@@ -45276,6 +45277,46 @@ def _etf_screen_intraday_series(intraday_close, daily_close=None, daily_divs=Non
         stamp = stamp.tz_localize(index.tz)
         bars = pd.concat([pd.Series([prior_close], index=pd.DatetimeIndex([stamp])), bars])
         has_baseline = True
+
+    # End each finished session at its official close. The last bar is at
+    # best the last trade before the closing auction (15:55 for 5m bars), and
+    # a thinly traded fund's last bar can be much earlier (HCOW's 15:40 bar
+    # put its 1D at +0.76% against an official +0.53%). The daily download
+    # already carries the official close; once the session is over by the
+    # clock (16:00, or 13:00 on an NYSE early-close day) it is added at
+    # 15:59 / 12:59, the same stamp as the baseline: the chart hides
+    # 16:00-09:30, so a point at the bell itself would not be drawn.
+    if daily_close is not None and not daily_close.empty:
+        official = {}
+        for ts, value in daily_close.dropna().items():
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                official[pd.Timestamp(ts).date()] = value
+        current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz=index.tz)
+        current = current.tz_localize(index.tz) if current.tzinfo is None else current.tz_convert(index.tz)
+        session_bars = bars.iloc[1:] if has_baseline else bars
+        closes_to_add = []
+        for day, day_bars in session_bars.groupby(session_bars.index.date):
+            if day not in official or len(day_bars) == 0:
+                continue
+            last_ts = day_bars.index[-1]
+            session_end = pd.Timestamp(datetime.datetime.combine(
+                day, datetime.time(nyse_session_close_hour(day), 0),
+            )).tz_localize(index.tz)
+            close_ts = session_end - pd.Timedelta(minutes=1)
+            if current >= session_end and close_ts > last_ts:
+                closes_to_add.append((close_ts, official[day]))
+        if closes_to_add:
+            bars = pd.concat([
+                bars,
+                pd.Series(
+                    [value for _ts, value in closes_to_add],
+                    index=pd.DatetimeIndex([ts for ts, _value in closes_to_add]),
+                ),
+            ]).sort_index()
 
     divs = pd.Series(0.0, index=bars.index)
     if daily_divs is not None and not daily_divs.empty:

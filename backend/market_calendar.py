@@ -91,6 +91,21 @@ def is_nyse_trading_day(value):
     return nyse_closure_reason(value) is None
 
 
+def nyse_session_close_hour(value):
+    """Hour (Eastern) the regular session ends: 13 on NYSE's early-close
+    days, else 16. Early closes fall on the day after Thanksgiving, and on
+    July 3 and Christmas Eve when those are trading days Monday-Thursday
+    (a Friday July 3 or December 24 is either a holiday or a full day)."""
+    day = _coerce_date(value)
+    if not is_nyse_trading_day(day):
+        return 16
+    if day == _nth_weekday(day.year, 11, 3, 4) + timedelta(days=1):
+        return 13
+    if (day.month, day.day) in ((7, 3), (12, 24)) and day.weekday() <= 3:
+        return 13
+    return 16
+
+
 # US Eastern is UTC-5 (EST) or UTC-4 (EDT). DST runs from the 2nd Sunday of
 # March through the 1st Sunday of November. We derive the offset ourselves so
 # the app never depends on the platform IANA tz database (absent on stock
