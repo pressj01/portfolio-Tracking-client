@@ -452,9 +452,86 @@ function ItemEditor({ kind, value, onChange, onSubmit, onCancel, saving, extra =
   )
 }
 
+// Per-table row order and sort choice, remembered on this computer.
+const ROW_ORDER_KEY = 'cash_flow_row_order_v1'
+
+function readRowOrderPrefs(key) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(ROW_ORDER_KEY)) || {}
+    const entry = all[key]
+    return entry && typeof entry === 'object' ? entry : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeRowOrderPrefs(key, entry) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(ROW_ORDER_KEY)) || {}
+    all[key] = entry
+    window.localStorage.setItem(ROW_ORDER_KEY, JSON.stringify(all))
+  } catch {
+    // Storage unavailable: the order still applies for this session.
+  }
+}
+
+const FREQUENCY_RANK = Object.fromEntries(FREQUENCIES.map(([value], index) => [value, index]))
+
+const SORT_COLUMNS = {
+  name: { label: 'Name', type: 'text', value: item => item.name || '' },
+  category: { label: 'Category', type: 'text', value: item => item.category || 'Uncategorized' },
+  frequency: { label: 'Frequency', type: 'number', value: item => FREQUENCY_RANK[item.frequency] ?? 99 },
+  start_date: { label: 'Active from', type: 'text', value: item => item.start_date || '' },
+  due: { label: 'Due date', type: 'text', value: item => item.current_due_date || '9999' },
+  pay: { label: 'Pay by', type: 'text', value: item => item.current_pay_date || '9999' },
+  amount: { type: 'number', value: item => Number(item.amount) || 0 },
+  tax: { label: 'Tax rate', type: 'number', value: item => Number(item.tax_rate_pct) || 0 },
+  after_tax: { label: 'After tax', type: 'number', value: item => Number(item.after_tax_amount) || 0 },
+  medicare: { label: 'Medicare', type: 'number', value: item => Number(item.medicare_deduction) || 0 },
+  net: { label: 'Take-home', type: 'number', value: item => Number(item.net_amount) || 0 },
+  paid: { label: 'Paid', type: 'number', value: item => (item.current_due_date ? (item.paid ? 1 : 0) : 2) },
+}
+
+function applyCustomOrder(items, order) {
+  if (!order?.length) return items
+  const rank = new Map(order.map((id, index) => [String(id), index]))
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const ra = rank.has(String(a.item.id)) ? rank.get(String(a.item.id)) : Infinity
+      const rb = rank.has(String(b.item.id)) ? rank.get(String(b.item.id)) : Infinity
+      // New items (not yet in the saved order) keep their original position at the end.
+      return ra === rb ? a.index - b.index : ra - rb
+    })
+    .map(entry => entry.item)
+}
+
+function SortHeader({ column, label, sort, onSort, className }) {
+  const active = sort?.key === column
+  const arrow = active ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'
+  return (
+    <th
+      className={[className, 'cf-sortable', active ? 'cf-sorted' : ''].filter(Boolean).join(' ')}
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        title={active
+          ? (sort.dir === 'asc' ? 'Sorted ascending — click for descending' : 'Sorted descending — click to return to your custom order')
+          : `Sort by ${label}`}
+      >
+        {label}
+        <span className="cf-sort-arrow" aria-hidden="true">{arrow}</span>
+      </button>
+    </th>
+  )
+}
+
 function ItemTable({
   kind,
   items,
+  orderKey,
   onEdit,
   onDelete,
   onTogglePaid,
@@ -465,6 +542,104 @@ function ItemTable({
   readOnly = false,
 }) {
   const frequencyLabel = Object.fromEntries(FREQUENCIES)
+  const storageKey = `${orderKey || 'default'}|${kind}|${saved ? 'saved' : 'active'}`
+  const [prefs, setPrefs] = useState(() => readRowOrderPrefs(storageKey))
+  const [prefsKey, setPrefsKey] = useState(storageKey)
+  const [dragId, setDragId] = useState(null)
+  const [dropTarget, setDropTarget] = useState(null)
+
+  // Switching plans swaps in that plan's remembered order.
+  if (prefsKey !== storageKey) {
+    setPrefsKey(storageKey)
+    setPrefs(readRowOrderPrefs(storageKey))
+  }
+
+  const updatePrefs = next => {
+    setPrefs(next)
+    writeRowOrderPrefs(storageKey, next)
+  }
+
+  const sort = prefs.sort && SORT_COLUMNS[prefs.sort.key] ? prefs.sort : null
+  const customRows = useMemo(() => applyCustomOrder(items, prefs.order), [items, prefs.order])
+  const rows = useMemo(() => {
+    if (!sort) return customRows
+    const column = SORT_COLUMNS[sort.key]
+    const factor = sort.dir === 'desc' ? -1 : 1
+    return [...customRows].sort((a, b) => {
+      const va = column.value(a)
+      const vb = column.value(b)
+      const cmp = column.type === 'number'
+        ? va - vb
+        : String(va).localeCompare(String(vb), undefined, { sensitivity: 'base', numeric: true })
+      return cmp * factor
+    })
+  }, [customRows, sort])
+
+  // Header clicks cycle: ascending → descending → back to your custom order.
+  const onSort = key => {
+    let nextSort
+    if (sort?.key !== key) nextSort = { key, dir: 'asc' }
+    else if (sort.dir === 'asc') nextSort = { key, dir: 'desc' }
+    else nextSort = null
+    updatePrefs({ ...prefs, sort: nextSort })
+  }
+
+  // Reordering starts from what is on screen, so a sorted view can be fine-tuned
+  // by hand; the result becomes the custom order and the column sort is cleared.
+  const moveRow = (id, toIndex) => {
+    const ids = rows.map(item => item.id)
+    const from = ids.findIndex(x => String(x) === String(id))
+    if (from < 0) return
+    const clamped = Math.max(0, Math.min(ids.length - 1, toIndex))
+    if (clamped === from && !sort) return
+    const [moved] = ids.splice(from, 1)
+    ids.splice(clamped, 0, moved)
+    updatePrefs({ order: ids, sort: null })
+  }
+
+  const resetOrder = () => updatePrefs({})
+
+  const canReorder = !readOnly && rows.length > 1
+  const hasCustomOrder = Boolean(prefs.order?.length) || Boolean(sort)
+
+  const onDragStart = (event, item) => {
+    setDragId(item.id)
+    event.dataTransfer.effectAllowed = 'move'
+    try { event.dataTransfer.setData('text/plain', String(item.id)) } catch { /* ignore */ }
+    const row = event.currentTarget.closest('tr')
+    if (row && event.dataTransfer.setDragImage) event.dataTransfer.setDragImage(row, 16, row.offsetHeight / 2)
+  }
+  const onDragOver = (event, index) => {
+    if (dragId == null) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    const rect = event.currentTarget.getBoundingClientRect()
+    const after = event.clientY > rect.top + rect.height / 2
+    const slot = after ? index + 1 : index
+    if (dropTarget !== slot) setDropTarget(slot)
+  }
+  const onDrop = event => {
+    event.preventDefault()
+    if (dragId != null && dropTarget != null) {
+      const from = rows.findIndex(item => String(item.id) === String(dragId))
+      moveRow(dragId, dropTarget > from ? dropTarget - 1 : dropTarget)
+    }
+    setDragId(null)
+    setDropTarget(null)
+  }
+  const onDragEnd = () => {
+    setDragId(null)
+    setDropTarget(null)
+  }
+  const onHandleKey = (event, item, index) => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      moveRow(item.id, index + (event.key === 'ArrowUp' ? -1 : 1))
+      const handle = event.currentTarget
+      requestAnimationFrame(() => handle.focus())
+    }
+  }
+
   if (!items.length) {
     return (
       <div className="cf-empty">
@@ -475,33 +650,80 @@ function ItemTable({
     )
   }
   return (
+    <>
+    {(canReorder || hasCustomOrder) && (
+      <div className="cf-order-bar">
+        <span>
+          {sort
+            ? `Sorted by ${SORT_COLUMNS[sort.key].label || (kind === 'income' ? 'Amount entered' : 'Amount')} (${sort.dir === 'asc' ? 'ascending' : 'descending'}).`
+            : prefs.order?.length ? 'Showing your custom order.' : 'Click a column heading to sort.'}
+          {canReorder && ' Drag ⠿ to arrange rows.'}
+        </span>
+        {hasCustomOrder && (
+          <button type="button" onClick={resetOrder}>Reset order</button>
+        )}
+      </div>
+    )}
     <div className="cf-table-wrap">
       <table className="cf-table">
         <thead>
           <tr>
-            <th>Name</th>
-            <th>Category</th>
-            <th>Frequency</th>
-            <th>Active from</th>
-            {kind === 'expense' && <th>Due date</th>}
-            {kind === 'expense' && <th>Pay by</th>}
-            <th className="cf-num">{kind === 'income' ? 'Amount entered' : 'Amount'}</th>
+            {canReorder && <th className="cf-drag-col" aria-label="Reorder" />}
+            <SortHeader column="name" label="Name" sort={sort} onSort={onSort} />
+            <SortHeader column="category" label="Category" sort={sort} onSort={onSort} />
+            <SortHeader column="frequency" label="Frequency" sort={sort} onSort={onSort} />
+            <SortHeader column="start_date" label="Active from" sort={sort} onSort={onSort} />
+            {kind === 'expense' && <SortHeader column="due" label="Due date" sort={sort} onSort={onSort} />}
+            {kind === 'expense' && <SortHeader column="pay" label="Pay by" sort={sort} onSort={onSort} />}
+            <SortHeader
+              column="amount"
+              label={kind === 'income' ? 'Amount entered' : 'Amount'}
+              sort={sort}
+              onSort={onSort}
+              className="cf-num"
+            />
             {kind === 'income' && (
               <>
-                <th className="cf-num">Tax rate</th>
-                <th className="cf-num">After tax</th>
-                <th className="cf-num">Medicare</th>
-                <th className="cf-num">Take-home</th>
+                <SortHeader column="tax" label="Tax rate" sort={sort} onSort={onSort} className="cf-num" />
+                <SortHeader column="after_tax" label="After tax" sort={sort} onSort={onSort} className="cf-num" />
+                <SortHeader column="medicare" label="Medicare" sort={sort} onSort={onSort} className="cf-num" />
+                <SortHeader column="net" label="Take-home" sort={sort} onSort={onSort} className="cf-num" />
               </>
             )}
-            {kind === 'expense' && !saved && <th className="cf-center">Paid</th>}
+            {kind === 'expense' && !saved && (
+              <SortHeader column="paid" label="Paid" sort={sort} onSort={onSort} className="cf-center" />
+            )}
             <th aria-label="Actions" />
           </tr>
         </thead>
-        <tbody>
-          {items.map(item => {
+        <tbody onDrop={canReorder ? onDrop : undefined}>
+          {rows.map((item, index) => {
+            const rowClass = [
+              String(dragId) === String(item.id) ? 'cf-dragging' : '',
+              dragId != null && dropTarget === index ? 'cf-drop-before' : '',
+              dragId != null && dropTarget === index + 1 && index === rows.length - 1 ? 'cf-drop-after' : '',
+            ].filter(Boolean).join(' ')
             return (
-              <tr key={item.id}>
+              <tr
+                key={item.id}
+                className={rowClass || undefined}
+                onDragOver={canReorder ? event => onDragOver(event, index) : undefined}
+              >
+                {canReorder && (
+                  <td className="cf-drag-col">
+                    <span
+                      className="cf-drag-handle"
+                      role="button"
+                      tabIndex={0}
+                      draggable
+                      onDragStart={event => onDragStart(event, item)}
+                      onDragEnd={onDragEnd}
+                      onKeyDown={event => onHandleKey(event, item, index)}
+                      aria-label={`Move ${item.name}. Use the up and down arrow keys to reorder.`}
+                      title="Drag to reorder (or focus and use ↑ / ↓)"
+                    >⠿</span>
+                  </td>
+                )}
                 <td>
                   <strong>{item.name}</strong>
                   {item.notes && <small>{item.notes}</small>}
@@ -565,6 +787,7 @@ function ItemTable({
         </tbody>
       </table>
     </div>
+    </>
   )
 }
 
@@ -1545,6 +1768,7 @@ export default function CashFlowSustainability() {
             <ItemTable
               kind="expense"
               items={expenses}
+              orderKey={planId}
               onEdit={editItem}
               onDelete={deleteItem}
               onTogglePaid={togglePaid}
@@ -1561,6 +1785,7 @@ export default function CashFlowSustainability() {
                 <ItemTable
                   kind="expense"
                   items={savedExpenses}
+                  orderKey={planId}
                   onDelete={deleteItem}
                   onMove={openMoveItem}
                   onRestore={restoreItem}
@@ -1596,6 +1821,7 @@ export default function CashFlowSustainability() {
             <ItemTable
               kind="income"
               items={incomes}
+              orderKey={planId}
               onEdit={editItem}
               onDelete={deleteItem}
               onMove={openMoveItem}
@@ -1611,6 +1837,7 @@ export default function CashFlowSustainability() {
                 <ItemTable
                   kind="income"
                   items={savedIncomes}
+                  orderKey={planId}
                   onDelete={deleteItem}
                   onMove={openMoveItem}
                   onRestore={restoreItem}
