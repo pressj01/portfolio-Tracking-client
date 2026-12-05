@@ -7295,7 +7295,7 @@ function MacroDashboardHelp() {
         <li><strong>Growth</strong> — Average of five Z-scores: Industrial Production, Housing Starts and Nonfarm Payrolls (year-over-year growth now minus 3 months ago), the Unemployment Rate (3-month change, rising counts against growth) and Jobless Claims (13-week change in the 4-week average, rising counts against growth).</li>
         <li><strong>Inflation</strong> — Average of two Z-scores: CPI and Core CPI (year-over-year inflation now minus 3 months ago).</li>
         <li><strong>Leading inflation signals</strong> — 10Y breakevens, Brent crude and retail gasoline (13-week change). These move before measured CPI, so they are shown separately and only tilt the forecast; they do not set the current quadrant.</li>
-        <li><strong>Z-score</strong> — How unusual the recent change is compared with its typical change since 2000, using the median and median absolute deviation so the 2020 spike does not distort the scale. Positive = accelerating (or improving), negative = decelerating (or worsening).</li>
+        <li><strong>Z-score</strong> — The recent change measured from zero (no change), in units of its typical size since 2000. The typical size is the median absolute change, so the 2020 spike does not distort the scale. Positive = accelerating (or improving), negative = decelerating (or worsening), so the sign always matches the indicator card.</li>
         <li>If Growth Z {'>'} 0 and Inflation Z {'<'} 0 → Q1 Goldilocks. Growth Z {'>'} 0 and Inflation Z {'>'} 0 → Q2 Reflation. And so on.</li>
       </ul>
 

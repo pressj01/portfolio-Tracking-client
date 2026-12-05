@@ -2419,7 +2419,7 @@ function QuadrantTab({ pf }) {
               <span style={{ color: 'var(--p-4caf50)' }}>* Normal (&lt;1.0)</span>
               <span style={{ color: 'var(--p-ff9800)' }}>* Elevated (1.0-2.0)</span>
               <span style={{ color: 'var(--neg-2)' }}>* Extreme (&gt;2.0)</span>
-              <span style={{ color: 'var(--text-dim-2)' }}>| + positive = above avg | - negative = below avg | Growth and inflation score their recent change, so + means accelerating</span>
+              <span style={{ color: 'var(--text-dim-2)' }}>| + positive = above avg | - negative = below avg | Growth and inflation score their recent change from zero, so + means accelerating and - means decelerating</span>
             </div>
             {categories.map(cat => {
               const catEntries = entries.filter(([, v]) => v.category === cat.key)

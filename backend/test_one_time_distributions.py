@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import one_time_distributions as otd  # noqa: E402
 
-FORWARD = "estim_payment_per_year, approx_monthly_income, annual_yield_on_cost, current_annual_yield, current_month_income"
+FORWARD = "estim_payment_per_year, approx_monthly_income, annual_yield_on_cost, current_annual_yield"
 
 
 def _conn():
@@ -34,8 +34,8 @@ def test_marking_zeroes_forward_income_in_every_account_and_keeps_received():
     conn = _conn()
     otd.set_flag(conn, "begs", True, "2025-12-16", 10.98)
     rows = conn.execute(f"SELECT {FORWARD}, total_divs_received, div FROM all_account_info WHERE ticker = 'BEGS'").fetchall()
-    assert [r[:5] for r in rows] == [(0, 0, 0, 0, 0)] * 2
-    assert all(r[5] == 1500 and r[6] == 10.98 for r in rows)
+    assert [r[:4] for r in rows] == [(0, 0, 0, 0)] * 2
+    assert all(r[4] == 1500 and r[5] == 10.98 for r in rows)
     # Other holdings are untouched.
     assert conn.execute("SELECT estim_payment_per_year FROM all_account_info WHERE ticker = 'JEPI'").fetchone()[0] == 480
 
@@ -48,6 +48,55 @@ def test_a_later_refresh_cannot_put_the_projection_back():
         "INSERT INTO all_account_info VALUES ('BEGS', 20, 10.98, '12/16/25', 0, 0, 900, 75, 0.4, 0.6, 0)"
     )
     assert {r[0] for r in conn.execute("SELECT estim_payment_per_year FROM all_account_info WHERE ticker = 'BEGS'")} == {0}
+
+
+def test_marking_keeps_income_already_received_this_month():
+    conn = _conn()
+    conn.execute("UPDATE all_account_info SET current_month_income = 1098 WHERE ticker = 'BEGS' AND profile_id = 14")
+    otd.set_flag(conn, "BEGS", True, "2026-12-03", 10.98)
+    got = dict(conn.execute("SELECT profile_id, current_month_income FROM all_account_info WHERE ticker = 'BEGS'").fetchall())
+    assert got == {14: 1098, 17: 0}
+
+
+def test_a_refresh_can_record_this_months_payment_on_a_flagged_fund():
+    conn = _conn()
+    otd.set_flag(conn, "BEGS", True, "2026-12-03", 10.98)
+    conn.execute("UPDATE all_account_info SET current_month_income = 1098, estim_payment_per_year = 1509 WHERE ticker = 'BEGS'")
+    rows = set(conn.execute("SELECT current_month_income, estim_payment_per_year FROM all_account_info WHERE ticker = 'BEGS'").fetchall())
+    assert rows == {(1098, 0)}
+
+
+def test_triggers_from_an_older_release_are_replaced():
+    conn = _conn()
+    # The first release's triggers also zeroed current_month_income.
+    old_zero = ", ".join(f"{c} = 0" for c in otd.FORWARD_INCOME_COLUMNS + ("current_month_income",))
+    for event in ("INSERT", "UPDATE"):
+        conn.execute(f"DROP TRIGGER trg_one_time_distribution_after_{event.lower()}")
+        conn.execute(f"""
+            CREATE TRIGGER trg_one_time_distribution_after_{event.lower()}
+            AFTER {event} ON all_account_info
+            WHEN (IFNULL(NEW.current_month_income, 0) != 0) AND {otd._FLAGGED}
+            BEGIN
+                UPDATE all_account_info SET {old_zero} WHERE rowid = NEW.rowid;
+            END
+        """)
+    otd.set_flag(conn, "BEGS", True, "2026-12-03", 10.98)
+    conn.execute("UPDATE all_account_info SET current_month_income = 1098 WHERE ticker = 'BEGS'")
+    assert {r[0] for r in conn.execute("SELECT current_month_income FROM all_account_info WHERE ticker = 'BEGS'")} == {1098}
+
+
+def test_current_triggers_are_read_not_rebuilt():
+    conn = _conn()
+    sql = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")]
+    for name in sql:
+        assert otd._zeroed_columns(
+            conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (name,)).fetchone()[0]
+        ) == set(otd.FORWARD_INCOME_COLUMNS)
+    statements = []
+    conn.set_trace_callback(statements.append)
+    otd.ensure_schema(conn)
+    conn.set_trace_callback(None)
+    assert not any("DROP" in s or "CREATE" in s for s in statements), statements
 
 
 def test_clearing_lets_income_be_projected_again():

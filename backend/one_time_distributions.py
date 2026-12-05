@@ -13,28 +13,30 @@ sale, re-import or new account never drops it.
 
 While a ticker is flagged:
 - its forward income (estimated annual and monthly income, yield on cost,
-  current yield, this month's estimate) is 0 in every account. A trigger on
+  current yield) is 0 in every account. A trigger on
   all_account_info enforces it, so the many refresh and import paths that
   write those columns cannot put the projection back, and every screen that
   reads them (Dashboard, Dividend Analysis, Holdings, projections, grades)
   agrees;
 - the dividend calendar and upcoming-income lists no longer project another
   payment after the flagged one; a newly declared distribution still shows;
-- income already received (YTD, total received, payment records) is untouched:
-  the money was paid.
+- income already received (this month's, YTD, total received, payment
+  records) is untouched: the money was paid. current_month_income is what was
+  paid so far this month, so it is not forward income.
 """
 
 import datetime
+import re
 
 TABLE = "one_time_distributions"
 
-# Columns that project income forward. Received income is never touched.
+# Columns that project income forward. Received income (including
+# current_month_income, this month's payments so far) is never touched.
 FORWARD_INCOME_COLUMNS = (
     "estim_payment_per_year",
     "approx_monthly_income",
     "annual_yield_on_cost",
     "current_annual_yield",
-    "current_month_income",
 )
 
 _FLAGGED = (
@@ -46,19 +48,35 @@ _HAS_FORWARD_INCOME = " OR ".join(
 _ZERO_FORWARD_INCOME = ", ".join(f"{col} = 0" for col in FORWARD_INCOME_COLUMNS)
 
 
+def _zeroed_columns(trigger_sql):
+    """The columns a stored trigger's UPDATE ... SET clause zeroes."""
+    match = re.search(r"\bSET\s+(.*?)\s+WHERE\b", trigger_sql, re.IGNORECASE | re.DOTALL)
+    if not match:
+        return set()
+    return {part.split("=")[0].strip() for part in match.group(1).split(",")}
+
+
 def ensure_schema(conn):
     """Create the flag table and the triggers that hold flagged income at 0."""
     # Read pages call this too: when everything exists, only read, so they
     # never wait on SQLite's single writer.
     existing = {
-        row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE name = ? OR name LIKE ?",
+        row[0]: row[1] or "" for row in conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE name = ? OR name LIKE ?",
             (TABLE, "trg_one_time_distribution_after_%"),
         )
     }
-    if {TABLE, "trg_one_time_distribution_after_insert",
-            "trg_one_time_distribution_after_update"} <= existing:
+    triggers = [f"trg_one_time_distribution_after_{e}" for e in ("insert", "update")]
+    # A trigger from an older release zeroed a different set of columns (the
+    # first one also wiped current_month_income, money already received).
+    stale = [
+        name for name in triggers
+        if name in existing and _zeroed_columns(existing[name]) != set(FORWARD_INCOME_COLUMNS)
+    ]
+    if TABLE in existing and not stale and all(name in existing for name in triggers):
         return
+    for name in stale:
+        conn.execute(f"DROP TRIGGER IF EXISTS {name}")
     conn.execute(f"""
         CREATE TABLE IF NOT EXISTS {TABLE} (
             ticker     TEXT PRIMARY KEY,
