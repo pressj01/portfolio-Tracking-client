@@ -1083,7 +1083,7 @@ export default function GainsLosses({ embedded = false }) {
               <li><strong>Account Value:</strong> End Value plus your recorded cash and any open option contracts — the figure that lines up with a broker's net liquidating value. Shown only when there is cash or an open option to add.</li>
               <li><strong>Tracker Price Return:</strong> the dollar change from market price alone over the range for the full portfolio history, including positions fully closed during the range.</li>
               <li><strong>Open Lots Price Return:</strong> the same selected-period price calculation restricted to positions still held now. Fully closed positions are excluded. Use the lifetime cards below, or choose <strong>Open G/L</strong>, for current value versus cost basis.</li>
-              <li><strong>Distributions:</strong> dividends and other distributions actually paid during the range, from broker payment history where available.</li>
+              <li><strong>Distributions:</strong> dividends and other distributions earned during the range. Performance uses the ex-date when available, with broker amounts where recorded and Yahoo amounts for distributions awaiting payment.</li>
               <li><strong>Realized Profit &amp; Loss (Life only):</strong> profit or loss already locked in by sales that trimmed a position you still own. Fully closed positions remain in the Lifetime Realized and Combined sections below.</li>
               <li><strong>Lifetime Total G/L:</strong> Open Position G/L plus Distributions plus Realized Profit &amp; Loss. This is broader than a broker&apos;s open-position unrealized G/L.</li>
               <li><strong>Tracker Total Return:</strong> Tracker Price Return plus Distributions, including positions fully closed during the range.</li>
@@ -1247,7 +1247,7 @@ export default function GainsLosses({ embedded = false }) {
               </MetricCard>
             )}
             <MetricCard label="Distributions" value={fmtInt(periodMetrics.distribution_dollar)} range={performanceRange}>
-              <div className="summary-sub">{isLifetimePerformancePeriod(period) ? 'Lifetime dividends included in this result' : 'Dividends paid during the range'}</div>
+              <div className="summary-sub">{isLifetimePerformancePeriod(period) ? 'Lifetime dividends included in this result' : 'Distributions earned during the range'}</div>
             </MetricCard>
             {isLifetimePerformancePeriod(period) && (
               <MetricCard label="Realized Profit & Loss" range={performanceRange}
