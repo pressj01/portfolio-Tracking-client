@@ -77,6 +77,56 @@ class IntradaySeriesTest(unittest.TestCase):
             ["2026-11-20 09:30", "2026-11-20 15:55"],
         )
 
+    def test_finished_session_ends_at_its_official_close(self):
+        # KO, Dec 4 2026: the 15:55 bar closed at 95.70, the official close
+        # was 95.72. The line ends at 15:59 on the official close (the chart
+        # hides 16:00-09:30).
+        bars = self._bars(
+            ["2026-12-04 15:45", "2026-12-04 15:50", "2026-12-04 15:55"],
+            [95.60, 95.65, 95.70],
+        )
+        daily = pd.Series(
+            [94.85, 95.72],
+            index=pd.to_datetime(["2026-12-03", "2026-12-04"]),
+        )
+
+        closes, divs = _etf_screen_intraday_series(
+            bars, daily, sessions=1, now=pd.Timestamp("2026-12-04 18:00", tz="America/New_York"),
+        )
+
+        self.assertEqual(closes.iloc[-1], 95.72)
+        self.assertEqual(closes.index[-1].strftime("%Y-%m-%d %H:%M"), "2026-12-04 15:59")
+        self.assertEqual(round((closes.iloc[-1] / closes.iloc[0] - 1) * 100, 2), 0.92)
+        self.assertEqual(len(divs), len(closes))
+
+    def test_open_or_cut_short_sessions_get_no_close_point(self):
+        bars = self._bars(
+            ["2026-12-04 15:45", "2026-12-04 15:50", "2026-12-04 15:55"],
+            [95.60, 95.65, 95.70],
+        )
+        daily = pd.Series([94.85, 95.71], index=pd.to_datetime(["2026-12-03", "2026-12-04"]))
+        # 15:58: the session has not closed, so the daily row is a live quote.
+        closes, _ = _etf_screen_intraday_series(
+            bars, daily, now=pd.Timestamp("2026-12-04 15:58", tz="America/New_York"),
+        )
+        self.assertEqual(closes.iloc[-1], 95.70)
+
+        # Bars that stop mid-session are a data gap, not a finished day.
+        early = self._bars(["2026-12-04 10:00", "2026-12-04 10:05"], [95.0, 95.1])
+        closes, _ = _etf_screen_intraday_series(
+            early, daily, now=pd.Timestamp("2026-12-04 18:00", tz="America/New_York"),
+        )
+        self.assertEqual(closes.index[-1].strftime("%H:%M"), "10:05")
+
+    def test_half_day_session_closes_at_one(self):
+        bars = self._bars(["2026-11-27 12:45", "2026-11-27 12:50", "2026-11-27 12:55"], [97.3, 97.35, 97.38])
+        daily = pd.Series([96.9, 97.40], index=pd.to_datetime(["2026-11-25", "2026-11-27"]))
+        closes, _ = _etf_screen_intraday_series(
+            bars, daily, now=pd.Timestamp("2026-11-27 14:00", tz="America/New_York"),
+        )
+        self.assertEqual(closes.index[-1].strftime("%H:%M"), "12:59")
+        self.assertEqual(closes.iloc[-1], 97.40)
+
     def test_extra_provider_history_is_trimmed_to_the_requested_sessions(self):
         # Tiingo answers period="1d" with ten calendar days of bars.
         bars = self._bars(
