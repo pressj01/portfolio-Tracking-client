@@ -141,6 +141,29 @@ class DividendAnalysisAggregateTest(unittest.TestCase):
         payload = self._get("aggregate_id=9")
         self.assertAlmostEqual(payload["totals"]["actual_monthly_income"], 100.0)
 
+    def test_a_non_payer_stays_empty_like_a_single_account(self):
+        conn = self._get_connection()
+        for pid, received in ((2, None), (3, None)):
+            conn.execute(
+                "INSERT INTO all_account_info (ticker, profile_id, description, quantity, purchase_value, "
+                "current_value, total_divs_received, current_price) VALUES ('GLDX', ?, 'Gold', 5, 900, 1000, ?, 200)",
+                (pid, received),
+            )
+        conn.execute("UPDATE all_account_info SET total_divs_received = NULL WHERE ticker = 'ARCC'")
+        conn.execute(
+            "INSERT INTO all_account_info (ticker, profile_id, description, quantity, purchase_value, "
+            "current_value, total_divs_received, current_price) VALUES ('ARCC', 2, 'Ares Capital', 10, 200, 210, 8, 21)"
+        )
+        conn.commit()
+        conn.close()
+        single = self._rows(self._get("profile_id=2"))["GLDX"]
+        combined = self._rows(self._get("aggregate_id=9"))
+        self.assertIsNone(single["total_divs_received"])
+        self.assertIsNone(combined["GLDX"]["total_divs_received"])
+        self.assertAlmostEqual(combined["GLDX"]["purchase_value"], 1800)
+        # One account with a value and one without sums to that value.
+        self.assertAlmostEqual(combined["ARCC"]["total_divs_received"], 8)
+
     def test_a_single_account_still_reads_only_itself(self):
         payload = self._get("profile_id=2")
         rows = self._rows(payload)
