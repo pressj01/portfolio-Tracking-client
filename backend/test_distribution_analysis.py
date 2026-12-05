@@ -168,6 +168,62 @@ def test_new_fund_missing_previous_close_and_missing_corporate_actions():
     assert analyze_distribution_market(market, TODAY)["status"] == "unavailable"
 
 
+def monthly_market(payouts):
+    """A $10 fund paying on the given (date, amount) list, closing at $10 every day."""
+    first = date.fromisoformat(payouts[0][0])
+    days = [first.replace(day=1).replace(year=first.year - 1)]
+    while days[-1] < TODAY:
+        days.append(date.fromordinal(days[-1].toordinal() + 1))
+    return {"provider": "test", "prices": [{"date": d.isoformat(), "close": 10} for d in days],
+            "distributions": [{"date": d, "amount": a} for d, a in payouts],
+            "distributions_complete": True, "corporate_actions_resolved": True}
+
+
+REGULAR = [(f"2025-{m:02d}-10", 0.1) for m in range(1, 13)] + [(f"2026-{m:02d}-10", 0.1) for m in range(1, 8)]
+
+
+def test_a_payout_listed_twice_counts_once():
+    payouts = sorted(REGULAR + [("2025-06-11", 0.1)])
+    result = analyze_distribution_market(monthly_market(payouts), TODAY)
+    assert result["payout_count"] == len(REGULAR)
+    assert result["high"] == pytest.approx(12)
+    assert result["ttm_per_share"] == pytest.approx(1.2)
+
+
+def test_a_special_is_not_annualized_but_stays_in_trailing_cash():
+    payouts = [(d, 1.5 if d == "2025-12-10" else a) for d, a in REGULAR]
+    result = analyze_distribution_market(monthly_market(payouts), TODAY)
+    assert result["high"] == pytest.approx(12)
+    assert result["average"] == pytest.approx(12)
+    assert result["special_count"] == 1
+    special = next(e for e in result["events"] if e["date"] == "2025-12-10")
+    assert special["special"] and special["annualized_yield"] is None
+    assert result["ttm_per_share"] == pytest.approx(0.1 * 11 + 1.5)
+
+
+def test_a_special_as_the_latest_payout_leaves_latest_at_the_regular_rate():
+    result = analyze_distribution_market(monthly_market(REGULAR + [("2026-07-28", 2.0)]), TODAY)
+    assert result["latest"] == pytest.approx(12)
+    assert result["latest_date"] == "2026-07-10"
+    assert result["frequency"] == "Monthly"
+
+
+def test_an_extra_payment_between_regular_ones_does_not_make_the_fund_look_weekly():
+    payouts = sorted(REGULAR + [("2025-12-22", 0.15)])
+    result = analyze_distribution_market(monthly_market(payouts), TODAY)
+    assert result["high"] == pytest.approx(12)
+    assert result["low"] == pytest.approx(12)
+    assert [e["date"] for e in result["events"] if e["special"]] == ["2025-12-22"]
+
+
+def test_a_fund_that_varies_its_payout_has_no_specials():
+    amounts = [0.1, 0.25, 0.12, 0.3, 0.15, 0.22, 0.4, 0.18, 0.3, 0.2, 0.35, 0.15]
+    payouts = [(f"2025-{m:02d}-10", a) for m, a in zip(range(1, 13), amounts)]
+    result = analyze_distribution_market(monthly_market(payouts), TODAY)
+    assert result["special_count"] == 0
+    assert result["high"] == pytest.approx(48)
+
+
 def test_analyzer_api_preserves_individual_market_errors(connection, monkeypatch):
     def loader(ticker, start, end):
         if ticker == "FAIL":

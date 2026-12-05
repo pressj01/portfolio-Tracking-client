@@ -167,12 +167,68 @@ def _cadence(gaps):
     return "A"
 
 
+# A repeat of the same amount this soon after a monthly-or-slower payout is the
+# same distribution listed twice (market data lists some on two nearby days).
+DUPLICATE_PAYOUT_DAYS = 5
+# A payout this many times its neighbours' is a special, not the regular rate.
+SPECIAL_PAYOUT_MULTIPLE = 2.0
+
+
+def _drop_duplicate_payouts(pay_days, payouts):
+    gaps = [(b - a).days for a, b in zip(pay_days, pay_days[1:])]
+    if not gaps or median(gaps) < 20:
+        return pay_days
+    kept = [pay_days[0]]
+    for day in pay_days[1:]:
+        previous = kept[-1]
+        if ((day - previous).days <= DUPLICATE_PAYOUT_DAYS
+                and abs(payouts[day] - payouts[previous]) <= 0.01 * payouts[previous]):
+            continue
+        kept.append(day)
+    return kept
+
+
+def _special_payouts(pay_days, payouts):
+    """Payouts that are not the fund's regular distribution.
+
+    A special is either far above its neighbours (over twice the largest of
+    the three payouts on each side, or over twice their median when those are
+    steady), or an extra payment between two regular ones: both gaps around it
+    are short and together make about one regular gap. Annualizing a special
+    at the regular cadence turns a year-end capital-gains payout into a
+    100%+ yield, and its short gaps make the next payouts look weekly.
+    """
+    amounts = [payouts[d] for d in pay_days]
+    specials = set()
+    for i, day in enumerate(pay_days):
+        neighbours = amounts[max(0, i - 3):i] + amounts[i + 1:i + 4]
+        if len(neighbours) < 2:
+            continue
+        steady = max(neighbours) <= 1.5 * min(neighbours)
+        if (amounts[i] > SPECIAL_PAYOUT_MULTIPLE * max(neighbours)
+                or (steady and amounts[i] > SPECIAL_PAYOUT_MULTIPLE * median(neighbours))):
+            specials.add(day)
+    regular = [d for d in pay_days if d not in specials]
+    gaps = [(b - a).days for a, b in zip(regular, regular[1:])]
+    for i in range(1, len(regular) - 1):
+        before, after = gaps[i - 1], gaps[i]
+        nearby = gaps[max(0, i - 4):i - 1] + gaps[i + 1:i + 4]
+        if len(nearby) < 2:
+            continue
+        typical = median(nearby)
+        if before < 0.7 * typical and after < 0.7 * typical and before + after <= 1.3 * typical:
+            specials.add(regular[i])
+    return specials
+
+
 def analyze_distribution_market(market, today=None, frequency_hint=None):
     """Use split-consistent cash/share and the strictly pre-ex-date close.
 
-    Annualize each payout at its observed cadence (the latest three gaps, or
-    the first gaps for the earliest payouts), rather than retroactively applying
-    a fund's current weekly/monthly schedule to a different historical cadence.
+    Annualize each regular payout at its observed cadence (the latest three
+    gaps between regular payouts, or the first gaps for the earliest payouts),
+    rather than retroactively applying a fund's current weekly/monthly schedule
+    to a different historical cadence. Specials are listed but not annualized,
+    and stay in the trailing-12-month cash.
     """
     today = today or date.today()
     if not market or not market.get("prices"):
@@ -198,29 +254,36 @@ def analyze_distribution_market(market, today=None, frequency_hint=None):
     days = sorted(prices)
     last_day = days[-1]
     payouts = dated_values(market.get("distributions", []), "amount")
-    pay_days = sorted(d for d in payouts if d <= last_day)
+    pay_days = _drop_duplicate_payouts(sorted(d for d in payouts if d <= last_day), payouts)
     provider = {"provider": market.get("provider"), "price_date": last_day.isoformat(),
                 "history_start": days[0].isoformat(), "payout_count": len(pay_days)}
     if not pay_days:
         return {**provider, "status": "no_payouts", "message": "No cash payouts in available market history."}
 
-    gaps = [(b - a).days for a, b in zip(pay_days, pay_days[1:])]
+    specials = _special_payouts(pay_days, payouts)
+    regular_days = [d for d in pay_days if d not in specials] or pay_days
+    regular_index = {d: i for i, d in enumerate(regular_days)}
+    gaps = [(b - a).days for a, b in zip(regular_days, regular_days[1:])]
     current_code = _cadence(gaps[-3:]) or (frequency_hint if frequency_hint in CADENCES else None)
     current_frequency, per_year = CADENCES.get(current_code, (None, None))
     events = []
-    for i, day in enumerate(pay_days):
+    for day in pay_days:
         idx = bisect_left(days, day) - 1
         # A stale close from weeks before the ex-date is not a valid anchor.
         price = prices[days[idx]] if idx >= 0 and (day - days[idx]).days <= 7 else None
-        code = _cadence(gaps[max(0, i - 3):i] if i else gaps[:3]) or current_code
-        multiplier = CADENCES.get(code, (None, None))[1]
-        rate = payouts[day] / price * multiplier * 100 if price and multiplier else None
+        i = regular_index.get(day)
+        rate = None
+        if i is not None:
+            code = _cadence(gaps[max(0, i - 3):i] if i else gaps[:3]) or current_code
+            multiplier = CADENCES.get(code, (None, None))[1]
+            rate = payouts[day] / price * multiplier * 100 if price and multiplier else None
         events.append({"date": day.isoformat(), "amount": payouts[day], "close": price,
-                       "annualized_yield": rate})
+                       "annualized_yield": rate, "special": i is None})
 
-    rates = [e["annualized_yield"] for e in events if e["annualized_yield"] is not None]
+    regular_events = [e for e in events if not e["special"]]
+    rates = [e["annualized_yield"] for e in regular_events if e["annualized_yield"] is not None]
     down, up = [], []
-    for previous, current in zip(events, events[1:]):
+    for previous, current in zip(regular_events, regular_events[1:]):
         if previous["close"] is None or current["close"] is None or current["annualized_yield"] is None:
             continue
         if current["close"] < previous["close"]:
@@ -228,15 +291,15 @@ def analyze_distribution_market(market, today=None, frequency_hint=None):
         elif current["close"] > previous["close"]:
             up.append(current["annualized_yield"])
     priced = [e for e in events if e["close"] is not None]
-    latest = events[-1]
+    latest = regular_events[-1]
     # A full trailing year cannot be calculated for newly listed securities.
     cutoff = last_day - timedelta(days=365)
     covered = days[0] <= cutoff
     ttm = sum(payouts[d] for d in pay_days if d > cutoff) if covered else None
     trend = None
-    if len(events) >= 6:
-        previous_mean = mean(e["amount"] for e in events[-6:-3])
-        trend = (mean(e["amount"] for e in events[-3:]) / previous_mean - 1) * 100 if previous_mean else None
+    if len(regular_events) >= 6:
+        previous_mean = mean(e["amount"] for e in regular_events[-6:-3])
+        trend = (mean(e["amount"] for e in regular_events[-3:]) / previous_mean - 1) * 100 if previous_mean else None
     down_avg, up_avg = (mean(down) if down else None), (mean(up) if up else None)
     return {
         **provider, "status": "ok", "frequency": current_frequency, "payments_per_year": per_year,
@@ -247,5 +310,6 @@ def analyze_distribution_market(market, today=None, frequency_hint=None):
         "down_average": down_avg, "up_average": up_avg,
         "down_up": down_avg - up_avg if down_avg is not None and up_avg is not None else None,
         "price_change": (priced[-1]["close"] / priced[0]["close"] - 1) * 100 if len(priced) >= 2 else None,
-        "payout_trend": trend, "priced_count": len(rates), "events": events,
+        "payout_trend": trend, "priced_count": len(rates), "special_count": len(pay_days) - len(regular_events),
+        "events": events,
     }
