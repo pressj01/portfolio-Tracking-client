@@ -516,6 +516,35 @@ class TotalReturnComparisonTest(unittest.TestCase):
         self.assertEqual(data["pricediv"]["NEW"], [None, 100.0, 110.0])
         self.assertEqual(data["total"]["NEW"], [None, 100.0, 110.0])
 
+    def test_benchmark_price_plus_divs_ignores_cash_paid_on_the_base_close(self):
+        # HCOW 7D on Sat Dec 5, 2026 anchors on the Nov 27 close, its ex-date.
+        # That payment belongs to the session before the window, so Price +
+        # Divs matches Price until a later payment (Dec 3 here) arrives.
+        dates = pd.to_datetime(["2026-11-27", "2026-11-30", "2026-12-03", "2026-12-04"])
+        close = pd.DataFrame({"HCOW": [25.533, 25.477, 25.655, 25.791], "NEW": [None, 10.0, 10.0, 10.5]}, index=dates)
+        dividends = pd.DataFrame({"HCOW": [0.209, 0.0, 0.1, 0.0], "NEW": [0.0, 0.3, 0.0, 0.0]}, index=dates)
+        zeros = pd.DataFrame(0.0, index=dates, columns=close.columns)
+        market_data = pd.concat({
+            "Close": close,
+            "Adj Close": close,
+            "Dividends": dividends,
+            "Capital Gains": zeros,
+        }, axis=1)
+
+        with patch("app._chunked_yf_download", return_value=market_data):
+            response = app.test_client().get(
+                "/api/total-return/compare?extra=HCOW,NEW&period=max"
+            )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        data = response.get_json()
+        hcow = data["pricediv"]["HCOW"]
+        self.assertEqual(hcow[0], 100.0)
+        self.assertEqual(hcow[1], data["price"]["HCOW"][1])
+        self.assertEqual(hcow[3], round((25.791 + 0.1) / 25.533 * 100, 2))
+        # A newer series' base is its first valid close, not the shared row 0.
+        self.assertEqual(data["pricediv"]["NEW"], [None, 100.0, 100.0, 105.0])
+
     def test_endpoint_can_return_entire_portfolio_without_individual_tickers(self):
         dates = pd.to_datetime(["2025-12-31", "2026-01-02", "2026-01-05"])
         close = pd.DataFrame({"AAA": [90.0, 100.0, 110.0]}, index=dates)
