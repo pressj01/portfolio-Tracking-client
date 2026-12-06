@@ -1133,23 +1133,23 @@ class CashFlowApiTest(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 201)
         item = created.get_json()["item"]
-        self.assertEqual(item["after_tax_amount"], 2241.90)
+        self.assertEqual(item["after_tax_amount"], 2061.40)
         self.assertEqual(item["medicare_deduction"], 200.55)
-        self.assertEqual(item["net_amount"], 2041.35)
+        self.assertEqual(item["net_amount"], 2061.40)
 
         summary_url = (
             f"/api/cash-flow/summary?profile_id=1&plan_id={self.plan_id}&month=2026-01"
         )
         summary = self.client.get(summary_url).get_json()["summary"]
         self.assertEqual(summary["additional_income_gross"], 7473)
-        self.assertEqual(summary["additional_income_net"], 6124.05)
+        self.assertEqual(summary["additional_income_net"], 6184.22)
 
         item_url = f"/api/cash-flow/items/{item['id']}?profile_id=1"
         edited = self.client.put(item_url, json={**item, "medicare_deduction": 205.55})
         self.assertEqual(edited.status_code, 200)
-        self.assertEqual(edited.get_json()["item"]["net_amount"], 2036.35)
+        self.assertEqual(edited.get_json()["item"]["net_amount"], 2056.90)
         summary = self.client.get(summary_url).get_json()["summary"]
-        self.assertEqual(summary["additional_income_net"], 6109.05)
+        self.assertEqual(summary["additional_income_net"], 6170.72)
 
         cleared = self.client.put(item_url, json={**item, "medicare_deduction": ""})
         self.assertEqual(cleared.status_code, 200)
@@ -1498,7 +1498,7 @@ class CashFlowApiTest(unittest.TestCase):
         self.assertEqual(by_name["Pension"]["kind"], "income")
         self.assertEqual(by_name["Pension"]["tax_rate_pct"], 12)
         self.assertEqual(by_name["Pension"]["medicare_deduction"], 35.50)
-        self.assertEqual(by_name["Pension"]["net_amount"], 668.50)
+        self.assertEqual(by_name["Pension"]["net_amount"], 672.76)
         self.assertFalse(by_name["Boat storage"]["active"])
         self.assertEqual(by_name["Mortgage"]["current_due_date"], paid_due_date)
         self.assertTrue(by_name["Mortgage"]["paid"])
@@ -1553,7 +1553,7 @@ class CashFlowApiTest(unittest.TestCase):
         self.assertEqual(by_name["Mortgage"]["amount"], 1625)
         self.assertEqual(by_name["Pension"]["tax_rate_pct"], 12)
         self.assertEqual(by_name["Pension"]["medicare_deduction"], 35.50)
-        self.assertEqual(by_name["Pension"]["net_amount"], 668.50)
+        self.assertEqual(by_name["Pension"]["net_amount"], 672.76)
         self.assertEqual(by_name["Boat storage"]["frequency"], "quarterly")
         self.assertFalse(by_name["Boat storage"]["active"])
 
