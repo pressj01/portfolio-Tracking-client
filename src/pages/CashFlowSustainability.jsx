@@ -1890,6 +1890,38 @@ export default function CashFlowSustainability() {
       noneEssential: essentialTotal < 0.005 && optionalTotal > 0,
     }
   }, [outlook, essentialsOnly])
+  // The arithmetic behind the story, so each headline figure can be traced back
+  // to the entry tables and settings. Income sources are listed for the first
+  // month only; later months can differ when an income starts or ends.
+  const outlookSources = useMemo(() => {
+    if (!outlook.length || !summary) return null
+    const n = outlook.length
+    const counted = row => (essentialsOnly ? row.essential : row.essential + row.optional)
+    const additionalAvg = (summary.outlook || [])
+      .reduce((sum, row) => sum + (Number(row.additional_income_net) || 0), 0) / n
+    const portfolioGross = Number(summary.portfolio_monthly_income_gross) || 0
+    const portfolioNet = Number(summary.portfolio_monthly_income_net) || 0
+    return {
+      portfolioAnnual: Number(summary.portfolio_annual_income) || 0,
+      portfolioGross,
+      portfolioNet,
+      portfolioTaxPct: portfolioGross > 0
+        ? (1 - portfolioNet / portfolioGross) * 100
+        : Number(settings?.portfolio_tax_pct) || 0,
+      accountCount: Number(summary.portfolio_profile_count) || 0,
+      incomeItems: (summary.items || [])
+        .filter(item => item.kind === 'income')
+        .map(item => ({ name: item.name, gross: Number(item.amount) || 0, net: Number(item.net_amount) || 0 })),
+      additionalThisMonth: Number(summary.additional_income_net) || 0,
+      additionalAvg,
+      first: outlook[0],
+      firstAmount: counted(outlook[0]),
+      last: outlook[n - 1],
+      lastAmount: counted(outlook[n - 1]),
+      inflationPct: Number(settings?.expense_inflation_pct) || 0,
+      months: n,
+    }
+  }, [outlook, summary, settings, essentialsOnly])
   const outlookChart = useMemo(() => {
     if (!outlook.length) return []
     const labels = outlook.map(row => row.label)
@@ -1922,10 +1954,23 @@ export default function CashFlowSustainability() {
       name: 'Income after tax',
       x: labels,
       y: outlook.map(row => row.income),
-      customdata: outlook.map(row => [row.gap >= 0 ? 'Left over' : 'Short by', Math.abs(row.gap)]),
+      customdata: outlook.map(row => {
+        const spent = row.income - row.gap
+        const change = spent - (outlook[0].income - outlook[0].gap)
+        return [
+          row.gap >= 0 ? 'Left over' : 'Short by',
+          Math.abs(row.gap),
+          spent,
+          row === outlook[0]
+            ? 'matches the Expenses table'
+            : `${change >= 0 ? '+' : '-'}$${Math.abs(change).toLocaleString(undefined, { maximumFractionDigits: 0 })} vs ${outlook[0].label}`,
+        ]
+      }),
       line: { color: INCOME_COLOR, width: 3 },
       marker: { size: 7 },
-      hovertemplate: 'Income after tax: $%{y:,.0f}<br><b>%{customdata[0]}: $%{customdata[1]:,.0f}</b><extra></extra>',
+      hovertemplate: 'Income after tax: $%{y:,.0f}<br>'
+        + `${essentialsOnly ? 'Essential expenses' : 'Expenses'} counted: $%{customdata[2]:,.0f} (%{customdata[3]})<br>`
+        + '<b>%{customdata[0]}: $%{customdata[1]:,.0f}</b><extra></extra>',
     })
     return traces
   }, [outlook, essentialsOnly])
@@ -2148,6 +2193,93 @@ export default function CashFlowSustainability() {
               )}
             </div>
           )}
+          {outlookSources && (
+            <details className="cf-outlook-math">
+              <summary>Where these numbers come from</summary>
+              <div className="cf-outlook-math-grid">
+                <div>
+                  <strong>Income after tax — {exact(outlookStory.avgIncome)}/mo average</strong>
+                  <ul>
+                    <li>
+                      <span>
+                        Portfolio distributions
+                        {outlookSources.accountCount > 1 ? ` (${outlookSources.accountCount} linked accounts)` : ''}
+                      </span>
+                      <b>{exact(outlookSources.portfolioAnnual)}/yr</b>
+                    </li>
+                    <li className="cf-math-step">
+                      <span>÷ 12, per month before tax</span>
+                      <b>{exact(outlookSources.portfolioGross)}</b>
+                    </li>
+                    <li className="cf-math-step">
+                      <span>− {outlookSources.portfolioTaxPct.toFixed(1)}% portfolio tax</span>
+                      <b>{exact(outlookSources.portfolioNet)}</b>
+                    </li>
+                    {outlookSources.incomeItems.length > 0 && (
+                      <>
+                        <li>
+                          <span>Additional income, net this month</span>
+                          <b>{exact(outlookSources.additionalThisMonth)}</b>
+                        </li>
+                        {outlookSources.incomeItems.map(item => (
+                          <li key={item.name} className="cf-math-step">
+                            <span>{item.name}</span>
+                            <b>
+                              {exact(item.net)}
+                              {Math.abs(item.net - item.gross) >= 0.005 ? ` net of ${exact(item.gross)}` : ''}
+                            </b>
+                          </li>
+                        ))}
+                      </>
+                    )}
+                    <li className="cf-math-total">
+                      <span>This month ({outlookSources.first.label})</span>
+                      <b>{exact(outlookSources.portfolioNet + outlookSources.additionalThisMonth)}</b>
+                    </li>
+                    {Math.abs(outlookSources.additionalAvg - outlookSources.additionalThisMonth) >= 0.5 && (
+                      <li className="cf-math-step">
+                        <span>
+                          Additional income averages {exact(outlookSources.additionalAvg)}/mo over the
+                          {' '}{outlookSources.months} months, which is why the typical month differs from this one.
+                        </span>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+                <div>
+                  <strong>
+                    {essentialsOnly ? 'Essential expenses' : 'Expenses'} — {exact(outlookStory.avgExpenses)}/mo average
+                  </strong>
+                  <ul>
+                    <li>
+                      <span>{outlookSources.first.label} bar — the Expenses table total, with nothing added</span>
+                      <b>{exact(outlookSources.firstAmount)}</b>
+                    </li>
+                    {outlookSources.inflationPct > 0 ? (
+                      <li className="cf-math-step">
+                        <span>
+                          Each later month adds your {outlookSources.inflationPct.toFixed(1)}% yearly expense inflation,
+                          compounded monthly
+                        </span>
+                      </li>
+                    ) : (
+                      <li className="cf-math-step">
+                        <span>Expense inflation is set to 0%, so every month matches the table.</span>
+                      </li>
+                    )}
+                    <li>
+                      <span>{outlookSources.last.label} bar, the last month shown</span>
+                      <b>{exact(outlookSources.lastAmount)}</b>
+                    </li>
+                    <li className="cf-math-total">
+                      <span>Those {outlookSources.months} months averaged — the figure in the sentence above</span>
+                      <b>{exact(outlookStory.avgExpenses)}</b>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </details>
+          )}
           <div className="cf-outlook-grid">
             <div className="cf-outlook-chart">
               <Plot
@@ -2178,7 +2310,9 @@ export default function CashFlowSustainability() {
             <div className="cf-category-breakdown">
               <strong>Where the money goes</strong>
               <small>
-                Your expense categories, averaged per month over the next 12 months{essentialsOnly ? ' (essentials only)' : ''}.
+                Each category averaged over the same 12 months as the chart{essentialsOnly ? ' (essentials only)' : ''},
+                so the {outlookSources?.inflationPct > 0 ? `${outlookSources.inflationPct.toFixed(1)}% yearly inflation makes these ` : ''}
+                figures sit slightly above this month&apos;s Expenses table.
                 The percentage is each category&apos;s share of the total.
               </small>
               {categoryBreakdown.list.length ? (
