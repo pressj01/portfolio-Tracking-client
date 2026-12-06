@@ -1,6 +1,8 @@
 ﻿import React, { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import GradePeriodHelp from '../components/GradePeriodHelp'
 import YieldCurveExplainer from '../components/YieldCurveExplainer'
+import OrcaHelp from './OrcaHelp'
 import { NOT_FINANCIAL_ADVICE, PRIVACY_NOTE } from '../content/notFinancialAdvice'
 import { fundVerdictBands } from '../utils/gradingPreferences'
 import appPackage from '../../package.json'
@@ -128,6 +130,7 @@ const GROUPS = [
       { id: 'macro-dashboard', label: 'Macro Regime Dashboard' },
       { id: 'risk-consensus', label: 'Risk Consensus' },
       { id: 'macro-pulse', label: 'Macro Pulse' },
+      { id: 'orca', label: 'Orca' },
       { type: 'heading', label: 'Planning & Optimization' },
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
       { id: 'portfolio-builder', label: 'Portfolio Builder' },
@@ -7135,7 +7138,7 @@ function MacroDashboardHelp() {
         The Macro Regime Dashboard shows current macroeconomic conditions, analyzes your portfolio's
         sensitivity to macro factors, illustrates rule-based allocation comparisons, and benchmarks your income allocation.
         Its model labels and percentages are educational scenario outputs, not personalized investment advice or directions to trade.
-        It has eight tabs.
+        It has nine tabs.
       </p>
 
       <div style={{ marginBottom: '1.5rem' }}>
@@ -7552,6 +7555,12 @@ function MacroDashboardHelp() {
         The monthly growth/inflation regime, trend cards for the S&amp;P 500, gold and bitcoin, a weekly market-priced
         cross-check, and the US Treasury yield curve with an explanation of curve inversion. See the <strong>Macro Pulse</strong>
         help page for details.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 9 · Orca</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Compares the fixed Baa-spread rule, the Orca HYG price rule and Hedged HYG. The tab shows raw and confirmed market quads,
+        weekly history, a monthly PMI and core CPI check, and an S&amp;P 500 backtest. <Link to="/help?topic=orca">Read the Orca guide</Link>
       </p>
     </div>
   )
@@ -14213,6 +14222,7 @@ const CONTENT_MAP = {
   'macro-dashboard': MacroDashboardHelp,
   'macro-pulse': MacroPulseHelp,
   'risk-consensus': RiskConsensusHelp,
+  orca: OrcaHelp,
   'income-growth': IncomeGrowthHelp,
   'growth-income-freedom': GrowthIncomeFreedomHelp,
   'retirement-readiness': RetirementReadinessHelp,
@@ -14220,8 +14230,15 @@ const CONTENT_MAP = {
 }
 
 export default function Help() {
-  const [activeGroup, setActiveGroup] = useState('overview')
-  const [activeSection, setActiveSection] = useState('overview')
+  const [params] = useSearchParams()
+  const topic = params.get('topic')
+  return <HelpContents key={topic} topic={topic} />
+}
+
+function HelpContents({ topic }) {
+  const linkedGroup = GROUPS.find(group => group.sections.some(section => section.id === topic))
+  const [activeGroup, setActiveGroup] = useState(linkedGroup?.id ?? 'overview')
+  const [activeSection, setActiveSection] = useState(linkedGroup ? topic : 'overview')
 
   const firstContentSection = (group) => group.sections.find(section => section.type !== 'heading')
 
