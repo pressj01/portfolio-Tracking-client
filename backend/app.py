@@ -1338,6 +1338,11 @@ def _stock_split_history_for_period(
     return history.combine_first(current_splits).sort_index()
 
 
+# A ledger balance at or below this many shares counts as closed. Broker
+# fractional rounding leaves dust like 0.0001 after a full sale.
+_LOT_CLOSE_TOLERANCE_SHARES = 1e-3
+
+
 def _transactions_aligned_to_current_lots(transactions, current_holdings):
     """Drop a closed cycle once a holding has been sold out and re-bought.
 
@@ -1371,20 +1376,80 @@ def _transactions_aligned_to_current_lots(transactions, current_holdings):
     if not lot_start_by_key:
         return list(transactions or [])
 
+    def key_for(raw):
+        return raw.get("position_key") or (
+            raw.get("profile_id"),
+            str(raw.get("ticker") or "").strip().upper(),
+        )
+
+    # purchase_date is the earliest lot still open, and a partial sale can
+    # move it forward by using up the oldest lots first. That is not a closed
+    # cycle: the position was held the whole time. Clip only where the
+    # ledger itself reaches zero on or before purchase_date. Without this, a
+    # trimmed WPC held since 2021 lost its 2021-2023 history and pushed
+    # From First Trade's start to a later, unrelated ticker's first activity.
+    flows_by_key = {}
+    for raw in transactions or []:
+        if not isinstance(raw, dict):
+            continue
+        key = key_for(raw)
+        start = lot_start_by_key.get(key)
+        if start is None:
+            continue
+        event_date = _portfolio_event_date(raw.get("transaction_date"))
+        if event_date is None or event_date > start:
+            continue
+        txn_type = str(raw.get("transaction_type") or "BUY").strip().upper()
+        if txn_type not in {"BUY", "SELL"}:
+            continue
+        try:
+            shares = abs(float(raw.get("shares") or 0))
+        except (TypeError, ValueError):
+            continue
+        day = flows_by_key.setdefault(key, {}).setdefault(event_date, [0.0, 0.0])
+        if txn_type == "BUY":
+            day[0] += shares
+        else:
+            day[1] += shares
+
+    floor_by_key = {}
+    for key, days in flows_by_key.items():
+        balance = 0.0
+        floor = None
+        closed_after_day = False
+        for event_date in sorted(days):
+            buys, sells = days[event_date]
+            if closed_after_day:
+                floor = event_date
+                closed_after_day = False
+            # Dates carry no time, so a same-day round trip is read
+            # sell-first: the position closed that day and the buy reopens it.
+            # A sale that leaves the recorded balance at or below zero is a
+            # close, including one of shares held before the ledger began.
+            balance -= sells
+            if sells > 0 and balance <= _LOT_CLOSE_TOLERANCE_SHARES:
+                if buys > 0:
+                    floor = event_date
+                else:
+                    closed_after_day = True
+                balance = 0.0
+            balance += buys
+        if floor is not None:
+            floor_by_key[key] = floor
+        elif closed_after_day:
+            # Closed before purchase_date with the rebuy on or after it.
+            floor_by_key[key] = lot_start_by_key[key]
+
     clipped = []
     for raw in transactions or []:
         if not isinstance(raw, dict):
             continue
-        key = raw.get("position_key") or (
-            raw.get("profile_id"),
-            str(raw.get("ticker") or "").strip().upper(),
-        )
-        start = lot_start_by_key.get(key)
-        if start is None:
+        floor = floor_by_key.get(key_for(raw))
+        if floor is None:
             clipped.append(raw)
             continue
         event_date = _portfolio_event_date(raw.get("transaction_date"))
-        if event_date is None or event_date >= start:
+        if event_date is None or event_date >= floor:
             clipped.append(raw)
     return clipped
 
