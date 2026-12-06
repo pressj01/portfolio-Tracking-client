@@ -8,6 +8,7 @@ import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 import { robustScale, sideStrength, signalVerdict } from '../utils/regimeSignal'
 import RiskConsensusTab from './RiskConsensusTab'
 import MacroPulseTab from './MacroPulseTab'
+import OrcaTab from './OrcaTab'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -3052,7 +3053,7 @@ export default function MacroRegimeDashboard() {
         <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noreferrer">FRED API Terms of Use</a>
       </p>
 
-      <div className="tabs">
+      <div className="tabs macro-regime-tabs">
         <button className={`tab ${activeTab === 'conditions' ? 'active' : ''}`}
           onClick={() => setActiveTab('conditions')}>
           Macro Conditions
@@ -3085,6 +3086,10 @@ export default function MacroRegimeDashboard() {
           onClick={() => setActiveTab('pulse')}>
           Macro Pulse
         </button>
+        <button className={`tab ${activeTab === 'orca' ? 'active' : ''}`}
+          onClick={() => setActiveTab('orca')}>
+          Orca
+        </button>
       </div>
 
       {activeTab === 'conditions' && <ConditionsTab pf={pf} key={selection?.id || 'cond'} />}
@@ -3095,6 +3100,7 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'quadrants' && <QuadrantTab pf={pf} key={selection?.id || 'quad'} />}
       {activeTab === 'consensus' && <RiskConsensusTab pf={pf} key={selection?.id || 'consensus'} />}
       {activeTab === 'pulse' && <MacroPulseTab pf={pf} key={selection?.id || 'pulse'} />}
+      {activeTab === 'orca' && <OrcaTab />}
     </div>
   )
 }

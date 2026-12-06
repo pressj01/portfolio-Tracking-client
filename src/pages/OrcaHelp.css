@@ -1,0 +1,29 @@
+.orca-help-text {
+  display: grid;
+  gap: 0.65rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.orca-help-text :is(h3, h4, p, dl) { margin: 0; }
+.orca-help-text h3 { color: var(--accent); font-size: 1.02rem; margin-top: 0.65rem; }
+.orca-help-text h4 { color: var(--text-strong); font-size: 0.92rem; margin-top: 0.3rem; }
+.orca-help-text :is(p, dl) { font-size: 0.88rem; }
+.orca-help-text strong, .orca-help-definitions dt { color: var(--text-strong); }
+.orca-help-text a, .orca-help-disclosure > a { color: var(--accent); }
+
+.orca-help-definitions { display: grid; gap: 0.2rem; }
+.orca-help-definitions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.9rem;
+  align-items: baseline;
+  border-top: 1px solid var(--border);
+  padding: 0.4rem 0;
+}
+.orca-help-definitions dt { flex: 0 1 14rem; font-weight: 600; }
+.orca-help-definitions dd { flex: 1 1 min(100%, 20rem); margin: 0; }
+
+.orca-help-disclosure > summary { cursor: pointer; color: var(--accent); font-size: 0.87rem; font-weight: 700; }
+.orca-help-disclosure > .orca-help-text { margin-top: 0.55rem; }
+.orca-help-disclosure > a { display: inline-block; margin-top: 0.7rem; font-size: 0.82rem; }
