@@ -1625,6 +1625,19 @@ def ensure_tables_exist(conn=None):
         if _c not in _rh_cols:
             cur.execute(f"ALTER TABLE regime_history ADD COLUMN {_c} REAL")
 
+    # ── risk_consensus_votes (live Risk Consensus record) ────────────────────
+    # One row per model per completed week, written as the tab is used, so an
+    # out-of-sample record builds up from the day the rules were set.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS risk_consensus_votes (
+            week        TEXT NOT NULL,
+            model       TEXT NOT NULL,
+            vote        TEXT,
+            recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (week, model)
+        )
+    """)
+
     # ── settings ──────────────────────────────────────────────────────────────
     cur.execute("""
         CREATE TABLE IF NOT EXISTS settings (
