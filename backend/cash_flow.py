@@ -1665,6 +1665,30 @@ def next_bill_schedule(item, today=None):
     }
 
 
+OVERDUE_LOOKBACK_DAYS = 90
+
+
+def past_due_dates(item, today=None, lookback_days=OVERDUE_LOOKBACK_DAYS):
+    """Scheduled expense due dates in the lookback window that are already past.
+
+    The current-bill checklist rolls forward the day after a due date, so a
+    bill that was never checked off would otherwise vanish without a trace.
+    """
+    if _item_value(item, "kind") != "expense":
+        return []
+    today = today or datetime.date.today()
+    window_start = today - datetime.timedelta(days=int(lookback_days))
+    month = window_start.replace(day=1)
+    last_month = today.replace(day=1)
+    dates = []
+    while month <= last_month:
+        for value in occurrence_dates(item, month):
+            if window_start <= value < today:
+                dates.append(value)
+        month = add_months(month, 1)
+    return dates
+
+
 def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
     """Expand saved cash-flow rules into exact monthly totals.
 
@@ -1702,6 +1726,7 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
         month = add_months(start, offset)
         month_key = month.strftime("%Y-%m")
         expense_cents = 0
+        essential_cents = 0
         income_gross_cents = 0
         income_net_cents = 0
         detail = []
@@ -1737,6 +1762,8 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
 
             if row["kind"] == "expense":
                 expense_cents += amount_cents
+                if row["essential"]:
+                    essential_cents += amount_cents
                 net_cents = amount_cents
             else:
                 income_gross_cents += amount_cents
@@ -1750,6 +1777,7 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
                     "kind": row["kind"],
                     "name": row["name"],
                     "category": row["category"] or "",
+                    "essential": bool(row["essential"]) if row["kind"] == "expense" else False,
                     "amount": cents_to_money(amount_cents),
                     "net_amount": cents_to_money(net_cents),
                     "paid": bool(override["paid"]) if override else False,
@@ -1767,10 +1795,14 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
             {
                 "month": month_key,
                 "expenses": cents_to_money(expense_cents),
+                "essential_expenses": cents_to_money(essential_cents),
                 "additional_income_gross": cents_to_money(income_gross_cents),
                 "additional_income_net": cents_to_money(income_net_cents),
                 "portfolio_required": cents_to_money(
                     max(0, expense_cents - income_net_cents)
+                ),
+                "essential_portfolio_required": cents_to_money(
+                    max(0, essential_cents - income_net_cents)
                 ),
                 "items": detail,
             }
@@ -1789,8 +1821,13 @@ def simulate_sustainability(
     surplus_mode="reinvest",
     scenario="neutral",
     include_additional_income=True,
+    essentials_only=False,
 ):
-    """Run one deterministic, holding-aware monthly sustainability path."""
+    """Run one deterministic, holding-aware monthly sustainability path.
+
+    ``essentials_only`` charges only the expenses marked essential, answering
+    "could the plan get by if everything optional were cut".
+    """
     base_value = max(0.0, float(portfolio_value or 0))
     base_annual_income = max(0.0, float(annual_portfolio_income or 0))
     holdings = []
@@ -1871,7 +1908,11 @@ def simulate_sustainability(
             if include_additional_income
             else 0.0
         )
-        expenses = float(cash_flow["expenses"])
+        expenses = float(
+            cash_flow.get("essential_expenses", cash_flow["expenses"])
+            if essentials_only
+            else cash_flow["expenses"]
+        )
         net = portfolio_income + outside_income - expenses
         unfunded = 0.0
 
@@ -1923,6 +1964,7 @@ def simulate_sustainability(
     return {
         "scenario": scenario,
         "include_additional_income": bool(include_additional_income),
+        "essentials_only": bool(essentials_only),
         "status": status,
         "ending_portfolio": round(ending_portfolio, 2),
         "ending_cash": round(ending_cash, 2),

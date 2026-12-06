@@ -93,6 +93,7 @@ from cash_flow import (
     items_to_csv as _cash_flow_items_to_csv,
     money_to_cents as _cash_flow_money_to_cents,
     next_bill_schedule as _next_cash_flow_bill,
+    past_due_dates as _cash_flow_past_due_dates,
     parse_import_document as _parse_cash_flow_import,
     parse_month as _parse_cash_flow_month,
     portfolio_scenario_assumptions as _cash_flow_scenario_assumptions,
@@ -4525,6 +4526,33 @@ def _cash_flow_item_result(conn, row):
         if payment:
             item["paid"] = True
             item["paid_at"] = payment["paid_at"]
+    item["payment_history"] = []
+    item["overdue_due_dates"] = []
+    if row["kind"] == "expense":
+        payments = conn.execute(
+            """SELECT due_date, paid_at
+               FROM cash_flow_item_payments
+               WHERE item_id = ?
+               ORDER BY due_date DESC""",
+            (row["id"],),
+        ).fetchall()
+        item["payment_history"] = [
+            {"due_date": p["due_date"], "paid_at": p["paid_at"]}
+            for p in payments[:12]
+        ]
+        # Only bills the user already tracks can be overdue: a past due date
+        # counts once a payment has been recorded for this bill before it.
+        # Otherwise every bill would light up the first time someone opens the
+        # screen without ever having used the checklist.
+        if row["active"] and payments:
+            paid_dates = {p["due_date"] for p in payments}
+            first_tracked = min(paid_dates)
+            item["overdue_due_dates"] = [
+                value.isoformat()
+                for value in _cash_flow_past_due_dates(row)
+                if value.isoformat() > first_tracked
+                and value.isoformat() not in paid_dates
+            ]
     return item
 
 
@@ -5379,7 +5407,8 @@ def cash_flow_item_payment(item_id, due_date):
         conn.close()
         return jsonify(error="Cash-flow item not found."), 404
     schedule = _next_cash_flow_bill(row)
-    if schedule["due_date"] != due_date:
+    past_due = {value.isoformat() for value in _cash_flow_past_due_dates(row)}
+    if schedule["due_date"] != due_date and due_date not in past_due:
         conn.close()
         return jsonify(error="This bill has rolled to a new due date. Refresh and try again."), 409
     data = request.get_json(silent=True) or {}
@@ -5737,6 +5766,10 @@ def cash_flow_summary():
     average_income = sum(
         row["additional_income_net"] for row in level_series
     ) / len(level_series)
+    average_essential = sum(
+        row["essential_expenses"] for row in level_series
+    ) / len(level_series)
+    essential_gap = total_spendable - current["essential_expenses"]
     result = {
         **current,
         "plan": _serialize_cash_flow_plan(plan, conn),
@@ -5757,6 +5790,41 @@ def cash_flow_summary():
         "normalized_portfolio_required": round(
             max(0.0, average_expenses - average_income), 2
         ),
+        "essential_surplus_shortfall": round(essential_gap, 2),
+        "essential_coverage_ratio": (
+            round(total_spendable / current["essential_expenses"], 4)
+            if current["essential_expenses"] > 0
+            else None
+        ),
+        "essential_covered": essential_gap >= -0.005,
+        "normalized_essential_expenses": round(average_essential, 2),
+        "normalized_essential_portfolio_required": round(
+            max(0.0, average_essential - average_income), 2
+        ),
+        "normalized_additional_income_net": round(average_income, 2),
+        # Twelve months starting at the viewed month, for the look-ahead chart
+        # and the category breakdown.
+        "outlook": [
+            {
+                "month": row["month"],
+                "expenses": row["expenses"],
+                "essential_expenses": row["essential_expenses"],
+                "additional_income_gross": row["additional_income_gross"],
+                "additional_income_net": row["additional_income_net"],
+                "items": [
+                    {
+                        "id": entry["id"],
+                        "kind": entry["kind"],
+                        "name": entry["name"],
+                        "category": entry["category"],
+                        "essential": entry["essential"],
+                        "amount": entry["amount"],
+                    }
+                    for entry in row["items"]
+                ],
+            }
+            for row in series
+        ],
     }
     conn.commit()
     conn.close()
@@ -5807,6 +5875,7 @@ def cash_flow_simulate():
     try:
         start_month = _cash_flow_month_or_current(data.get("start_month"))
         horizon = int(data.get("horizon_years", settings["horizon_years"]))
+        essentials_only = bool(data.get("essentials_only"))
     except (TypeError, ValueError) as exc:
         conn.close()
         return jsonify(error=str(exc)), 400
@@ -5832,6 +5901,7 @@ def cash_flow_simulate():
                     surplus_mode=settings["surplus_mode"],
                     scenario=scenario,
                     include_additional_income=include_income,
+                    essentials_only=essentials_only,
                 )
             )
     scenario_assumptions = {
@@ -5854,6 +5924,7 @@ def cash_flow_simulate():
         settings=settings,
         start_month=start_month,
         horizon_years=horizon,
+        essentials_only=essentials_only,
         portfolio=portfolio_public,
         scenario_assumptions=scenario_assumptions,
         results=results,
