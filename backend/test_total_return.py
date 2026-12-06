@@ -21,6 +21,7 @@ from app import (
     _stock_split_history_for_period,
     _total_return_market_download,
     _TOTAL_RETURN_MARKET_SNAPSHOT_CACHE,
+    _transactions_aligned_to_current_lots,
     _transactions_for_current_positions,
     _market_coverage_shortfall,
     _money_market_symbols,
@@ -1635,6 +1636,40 @@ class PortfolioReturnSeriesTest(unittest.TestCase):
         self.assertAlmostEqual(metrics["total_return_pct"], (119.79 / 116.82 - 1) * 100, places=2)
         self.assertLess(metrics["total_return_pct"], 10)
         self.assertGreater(metrics["end_value"], 10_000)
+
+    def test_trimmed_position_keeps_history_before_purchase_date(self):
+        """A partial sale that moves purchase_date forward is not a closed cycle.
+
+        FIFO sells used up the 2021 lot, so the saved purchase_date is the 2024
+        buy, but the ledger never reached zero. The replay must still start at
+        the 2021 buy instead of dropping it and inventing an opening lot.
+        """
+        dates = pd.to_datetime([
+            "2021-06-16", "2022-06-15", "2024-03-04", "2025-07-24", "2026-12-04",
+        ])
+        close = pd.DataFrame({"WPC": [76.0, 70.0, 57.0, 64.0, 66.0]}, index=dates)
+        zeros = pd.DataFrame(0.0, index=dates, columns=close.columns)
+        position = {"ticker": "WPC", "market_symbol": "WPC", "position_key": (7, "WPC")}
+        transactions = [
+            {**position, "transaction_type": "BUY", "transaction_date": "2021-06-16",
+             "shares": 50},
+            {**position, "transaction_type": "BUY", "transaction_date": "2024-03-04",
+             "shares": 110},
+            {**position, "transaction_type": "SELL", "transaction_date": "2025-07-24",
+             "shares": 80},
+        ]
+        holdings = [{**position, "quantity": 80, "purchase_date": "2024-03-04"}]
+
+        aligned = _transactions_aligned_to_current_lots(transactions, holdings)
+        self.assertEqual(len(aligned), 3)
+
+        result = _build_transaction_aware_portfolio_series(
+            close, close, zeros, zeros, transactions, holdings,
+        )
+        metrics = _portfolio_period_metrics(result)
+        self.assertEqual(metrics["actual_start_date"], "2021-06-16")
+        self.assertEqual(result["inferred_opening_positions"], 0)
+        self.assertAlmostEqual(result["market_value"][-1], 80 * 66.0, places=4)
 
     def test_closed_buy_lots_report_no_unrealized_gain(self):
         rows = [
