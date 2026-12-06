@@ -1,5 +1,6 @@
 ﻿import React, { useState } from 'react'
 import GradePeriodHelp from '../components/GradePeriodHelp'
+import YieldCurveExplainer from '../components/YieldCurveExplainer'
 import { NOT_FINANCIAL_ADVICE, PRIVACY_NOTE } from '../content/notFinancialAdvice'
 import { fundVerdictBands } from '../utils/gradingPreferences'
 import appPackage from '../../package.json'
@@ -125,6 +126,7 @@ const GROUPS = [
       { id: 'correlation', label: 'Correlation Matrix' },
       { id: 'consolidation', label: 'Consolidation Analysis' },
       { id: 'macro-dashboard', label: 'Macro Regime Dashboard' },
+      { id: 'macro-pulse', label: 'Macro Pulse' },
       { type: 'heading', label: 'Planning & Optimization' },
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
       { id: 'portfolio-builder', label: 'Portfolio Builder' },
@@ -7132,7 +7134,7 @@ function MacroDashboardHelp() {
         The Macro Regime Dashboard shows current macroeconomic conditions, analyzes your portfolio's
         sensitivity to macro factors, illustrates rule-based allocation comparisons, and benchmarks your income allocation.
         Its model labels and percentages are educational scenario outputs, not personalized investment advice or directions to trade.
-        It has six tabs.
+        It has eight tabs.
       </p>
 
       <div style={{ marginBottom: '1.5rem' }}>
@@ -7531,6 +7533,114 @@ function MacroDashboardHelp() {
         historically perform in each quadrant, rated as Best, Good, Neutral, Underperform, or Low fit.
         The current quadrant column is highlighted with a star (★). The labels describe historical relative performance for each asset
         class tilts based on the current regime.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 7: Risk Consensus</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Six readings each vote risk-on, neutral or risk-off every week - a 16-indicator scorecard, a hidden Markov model, a
+        statistical jump model, the market quadrant rule (based on the ORCA rule), hedged high-yield credit (HYG minus 0.45 x IEF)
+        and this dashboard&apos;s Regime Quadrants - and the consensus is their average: +0.33 or above is Risk-on, -0.33 or below
+        is Risk-off, anything between is Neutral. A four-model Blend is shown beside it for comparison, with context rows
+        (S&amp;P 500 participation, stocks vs credit, Fed net liquidity, VIX term structure, valuation) and a 3-year weekly strip.
+        <strong> Which rules have worked</strong> replays every rule with only the data known at the time and scores it against what
+        the S&amp;P 500 did next. Open <strong>How the consensus is built</strong> and <strong>How this is measured</strong> on the
+        tab for the full rules.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 8: Macro Pulse</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The monthly growth/inflation regime, trend cards for the S&amp;P 500, gold and bitcoin, a weekly market-priced
+        cross-check, and the US Treasury yield curve with an explanation of curve inversion. See the <strong>Macro Pulse</strong>
+        help page for details.
+      </p>
+    </div>
+  )
+}
+
+function MacroPulseHelp() {
+  const h3 = { color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }
+  const ul = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+  return (
+    <div>
+      <h2>Macro Pulse</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        Macro Pulse is a tab on the <strong>Macro Regime Dashboard</strong> (Analysis → Macro Regime Dashboard → Macro Pulse).
+        It puts four views of the economy and markets on one page: the monthly growth/inflation regime, trend cards for stocks,
+        gold and bitcoin, a weekly read of what markets are pricing, and the US Treasury yield curve. It is built only from public
+        data - FRED (Federal Reserve Economic Data) and Yahoo Finance - and is refreshed at most once an hour. Everything on it is
+        context: none of it votes in the Risk Consensus, and none of it is a recommendation to trade.
+      </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        <strong>FRED key:</strong> the regime panel, the jobless-claims and inflation inputs of the weekly cross-check, and the whole
+        rates section need your FRED API key (Settings → FRED Economic Data). Without it the asset cards and the market-price
+        inputs still work.
+      </p>
+
+      <h3 style={h3}>Growth / inflation regime (monthly)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The 2×2 grid shows which quadrant the economic data is in this month, using the same FRED indicators as the Regime
+        Quadrants tab, so the two tabs always agree. Both axes measure <em>direction</em>: is growth speeding up or slowing down,
+        is inflation speeding up or slowing down.
+      </p>
+      <ul style={ul}>
+        <li><strong>Goldilocks</strong> - growth accelerating, inflation decelerating.</li>
+        <li><strong>Reflation</strong> - growth and inflation both accelerating.</li>
+        <li><strong>Stagflation</strong> - growth decelerating, inflation accelerating.</li>
+        <li><strong>Deflation</strong> - growth and inflation both decelerating.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Below the grid: how many growth and inflation indicators are accelerating, each axis&apos;s score, whether the quadrant
+        changed from last month, and a strip of the last 24 months coloured by quadrant (hover a block for its month). The date
+        in the corner is the month the latest inflation data covers - economic data arrives about a month late.
+      </p>
+
+      <h3 style={h3}>Asset trend cards</h3>
+      <ul style={ul}>
+        <li><strong>Bullish</strong> - price above its 50-day average, and the 50-day above the 200-day.</li>
+        <li><strong>Bearish</strong> - price below its 50-day average, and the 50-day below the 200-day.</li>
+        <li><strong>Neutral</strong> - the two disagree (for example a dip below the 50-day inside a longer uptrend).</li>
+        <li><strong>1 mo / 3 mo</strong> - price change over one and three calendar months.</li>
+        <li><strong>Volatility (21-day)</strong> - annualized swing of daily prices over the last 21 trading days, and where that sits among the last year&apos;s readings (97th percentile = more volatile than 97% of the past year).</li>
+      </ul>
+
+      <h3 style={h3}>Market-priced cross-check (weekly)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Economic data is monthly and late. Markets reprice growth and inflation every day, so this section asks the same two
+        questions of market prices each week. Each input&apos;s change over the last 13 weeks is compared with its own last 10
+        years and expressed in standard deviations (σ): +1σ means a rise about one typical 13-week move larger than usual.
+        Each axis averages its three inputs.
+      </p>
+      <ul style={ul}>
+        <li><strong>Growth:</strong> initial jobless claims (4-week average, inverted - falling claims count as stronger growth), copper vs gold, consumer discretionary vs staples stocks (XLY / XLP).</li>
+        <li><strong>Inflation:</strong> 10-year breakeven inflation, 5-year/5-year forward inflation expectations, and broad commodities (DBC).</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The small map plots the last 26 weeks (newest dot in blue). The text says which quadrant markets are pricing, how many
+        weeks it has held, whether it agrees with the monthly regime, and warns when an axis is near zero - then the quadrant
+        call on that axis could flip on a small move. Markets often move before the monthly data confirms them, and sometimes
+        reverse if it doesn&apos;t. Breakevens and DBC are oil-heavy, and breakevens drop in a liquidity scramble, so check the
+        inputs, not just the dot.
+      </p>
+
+      <h3 style={h3}>Rates and the yield curve</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The one-line summary at the top combines the 2s10s slope, the type of curve move over 13 weeks, the 10-year real yield
+        and Treasury volatility. The tables give each Treasury yield now, its change over 1 and 13 weeks in basis points
+        (100 bp = 1 percentage point) and its percentile of the last 10 years; the two curve slopes with their state and
+        percentile since 2006; and three readings under the surface. The same explanation of the charts is in the tab itself
+        under <strong>What these curves mean, and why an inverted curve matters</strong>.
+      </p>
+      <YieldCurveExplainer />
+
+      <h3 style={h3}>Data and timing</h3>
+      <ul style={ul}>
+        <li><strong>FRED:</strong> DGS3MO, DGS2, DGS5, DGS10, DGS30 (Treasury yields), DFII10 (10-year TIPS real yield), THREEFYTP10 (Kim-Wright 10-year term premium), T10YIE (10-year breakeven), T5YIFR (5y5y forward inflation), ICSA (initial jobless claims). Treasury yields are published one business day late.</li>
+        <li><strong>Yahoo Finance:</strong> SPY, GLD, BTC-USD, copper and gold futures (HG=F, GC=F), XLY, XLP, DBC and the MOVE index.</li>
+        <li><strong>Curve slopes</strong> are the 10-year yield minus the 2-year or 3-month yield on the same day, so they always match the yields table.</li>
+        <li>The tab is cached for an hour; <strong>Refresh</strong> fetches everything again.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-dim)' }}>
+        This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
       </p>
     </div>
   )
@@ -13970,6 +14080,7 @@ const CONTENT_MAP = {
   'dist-compare': DistCompareHelp,
   consolidation: ConsolidationHelp,
   'macro-dashboard': MacroDashboardHelp,
+  'macro-pulse': MacroPulseHelp,
   'income-growth': IncomeGrowthHelp,
   'growth-income-freedom': GrowthIncomeFreedomHelp,
   'retirement-readiness': RetirementReadinessHelp,

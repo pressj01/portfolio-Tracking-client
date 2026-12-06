@@ -7,6 +7,7 @@ import { fitReading } from '../utils/readingLabels'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 import { robustScale, sideStrength, signalVerdict } from '../utils/regimeSignal'
 import RiskConsensusTab from './RiskConsensusTab'
+import MacroPulseTab from './MacroPulseTab'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -3080,6 +3081,10 @@ export default function MacroRegimeDashboard() {
           onClick={() => setActiveTab('consensus')}>
           Risk Consensus
         </button>
+        <button className={`tab ${activeTab === 'pulse' ? 'active' : ''}`}
+          onClick={() => setActiveTab('pulse')}>
+          Macro Pulse
+        </button>
       </div>
 
       {activeTab === 'conditions' && <ConditionsTab pf={pf} key={selection?.id || 'cond'} />}
@@ -3089,6 +3094,7 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'classifications' && <ClassificationsTab pf={pf} key={selection?.id || 'class'} />}
       {activeTab === 'quadrants' && <QuadrantTab pf={pf} key={selection?.id || 'quad'} />}
       {activeTab === 'consensus' && <RiskConsensusTab pf={pf} key={selection?.id || 'consensus'} />}
+      {activeTab === 'pulse' && <MacroPulseTab pf={pf} key={selection?.id || 'pulse'} />}
     </div>
   )
 }
