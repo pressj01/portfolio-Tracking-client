@@ -555,6 +555,18 @@ def income_after_tax_cents(amount_cents, tax_rate_pct):
     return int(round(amount_cents * (1.0 - tax_rate / 100.0)))
 
 
+def income_payment_cents(amount_cents, tax_rate_pct, medicare_cents):
+    """Return (after_tax_cents, net_cents) for an income payment.
+
+    Medicare comes out of the gross before withholding, so tax is figured on
+    gross - Medicare. after_tax is that taxed amount, so once Medicare has
+    been taken out it equals net.
+    """
+    medicare_cents = int(medicare_cents or 0)
+    net_cents = income_after_tax_cents(amount_cents - medicare_cents, tax_rate_pct)
+    return net_cents, net_cents
+
+
 OWNER_PROFILE_ID = 1
 
 
@@ -875,10 +887,12 @@ def serialize_item(row):
     }
     if item["kind"] == "income":
         medicare_cents = row["medicare_deduction_cents"]
-        after_tax_cents = income_after_tax_cents(row["amount_cents"], item["tax_rate_pct"])
+        after_tax_cents, net_cents = income_payment_cents(
+            row["amount_cents"], item["tax_rate_pct"], medicare_cents
+        )
         item["medicare_deduction"] = cents_to_money(medicare_cents)
         item["after_tax_amount"] = cents_to_money(after_tax_cents)
-        item["net_amount"] = cents_to_money(after_tax_cents - medicare_cents)
+        item["net_amount"] = cents_to_money(net_cents)
     return item
 
 
@@ -1767,8 +1781,9 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
                 net_cents = amount_cents
             else:
                 income_gross_cents += amount_cents
-                after_tax_cents = income_after_tax_cents(amount_cents, row["tax_rate_pct"])
-                net_cents = after_tax_cents - count * row["medicare_deduction_cents"]
+                _, net_cents = income_payment_cents(
+                    amount_cents, row["tax_rate_pct"], count * (row["medicare_deduction_cents"] or 0)
+                )
                 income_net_cents += net_cents
 
             detail.append(

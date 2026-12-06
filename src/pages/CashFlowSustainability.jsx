@@ -752,9 +752,9 @@ function ItemTable({
             />
             {kind === 'income' && (
               <>
+                <SortHeader column="medicare" label="Medicare" sort={sort} onSort={onSort} className="cf-num" />
                 <SortHeader column="tax" label="Tax rate" sort={sort} onSort={onSort} className="cf-num" />
                 <SortHeader column="after_tax" label="After tax" sort={sort} onSort={onSort} className="cf-num" />
-                <SortHeader column="medicare" label="Medicare" sort={sort} onSort={onSort} className="cf-num" />
                 <SortHeader column="net" label="Take-home" sort={sort} onSort={onSort} className="cf-num" />
               </>
             )}
@@ -824,9 +824,9 @@ function ItemTable({
                 <td className="cf-num"><strong>{money(item.amount, 2)}</strong></td>
                 {kind === 'income' && (
                   <>
+                    <td className="cf-num">{item.medicare_deduction ? exact(item.medicare_deduction) : '—'}</td>
                     <td className="cf-num">{Number(item.tax_rate_pct || 0).toFixed(1)}%</td>
                     <td className="cf-num">{exact(item.after_tax_amount)}</td>
-                    <td className="cf-num">{item.medicare_deduction ? exact(item.medicare_deduction) : '—'}</td>
                     <td className="cf-num"><strong>{exact(item.net_amount)}</strong></td>
                   </>
                 )}
