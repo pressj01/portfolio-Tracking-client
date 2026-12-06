@@ -12,6 +12,8 @@ venv/
 *.db-shm
 *.db-wal
 *.db.before_*
+risk_consensus_fits.pkl*
+risk_accuracy.pkl*
 !backend/seed/
 !backend/seed/etf_providers.db
 

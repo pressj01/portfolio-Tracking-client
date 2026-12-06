@@ -66592,6 +66592,305 @@ def macro_quadrant_backtest():
         return jsonify({"error": str(e)}), 502
 
 
+# ── Risk Consensus ────────────────────────────────────────────────────────────
+# Six readings vote risk-on / neutral / risk-off each week (see
+# risk_consensus.py). Speed matters here, so the work is split by how often it
+# changes:
+#   * HMM and jump-model fits (the slow part) only change when a week closes,
+#     so they are fitted once per completed week and re-applied to new days.
+#   * S&P 500 member prices are cached for 12 hours, the member list a week.
+#   * The finished report is cached for an hour.
+# Member prices, FRED series, the quadrant data and the model fits are fetched
+# or computed at the same time rather than one after another.
+
+_risk_consensus_cache = {"data": None, "timestamp": 0, "ttl": 3600, "fred_key_hash": None}
+_risk_consensus_fits = {"week": None, "hmm": None, "jump": None}
+_RISK_CONSENSUS_FITS_PATH = os.path.join(os.path.dirname(DB_PATH), "risk_consensus_fits.pkl")
+_sp500_members_cache = {"symbols": None, "timestamp": 0, "ttl": 7 * 86400}
+_sp500_member_prices = {"data": None, "timestamp": 0, "ttl": 12 * 3600}
+_risk_consensus_lock = threading.Lock()
+
+
+def _load_risk_consensus_fits():
+    """Fits saved by an earlier run, so a restart does not refit the models."""
+    import pickle
+    if _risk_consensus_fits["week"] is not None or not os.path.exists(_RISK_CONSENSUS_FITS_PATH):
+        return
+    try:
+        with open(_RISK_CONSENSUS_FITS_PATH, "rb") as fh:
+            saved = pickle.load(fh)
+        if isinstance(saved, dict) and saved.get("version") == 1:
+            _risk_consensus_fits.update(week=saved["week"], hmm=saved["hmm"], jump=saved["jump"])
+    except Exception:
+        pass
+
+
+def _save_risk_consensus_fits():
+    import pickle
+    try:
+        tmp = _RISK_CONSENSUS_FITS_PATH + ".tmp"
+        with open(tmp, "wb") as fh:
+            pickle.dump(dict(version=1, **_risk_consensus_fits), fh)
+        os.replace(tmp, _RISK_CONSENSUS_FITS_PATH)
+    except Exception:
+        pass
+
+
+def _sp500_member_symbols():
+    """Today's S&P 500 members from Wikipedia's constituents table (weekly cache)."""
+    import requests as _req
+    import risk_consensus
+
+    now = time.time()
+    cache = _sp500_members_cache
+    if cache["symbols"] and now - cache["timestamp"] < cache["ttl"]:
+        return cache["symbols"]
+    resp = _req.get(
+        "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+        headers={"User-Agent": "Mozilla/5.0 (desktop portfolio app)"},
+        timeout=20,
+    )
+    resp.raise_for_status()
+    symbols = risk_consensus.parse_sp500_members(resp.text)
+    if len(symbols) < 400:
+        raise ValueError("S&P 500 member list looked incomplete")
+    cache.update(symbols=symbols, timestamp=now)
+    return symbols
+
+
+def _sp500_member_closes(force=False):
+    """Daily closes of today's members: 4 years covers the 200-day average
+    across the 3-year history strip."""
+    cache = _sp500_member_prices
+    if not force and cache["data"] is not None and time.time() - cache["timestamp"] < cache["ttl"]:
+        return cache["data"]
+    symbols = _sp500_member_symbols()
+    raw = _chunked_yf_download(symbols, chunk_size=125, period="4y", auto_adjust=True, progress=False)
+    closes = raw["Close"].dropna(how="all")
+    cache.update(data=closes, timestamp=time.time())
+    return closes
+
+
+_risk_inputs_cache = {"data": None, "timestamp": 0, "ttl": 3600, "fred_key_hash": None}
+_risk_accuracy_cache = {"week": None, "data": None, "fred_key_hash": None}
+_RISK_ACCURACY_PATH = os.path.join(os.path.dirname(DB_PATH), "risk_accuracy.pkl")
+_risk_accuracy_lock = threading.Lock()
+
+
+def _risk_consensus_inputs(force=False):
+    """Prices, FRED series, quadrant data, S&P 500 member prices and the
+    weekly model fits, shared by the Risk Consensus tab and its accuracy check.
+    Downloads, FRED fetches and any refit run at the same time; the bundle is
+    cached for an hour. Call with _risk_consensus_lock held."""
+    import risk_consensus
+    from concurrent.futures import ThreadPoolExecutor
+
+    fred_key = fred_provider.active_key()
+    fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    cache = _risk_inputs_cache
+    if (not force and cache["data"] and cache.get("fred_key_hash") == fred_key_hash
+            and time.time() - cache["timestamp"] < cache["ttl"]):
+        return cache["data"]
+
+    raw = _chunked_yf_download(risk_consensus.PRICE_TICKERS, start="1989-01-01",
+                               auto_adjust=True, progress=False)
+    prices = raw["Close"].dropna(how="all").sort_index()
+    if "^GSPC" not in prices or prices["^GSPC"].dropna().empty:
+        raise ValueError("S&P 500 history is unavailable right now")
+    last_day = prices["^GSPC"].dropna().index[-1]
+
+    feats_h = risk_consensus.hmm_features(prices)
+    feats_j, rets_j = risk_consensus.jump_features(prices)
+    # Fit on completed weeks only; a week labelled Friday is complete
+    # once that Friday's close is in.
+    done_h = feats_h[feats_h.index <= last_day]
+    done_j = feats_j.index <= last_day
+    week = done_h.index[-1].strftime("%Y-%m-%d")
+    _load_risk_consensus_fits()
+    fits = _risk_consensus_fits
+    refit = force or fits["week"] != week or fits["hmm"] is None or fits["jump"] is None
+
+    def network():
+        # Downloads stay on one thread: yfinance shares state between calls.
+        quadrant = _quadrant_cache.get("data")
+        if not quadrant or _quadrant_cache.get("fred_key_hash") != fred_key_hash:
+            with app.app_context():
+                resp = macro_quadrant()
+            quadrant = None if isinstance(resp, tuple) else resp.get_json()
+        try:
+            members, note = _sp500_member_closes(force=force), None
+        except Exception as exc:
+            members, note = None, f"S&P 500 member prices unavailable ({exc}); sector ETFs used instead."
+        return quadrant, members, note
+
+    def fred_series():
+        out = {}
+        if not fred_key:
+            return out
+
+        def _get(series_id):
+            start = "1947-01-01" if series_id in ("NCBCEL", "GDP") else "1989-01-01"
+            try:
+                return series_id, _fetch_fred_series(series_id, fred_key, start=start)["value"]
+            except Exception:
+                return series_id, None
+
+        with ThreadPoolExecutor(max_workers=8) as inner:
+            for sid, series in inner.map(_get, risk_consensus.FRED_IDS):
+                if series is not None and len(series):
+                    out[sid] = series
+        return out
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        net_f = pool.submit(network)
+        fred_f = pool.submit(fred_series)
+        if refit:
+            hmm_f = pool.submit(risk_consensus.fit_hmm_models, done_h)
+            jump_f = pool.submit(risk_consensus.fit_jump_models, feats_j[done_j], rets_j[done_j])
+            fits.update(week=week, hmm=hmm_f.result(), jump=jump_f.result())
+            _save_risk_consensus_fits()
+        quadrant, members, members_note = net_f.result()
+        fred = fred_f.result()
+
+    data = dict(prices=prices, fred=fred, quadrant=quadrant, members=members, members_note=members_note,
+                week=week, feats_h=feats_h, feats_j=feats_j, rets_j=rets_j, fred_key=bool(fred_key))
+    cache.update(data=data, timestamp=time.time(), fred_key_hash=fred_key_hash)
+    return data
+
+
+def _record_risk_consensus_votes(result, week):
+    """Save the completed week's votes once, for the live (out-of-sample) record."""
+    hist = result.get("history") or {}
+    weeks = hist.get("weeks") or []
+    if week not in weeks:
+        return
+    i = weeks.index(week)
+    rows = hist.get("rows") or {}
+    keys = ("scorecard", "hmm", "jump", "market_rule", "hedged_credit", "app_regime", "blend4", "consensus")
+    conn = get_connection()
+    try:
+        conn.executemany(
+            "INSERT OR IGNORE INTO risk_consensus_votes (week, model, vote) VALUES (?, ?, ?)",
+            [(week, k, rows[k][i]) for k in keys if k in rows and i < len(rows[k])],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@app.route("/api/macro/risk-consensus", methods=["POST"])
+def macro_risk_consensus():
+    """Risk-on / neutral / risk-off consensus across six regime readings."""
+    import risk_consensus
+
+    body = request.get_json(silent=True) or {}
+    force = bool(body.get("force"))
+    fred_key = fred_provider.active_key()
+    fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    cache = _risk_consensus_cache
+
+    def fresh():
+        return (not force and cache["data"] and cache.get("fred_key_hash") == fred_key_hash
+                and time.time() - cache["timestamp"] < cache["ttl"])
+
+    if fresh():
+        return jsonify(cache["data"])
+
+    with _risk_consensus_lock:
+        if fresh():
+            return jsonify(cache["data"])
+        try:
+            started = time.time()
+            inp = _risk_consensus_inputs(force=force)
+            fits = _risk_consensus_fits
+            result = risk_consensus.build_report(
+                inp["prices"], inp["fred"], inp["quadrant"], members=inp["members"],
+                hmm=risk_consensus.apply_hmm(inp["feats_h"], fits["hmm"]),
+                jump=risk_consensus.apply_jump(inp["feats_j"], inp["rets_j"], fits["jump"]),
+            )
+            result["fred_key_required"] = not inp["fred_key"]
+            result["notes"] = [n for n in (inp["members_note"],) if n]
+            result["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            result["models_fit_through"] = inp["week"]
+            result["compute_seconds"] = round(time.time() - started, 1)
+            try:
+                _record_risk_consensus_votes(result, inp["week"])
+            except Exception:
+                pass  # the live record is a bonus; never fail the tab over it
+            cache.update(data=result, timestamp=time.time(), fred_key_hash=fred_key_hash)
+            return jsonify(result)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            return jsonify({"error": str(e)}), 502
+
+
+@app.route("/api/macro/risk-accuracy", methods=["POST"])
+def macro_risk_accuracy():
+    """How each Risk Consensus rule would have done, using only data known at
+    the time. Refits the models quarterly back to the mid-2000s, so it is
+    computed once per completed week and saved to disk."""
+    import pickle
+    import risk_accuracy
+
+    body = request.get_json(silent=True) or {}
+    force = bool(body.get("force"))
+    fred_key = fred_provider.active_key()
+    fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    try:
+        with _risk_accuracy_lock:
+            with _risk_consensus_lock:
+                inp = _risk_consensus_inputs()
+            week = inp["week"]
+            acc = _risk_accuracy_cache
+            if acc["data"] is None and os.path.exists(_RISK_ACCURACY_PATH):
+                try:
+                    with open(_RISK_ACCURACY_PATH, "rb") as fh:
+                        saved = pickle.load(fh)
+                    if isinstance(saved, dict) and saved.get("version") == 1:
+                        acc.update(week=saved["week"], data=saved["data"], fred_key_hash=saved.get("fred_key_hash"))
+                except Exception:
+                    pass
+            if force or acc["data"] is None or acc["week"] != week or acc.get("fred_key_hash") != fred_key_hash:
+                started = time.time()
+                fits = _risk_consensus_fits
+                votes, week_index = risk_accuracy.vote_histories(
+                    inp["prices"], inp["fred"], inp["quadrant"],
+                    hmm_k=fits["hmm"]["k"], jump_lam=fits["jump"]["lam"],
+                )
+                prices = inp["prices"]
+                close = prices["^GSPC"].dropna().resample("W-FRI").last()
+                cash = prices["^IRX"].dropna() if "^IRX" in prices else None
+                data = risk_accuracy.score_rules(votes, week_index[week_index <= week], close,
+                                                 cash.resample("W-FRI").last() if cash is not None else None)
+                data["fit_week"] = week
+                data["compute_seconds"] = round(time.time() - started, 1)
+                data["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+                acc.update(week=week, data=data, fred_key_hash=fred_key_hash)
+                try:
+                    tmp = _RISK_ACCURACY_PATH + ".tmp"
+                    with open(tmp, "wb") as fh:
+                        pickle.dump(dict(version=1, week=week, data=data, fred_key_hash=fred_key_hash), fh)
+                    os.replace(tmp, _RISK_ACCURACY_PATH)
+                except Exception:
+                    pass
+            result = dict(acc["data"])
+        rows = []
+        conn = get_connection()
+        try:
+            rows = [dict(r) for r in conn.execute("SELECT week, model, vote FROM risk_consensus_votes ORDER BY week")]
+        except Exception:
+            rows = []  # table appears after the next app start
+        finally:
+            conn.close()
+        result["live"] = risk_accuracy.live_record(rows, inp["prices"]["^GSPC"].dropna().resample("W-FRI").last())
+        return jsonify(result)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 422
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
 # ── S&P 500 Performance ───────────────────────────────────────────────────────
 
 @app.route("/api/sp500-performance")

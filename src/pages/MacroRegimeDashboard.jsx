@@ -6,6 +6,7 @@ import { formatMoney } from '../utils/money'
 import { fitReading } from '../utils/readingLabels'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 import { robustScale, sideStrength, signalVerdict } from '../utils/regimeSignal'
+import RiskConsensusTab from './RiskConsensusTab'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -3075,6 +3076,10 @@ export default function MacroRegimeDashboard() {
           onClick={() => setActiveTab('quadrants')}>
           Regime Quadrants
         </button>
+        <button className={`tab ${activeTab === 'consensus' ? 'active' : ''}`}
+          onClick={() => setActiveTab('consensus')}>
+          Risk Consensus
+        </button>
       </div>
 
       {activeTab === 'conditions' && <ConditionsTab pf={pf} key={selection?.id || 'cond'} />}
@@ -3083,6 +3088,7 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'income' && <IncomeBenchmarkTab pf={pf} key={selection?.id || 'income'} />}
       {activeTab === 'classifications' && <ClassificationsTab pf={pf} key={selection?.id || 'class'} />}
       {activeTab === 'quadrants' && <QuadrantTab pf={pf} key={selection?.id || 'quad'} />}
+      {activeTab === 'consensus' && <RiskConsensusTab pf={pf} key={selection?.id || 'consensus'} />}
     </div>
   )
 }
