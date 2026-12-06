@@ -14750,3 +14750,6 @@ body.ctb-maximized-open {
 .cf-table small.cf-hint-inline{color:var(--warning-text)}
 .cf-sim-mode{color:var(--warning-text)}
 .cf-outlook-story{padding:.7rem .9rem 0}.cf-outlook-story p{color:var(--text-muted);font-size:.8rem;line-height:1.55;margin:0}.cf-outlook-story b{color:var(--text-strong)}.cf-outlook-story .cf-story-income{color:#2bb673}.cf-outlook-story .cf-story-expense{color:#e8833a}.cf-outlook-story .cf-story-good{color:var(--pos-bright)}.cf-outlook-story .cf-story-bad{color:var(--neg)}.cf-outlook-story .cf-story-hint{background:var(--surface-inset);border-left:3px solid var(--accent);border-radius:4px;font-size:.72rem;margin-top:.5rem;padding:.4rem .6rem}
+
+/* Keeps the cash-flow editor clear of the pinned nav when Edit scrolls to it. */
+.cf-editor-anchor { scroll-margin-top: 96px; }
