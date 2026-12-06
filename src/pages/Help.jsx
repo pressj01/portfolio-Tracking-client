@@ -126,6 +126,7 @@ const GROUPS = [
       { id: 'correlation', label: 'Correlation Matrix' },
       { id: 'consolidation', label: 'Consolidation Analysis' },
       { id: 'macro-dashboard', label: 'Macro Regime Dashboard' },
+      { id: 'risk-consensus', label: 'Risk Consensus' },
       { id: 'macro-pulse', label: 'Macro Pulse' },
       { type: 'heading', label: 'Planning & Optimization' },
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
@@ -7543,8 +7544,7 @@ function MacroDashboardHelp() {
         is Risk-off, anything between is Neutral. A four-model Blend is shown beside it for comparison, with context rows
         (S&amp;P 500 participation, stocks vs credit, Fed net liquidity, VIX term structure, valuation) and a 3-year weekly strip.
         <strong> Which rules have worked</strong> replays every rule with only the data known at the time and scores it against what
-        the S&amp;P 500 did next. Open <strong>How the consensus is built</strong> and <strong>How this is measured</strong> on the
-        tab for the full rules.
+        the S&amp;P 500 did next. See the <strong>Risk Consensus</strong> help page for the full rules.
       </p>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 8: Macro Pulse</h3>
@@ -7552,6 +7552,137 @@ function MacroDashboardHelp() {
         The monthly growth/inflation regime, trend cards for the S&amp;P 500, gold and bitcoin, a weekly market-priced
         cross-check, and the US Treasury yield curve with an explanation of curve inversion. See the <strong>Macro Pulse</strong>
         help page for details.
+      </p>
+    </div>
+  )
+}
+
+function RiskConsensusHelp() {
+  const h3 = { color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }
+  const h4 = { color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }
+  const ul = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+  const p = { marginBottom: '0.75rem' }
+  const th = { textAlign: 'left', padding: '4px 10px', borderBottom: '1px solid var(--border)' }
+  const td = { padding: '4px 10px', borderBottom: '1px solid var(--border)', verticalAlign: 'top' }
+  return (
+    <div>
+      <h2>Risk Consensus</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        Risk Consensus is a tab on the <strong>Macro Regime Dashboard</strong> (Analysis → Macro Regime Dashboard → Risk Consensus).
+        Six different ways of reading the market each cast a weekly vote - <strong>risk-on</strong>, <strong>neutral</strong> or{' '}
+        <strong>risk-off</strong> - and the tab combines them into one consensus. It then shows what each reading is based on, what
+        sits underneath them, three years of weekly history, and how well every rule would have worked in the past. It describes
+        market conditions only; it is not a recommendation to buy, sell or change anything.
+      </p>
+
+      <h3 style={h3}>The consensus</h3>
+      <p style={p}>
+        Each vote counts as +1 (risk-on), 0 (neutral) or -1 (risk-off). The consensus is their average:
+      </p>
+      <ul style={ul}>
+        <li><strong>Risk-On</strong> - average of +0.33 or higher (for example 4 on, 2 neutral).</li>
+        <li><strong>Risk-Off</strong> - average of -0.33 or lower (for example 3 off, 3 neutral).</li>
+        <li><strong>Neutral</strong> - anything in between, including a split such as 3 on and 3 off. &quot;Transitional / caution&quot; readings count as neutral.</li>
+      </ul>
+      <p style={p}>
+        A reading with no data (for example the economic-data vote without a FRED key) does not vote, and the average is taken over
+        the rest. The headline shows the result, how many readings agree, the score, the date it began, and whether it changed from
+        last week.
+      </p>
+
+      <h3 style={h3}>The six votes</h3>
+      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
+        <thead><tr><th style={th}>Vote</th><th style={th}>What it reads</th><th style={th}>Rule</th></tr></thead>
+        <tbody>
+          <tr><td style={td}><strong>Scorecard</strong></td><td style={td}>16 indicators in five pillars - policy &amp; liquidity, credit &amp; stress, volatility, market structure, growth - each as a percentile of its last 15 years, sign-aligned so 100 = most risk-on</td><td style={td}>On at 60 or more, off at 40 or less</td></tr>
+          <tr><td style={td}><strong>Hidden Markov model</strong></td><td style={td}>Weekly S&amp;P 500 return, 10-year yield change, gold return and S&amp;P realized volatility; finds Calm-Bull, Transitional and Crisis states (number of states chosen by BIC)</td><td style={td}>Calm-Bull = on, Transitional = neutral, Crisis = off; the tripwire makes an on vote neutral when the chance of being off calm is above 10% two weeks running</td></tr>
+          <tr><td style={td}><strong>Jump model</strong></td><td style={td}>S&amp;P 500 return, volatility and downside-volatility features; splits history into Bull and Bear stretches with a penalty on every switch</td><td style={td}>Bear = off, Bull = on</td></tr>
+          <tr><td style={td}><strong>Market quadrant rule</strong></td><td style={td}>The market-priced growth/inflation quadrant from the Regime Quadrants tab (SPY + XLI momentum vs TIP / IEF). Based on the ORCA rule (Vukovic), whose exact inputs are not public</td><td style={td}>Growth-up quadrants on, growth-down off, once held two weeks</td></tr>
+          <tr><td style={td}><strong>Hedged HYG</strong></td><td style={td}>High-yield bonds with the interest-rate part hedged out (HYG minus 0.45 x IEF), so only credit risk is left</td><td style={td}>Off when its 13-week return is below -2% two weeks running; on otherwise</td></tr>
+          <tr><td style={td}><strong>App regime</strong></td><td style={td}>The Regime Quadrants tab: its economic-data quadrant checked against its market-priced quadrant</td><td style={td}>Both growth-up = on, both growth-down = off, disagreement = neutral (the tab&apos;s &quot;Hold&quot;)</td></tr>
+        </tbody>
+      </table>
+      <p style={p}>
+        The market quadrant rule and the app regime both use the market-priced quadrant, so they are not fully independent. The
+        Scorecard and App regime are marked <em>yours</em> on the tab: they are the two votes this app adds to the four-model Blend below.
+      </p>
+
+      <h3 style={h3}>His 4-model Blend</h3>
+      <p style={p}>
+        Under the headline, the tab also shows a four-model Blend that uses only the HMM, the jump model, the market quadrant rule and
+        Hedged HYG, combined in layers rather than averaged:
+      </p>
+      <ul style={ul}>
+        <li><strong>Risk-off</strong> when Hedged HYG or the jump model says risk-off.</li>
+        <li><strong>Caution (neutral)</strong> when the market quadrant rule says risk-off or the HMM is off calm.</li>
+        <li><strong>Risk-on</strong> otherwise.</li>
+      </ul>
+      <p style={p}>
+        It is there for comparison and does not change your consensus. The line under the headline shows its reading, which inputs
+        are firing, and how often it has matched your consensus over the last three years.
+      </p>
+
+      <h3 style={h3}>Reading the rest of the tab</h3>
+      <h4 style={h4}>Strip across the top</h4>
+      <ul style={ul}>
+        <li><strong>Volatility</strong> - VIX and 3-month VIX.</li>
+        <li><strong>Participation</strong> - share of today&apos;s S&amp;P 500 members above their 200-day average (the 11 sector ETFs stand in if the member list cannot be fetched), and whether equal-weight is gaining on the index.</li>
+        <li><strong>Fed net liquidity</strong> - Fed assets minus the Treasury&apos;s account minus reverse repo, its 13-week change, and SOFR minus the interest on reserves rate.</li>
+      </ul>
+      <h4 style={h4}>All models together</h4>
+      <p style={p}>One row per vote: what it uses, today&apos;s reading, since when it has voted that way, and the vote.</p>
+      <h4 style={h4}>Scorecard, Hidden Markov model and Jump model cards</h4>
+      <p style={p}>
+        Each card has a <strong>Details</strong> link. The Scorecard details list every indicator with its latest value, date and
+        15- and 25-year percentile. The HMM details show the state-count test (BIC, with fits refused when a state covers under 3% of
+        weeks), each state&apos;s profile, the transition matrix, and real-time vs full-sample readings. The jump model details show how
+        the switch penalty was chosen (the smallest penalty giving a median run of 26 weeks or more), each state&apos;s profile, a
+        comparison with an HMM on the same features, and recent weeks.
+      </p>
+      <h4 style={h4}>Context - what&apos;s underneath the models</h4>
+      <p style={p}>
+        Stock participation, stocks vs credit (S&amp;P 500 change against the high-yield spread), the market-priced quadrant, Fed net
+        liquidity and the VIX term structure, each with which way it leans, plus a valuation backdrop (US corporate equities against
+        GDP). None of these vote.
+      </p>
+      <h4 style={h4}>Last 3 years, week by week</h4>
+      <p style={p}>
+        One coloured block per week: green risk-on, purple neutral, red risk-off, grey no reading. The top rows are the four models in
+        the Blend (HMM and jump model shown full-sample, as in the reference layout), then Scorecard and App regime, then the Blend and
+        your Consensus. Below the second line are context rows that do not vote: % of S&amp;P 500 members above their 200-day (green
+        60%+, purple 40-60%, red under 40%), the weekly market quadrant, SPX dealer gamma (not collected - it needs options open-interest
+        history), and the real-time HMM and jump model readings the votes actually use. Hover a block for its week.
+      </p>
+
+      <h3 style={h3}>Which rules have worked</h3>
+      <p style={p}>
+        This section replays every rule - plus the Blend, your Consensus and the Regime Quadrants headline on its own - through history
+        using only data known at the time, and scores it against what the S&amp;P 500 did next.
+      </p>
+      <ul style={ul}>
+        <li><strong>No hindsight:</strong> the HMM and jump model are refit every quarter on the data up to that date; the Scorecard is read a week late because its FRED inputs publish after the week they cover; economic-data quadrants are used two months after the month they describe. The HMM&apos;s state count and the jump model&apos;s penalty are this week&apos;s choices, a small piece of hindsight.</li>
+        <li><strong>Average return after each vote</strong> - the S&amp;P 500&apos;s average return over the next 13 weeks after risk-on, neutral and risk-off weeks.</li>
+        <li><strong>On minus off</strong> - the gap between those, with a 90% range from resampling whole 13-week blocks of history. If the range includes zero, the gap could be luck.</li>
+        <li><strong>Sell-offs of 10%+</strong> - for each fall of 10% or more: <em>Early</em> (risk-off before the index was down 10%), <em>Late</em> (risk-off only after), <em>Cautious</em> (neutral but never risk-off) or <em>Missed</em>, with the weeks of warning.</li>
+        <li><strong>False alarms</strong> - risk-off stretches after which the S&amp;P 500 never fell 5% within 13 weeks.</li>
+        <li><strong>Timing test</strong> - this week&apos;s vote sets next week&apos;s exposure: 100% S&amp;P 500 when on, 50% when neutral, 3-month T-bills when off, with no costs or taxes. Compared with buy-and-hold over the span every rule covers: growth, Sharpe ratio, worst drawdown, and the share of resamples in which the rule beat buy-and-hold.</li>
+        <li><strong>Not clearly different / clearly behind</strong> - whether the best rule&apos;s Sharpe ratio beat this one in at least 95% of resamples.</li>
+        <li><strong>Tuned on this data</strong> - the Hedged HYG -2% cut-off, the Scorecard 60/40 bands and the consensus ±0.33 bands were chosen while looking at this history, so their past results flatter them.</li>
+        <li><strong>Live record</strong> - each completed week&apos;s votes are saved as the tab is used. Once a week is 4 weeks old it can be scored; this is the only record none of the rules were designed on.</li>
+      </ul>
+      <p style={p}>
+        With only about a dozen sell-offs of 10% or more since 1990, differences between rules are hard to prove. The main thing the
+        history shows is how much each rule cut drawdowns, not whether it raised returns.
+      </p>
+
+      <h3 style={h3}>Data, speed and setup</h3>
+      <ul style={ul}>
+        <li><strong>Market data (Yahoo Finance):</strong> S&amp;P 500, 10-year yield, gold, copper, VIX and 3-month VIX, SPY, HYG, IEF, RSP, IWM, the sector ETFs, 3-month T-bill yield and today&apos;s S&amp;P 500 members (list from Wikipedia).</li>
+        <li><strong>Economic data (FRED):</strong> real yield, curve, financial conditions, Fed balance sheet, corporate spreads, stress index, jobless claims, payrolls, high-yield spread, Treasury account, reverse repo, SOFR, IORB, and the equities-to-GDP series. Needs your FRED API key (Settings → FRED Economic Data); without it the FRED indicators, liquidity and the App regime vote are left out.</li>
+        <li><strong>Speed:</strong> the models are fitted once per completed week (about 20 seconds the first time) and reused until the next week closes; the tab is cached for an hour. <strong>Refresh &amp; refit</strong> downloads everything again and refits. The accuracy section runs once a week (about 10 seconds).</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-dim)' }}>
+        This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
       </p>
     </div>
   )
@@ -14081,6 +14212,7 @@ const CONTENT_MAP = {
   consolidation: ConsolidationHelp,
   'macro-dashboard': MacroDashboardHelp,
   'macro-pulse': MacroPulseHelp,
+  'risk-consensus': RiskConsensusHelp,
   'income-growth': IncomeGrowthHelp,
   'growth-income-freedom': GrowthIncomeFreedomHelp,
   'retirement-readiness': RetirementReadinessHelp,
