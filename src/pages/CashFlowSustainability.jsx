@@ -418,20 +418,37 @@ function ItemEditor({ kind, value, onChange, onSubmit, onCancel, saving, extra =
                   onChange={e => set('tax_rate_pct', e.target.value)}
                 />
               </label>
-              <label>
-                <span>Medicare deduction <em>per payment</em></span>
-                <div className="cf-money-input">
-                  <b aria-hidden="true">$</b>
+              {/* Toggle and amount share one grid cell so the row layout is
+                  the same whether or not the amount is showing. */}
+              <div className="cf-medicare-field">
+                <label
+                  className="cf-medicare-toggle"
+                  title="Medicare is normally withheld only from Social Security, Railroad Retirement and some pensions"
+                >
                   <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={value.medicare_deduction || ''}
-                    onChange={e => set('medicare_deduction', e.target.value)}
-                    placeholder="0.00"
+                    type="checkbox"
+                    checked={medicareApplies(value)}
+                    onChange={e => set('medicare_on', e.target.checked)}
                   />
-                </div>
-              </label>
+                  <span>Medicare deduction <em>per payment</em></span>
+                </label>
+                {medicareApplies(value) ? (
+                  <div className="cf-money-input">
+                    <b aria-hidden="true">$</b>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={value.medicare_deduction || ''}
+                      onChange={e => set('medicare_deduction', e.target.value)}
+                      placeholder="0.00"
+                      aria-label="Medicare deduction per payment"
+                    />
+                  </div>
+                ) : (
+                  <small className="cf-medicare-off">Not deducted. Tick if this payment has Medicare withheld.</small>
+                )}
+              </div>
             </>
           ) : (
             <label className="cf-check-field">
@@ -513,6 +530,19 @@ const OPTIONAL_COLOR = '#5b8def'
 const INCOME_COLOR = '#2bb673'
 
 const isSocialSecurity = category => /social\s*security/i.test(String(category || ''))
+
+// Medicare premiums are withheld at the source only from Social Security,
+// Railroad Retirement and some pensions (e.g. federal annuities). Portfolio
+// withdrawals, wages, rent and the like never have Medicare taken out, so the
+// deduction field is hidden for them unless the user switches it on.
+const isMedicareCategory = category =>
+  isSocialSecurity(category) || /pension|railroad/i.test(String(category || ''))
+
+// `medicare_on` is a form-only flag: true/false once the user flips the toggle,
+// otherwise derived from the category or an amount already saved on the item.
+const medicareApplies = item => (
+  item.medicare_on ?? (isMedicareCategory(item.category) || Number(item.medicare_deduction) > 0)
+)
 const hasAnnualChange = item => item.annual_change_pct !== null && item.annual_change_pct !== undefined && item.annual_change_pct !== ''
 
 const SORT_COLUMNS = {
@@ -1391,7 +1421,11 @@ export default function CashFlowSustainability() {
 
   const saveItem = async (kind, event) => {
     event.preventDefault()
-    const draft = kind === 'expense' ? expenseDraft : incomeDraft
+    const { medicare_on: _medicareOn, ...rawDraft } = kind === 'expense' ? expenseDraft : incomeDraft
+    // With the Medicare toggle off, clear any amount so it stops being deducted.
+    const draft = kind === 'income' && !medicareApplies(incomeDraft)
+      ? { ...rawDraft, medicare_deduction: '' }
+      : rawDraft
     setSaving(true)
     setError('')
     setCarryNote('')
