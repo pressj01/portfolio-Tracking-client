@@ -1264,6 +1264,8 @@ export default function CashFlowSustainability() {
   const [importMode, setImportMode] = useState('add')
   const [importFileName, setImportFileName] = useState('')
   const importInputRef = useRef(null)
+  const expenseEditorRef = useRef(null)
+  const incomeEditorRef = useRef(null)
 
   const apiJson = useCallback(async (path, options) => {
     const response = await pf(path, options)
@@ -1603,7 +1605,12 @@ export default function CashFlowSustainability() {
     } else {
       setIncomeDraft({ ...item })
     }
-    window.scrollTo({ top: 300, behavior: 'smooth' })
+    // Bring the editor for this row's table into view. A fixed page offset
+    // only ever reached the expense editor and left income edits off screen.
+    const editorRef = item.kind === 'expense' ? expenseEditorRef : incomeEditorRef
+    requestAnimationFrame(() => {
+      editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
   }
 
   const clearImportFile = () => {
@@ -2219,6 +2226,7 @@ export default function CashFlowSustainability() {
           <strong>{exact(summary?.expenses)} in {month}</strong>
         </div>
         {!borrowed && (
+          <div ref={expenseEditorRef} className="cf-editor-anchor">
           <ItemEditor
             kind="expense"
             value={expenseDraft}
@@ -2246,6 +2254,7 @@ export default function CashFlowSustainability() {
               />
             )}
           />
+          </div>
         )}
         {carryNote && <div className="cf-backup-note" role="status">{carryNote}</div>}
         {loading ? <div className="cf-empty">Loading expenses...</div> : (
@@ -2304,14 +2313,16 @@ export default function CashFlowSustainability() {
           <strong>{exact(summary?.additional_income_net)} net in {month}</strong>
         </div>
         {!borrowed && (
-          <ItemEditor
-            kind="income"
-            value={incomeDraft}
-            onChange={setIncomeDraft}
-            onSubmit={event => saveItem('income', event)}
-            onCancel={() => setIncomeDraft(blankItem('income', month))}
-            saving={saving}
-          />
+          <div ref={incomeEditorRef} className="cf-editor-anchor">
+            <ItemEditor
+              kind="income"
+              value={incomeDraft}
+              onChange={setIncomeDraft}
+              onSubmit={event => saveItem('income', event)}
+              onCancel={() => setIncomeDraft(blankItem('income', month))}
+              saving={saving}
+            />
+          </div>
         )}
         {loading ? <div className="cf-empty">Loading income...</div> : (
           <>
