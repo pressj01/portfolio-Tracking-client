@@ -7983,6 +7983,13 @@ function CashFlowHelp() {
         <strong> Save off</strong> keeps the bill in history but removes it from active monthly totals until you restore it.
       </p>
 
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Sorting and arranging rows</strong> - click a column heading to sort (again for descending, a third time to return to your own order). Drag the ⠿ handle to put rows in any order you like. Both are remembered for each plan on this computer; <strong>Reset order</strong> clears them.</li>
+        <li><strong>Per month</strong> - what each bill costs in an average month (an annual bill is divided by 12, a weekly bill multiplied by 52 ÷ 12). The <strong>Total</strong> row adds these up, with the essential share shown separately. One-time bills are left out of both.</li>
+        <li><strong>Essential</strong> - a check means the bill is marked <strong>Essential expense</strong> in its details. Use <strong>Edit</strong> to change it.</li>
+        <li><strong>Missed payments and History</strong> - once you have checked off at least one payment for a bill, any later due date in the last 90 days that passed without a check shows as <strong>missed</strong>. <strong>History</strong> lists the missed dates (with <strong>Mark paid</strong>) and recent payments. When any bill has a missed payment, a bar above the table lets you show only those bills.</li>
+      </ul>
+
       <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
         <strong>Why pay dates matter:</strong> some bills are due at the beginning of a month but get paid near the end of the prior month.
         The separate <strong>Due date</strong> and <strong>Pay by</strong> fields are there so you can track both the real bill deadline and
@@ -7993,8 +8000,17 @@ function CashFlowHelp() {
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
         <li><strong>Add income</strong> - save outside income sources like Social Security, pension, salary, or rent.</li>
         <li><strong>Tax %</strong> - each income item can carry its own tax treatment, separate from the portfolio-income tax assumption.</li>
+        <li><strong>Annual change %</strong> - how much the income grows each year. Blank means it stays flat. Social Security normally gets a yearly cost-of-living increase, so the screen reminds you when a Social Security entry has none set and offers a 2.5% starting point.</li>
         <li><strong>Move</strong> - transfers the saved income source to another account or aggregate when you want that income tied somewhere else.</li>
         <li><strong>Save off</strong> - archives the income source without deleting it so it can be restored later.</li>
+      </ul>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Essentials only, the 12-month look-ahead, and runway</h3>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>All expenses / Essentials only</strong> - the switch above the totals. <strong>Essentials only</strong> counts just the bills marked essential, in the totals, the yes/not-yet answer, the look-ahead, and the sustainability test, so you can see whether the plan holds up if every optional bill were cut.</li>
+        <li><strong>Next 12 months</strong> - a month-by-month chart of expenses (essential and other) against income after tax, starting at the viewed month. Months where expenses exceed income are listed under the chart. It uses today&apos;s portfolio income.</li>
+        <li><strong>Where the money goes</strong> - average monthly spending by category over the same 12 months, with the essential share of each.</li>
+        <li><strong>Runway if distributions stopped</strong> - portfolio value plus your starting cash reserve, divided by the typical month&apos;s gap between expenses and other take-home income. It is a blunt worst-case number: it ignores market growth and taxes on sales.</li>
       </ul>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Backing up and restoring your plan</h3>

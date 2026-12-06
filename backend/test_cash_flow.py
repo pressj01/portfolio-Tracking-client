@@ -95,6 +95,105 @@ class CashFlowApiTest(unittest.TestCase):
             "/api/cash-flow/items?profile_id=1", json=payload
         )
 
+    def test_summary_reports_essential_only_totals_and_outlook(self):
+        self._add(name="Rent", amount=1000, essential=True)
+        self._add(name="Streaming", amount=100, essential=False, category="Entertainment")
+        summary = self.client.get(
+            f"/api/cash-flow/summary?profile_id=1&plan_id={self.plan_id}&month=2026-03"
+        ).get_json()["summary"]
+        self.assertEqual(summary["expenses"], 1100)
+        self.assertEqual(summary["essential_expenses"], 1000)
+        self.assertEqual(summary["normalized_essential_expenses"], 1000)
+        # Portfolio pays 1000/month gross, 850 after the 15% tax.
+        self.assertAlmostEqual(summary["essential_surplus_shortfall"], -150)
+        self.assertFalse(summary["essential_covered"])
+        self.assertEqual(len(summary["outlook"]), 12)
+        self.assertEqual(summary["outlook"][0]["month"], "2026-03")
+        streaming = next(
+            entry for entry in summary["outlook"][0]["items"] if entry["name"] == "Streaming"
+        )
+        self.assertFalse(streaming["essential"])
+        self.assertEqual(streaming["category"], "Entertainment")
+
+    def test_simulation_can_charge_only_essential_expenses(self):
+        self._add(name="Rent", amount=800, essential=True)
+        self._add(name="Travel", amount=5000, essential=False)
+        full = self.client.post(
+            "/api/cash-flow/simulate?profile_id=1",
+            json={"plan_id": self.plan_id, "start_month": "2026-01", "horizon_years": 2},
+        ).get_json()
+        essentials = self.client.post(
+            "/api/cash-flow/simulate?profile_id=1",
+            json={
+                "plan_id": self.plan_id,
+                "start_month": "2026-01",
+                "horizon_years": 2,
+                "essentials_only": True,
+            },
+        ).get_json()
+        self.assertFalse(full["essentials_only"])
+        self.assertTrue(essentials["essentials_only"])
+        full_neutral = next(
+            r for r in full["results"]
+            if r["scenario"] == "neutral" and r["include_additional_income"]
+        )
+        essential_neutral = next(
+            r for r in essentials["results"]
+            if r["scenario"] == "neutral" and r["include_additional_income"]
+        )
+        self.assertEqual(essential_neutral["series"][0]["expenses"], 800)
+        self.assertEqual(full_neutral["series"][0]["expenses"], 5800)
+        self.assertEqual(essential_neutral["status"], "income_covered")
+        self.assertNotEqual(full_neutral["status"], "income_covered")
+
+    def test_missed_bills_are_listed_once_a_bill_is_tracked(self):
+        today = datetime.date.today()
+        start = today - datetime.timedelta(days=35)
+        created = self._add(
+            name="Lawn care",
+            frequency="weekly",
+            start_date=start.isoformat(),
+            due_date=start.isoformat(),
+        ).get_json()["item"]
+        # Never checked off: nothing is reported overdue.
+        self.assertEqual(created["overdue_due_dates"], [])
+        self.assertEqual(created["payment_history"], [])
+
+        conn = self._get_connection()
+        conn.execute(
+            "INSERT INTO cash_flow_item_payments (item_id, due_date) VALUES (?, ?)",
+            (created["id"], start.isoformat()),
+        )
+        conn.commit()
+        conn.close()
+        item = next(
+            row for row in self.client.get(
+                f"/api/cash-flow/items?profile_id=1&plan_id={self.plan_id}"
+            ).get_json()["items"]
+            if row["id"] == created["id"]
+        )
+        missed = item["overdue_due_dates"]
+        self.assertTrue(missed)
+        self.assertNotIn(start.isoformat(), missed)
+        self.assertTrue(all(value < today.isoformat() for value in missed))
+        self.assertEqual(item["payment_history"][0]["due_date"], start.isoformat())
+
+        # A missed date can be checked off after the fact.
+        paid = self.client.put(
+            f"/api/cash-flow/items/{created['id']}/payments/{missed[0]}?profile_id=1",
+            json={"paid": True},
+        )
+        self.assertEqual(paid.status_code, 200)
+        self.assertNotIn(missed[0], paid.get_json()["item"]["overdue_due_dates"])
+
+        # A date that was never scheduled is still refused.
+        bogus = (start + datetime.timedelta(days=1)).isoformat()
+        refused = self.client.put(
+            f"/api/cash-flow/items/{created['id']}/payments/{bogus}?profile_id=1",
+            json={"paid": True},
+        )
+        self.assertEqual(refused.status_code, 409)
+
     def test_default_plan_is_profile_scoped_and_versioned(self):
         first = self.client.get("/api/cash-flow/plans?profile_id=1").get_json()
         other = self.client.get("/api/cash-flow/plans?profile_id=2").get_json()

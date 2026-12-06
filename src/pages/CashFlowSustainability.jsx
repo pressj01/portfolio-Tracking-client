@@ -439,6 +439,17 @@ function ItemEditor({ kind, value, onChange, onSubmit, onCancel, saving, extra =
               <span>Essential expense</span>
             </label>
           )}
+          {kind === 'income' && isSocialSecurity(value.category) && !hasAnnualChange(value) && (
+            <div className="cf-field-hint" role="note">
+              <span>
+                Social Security usually rises each year with a cost-of-living adjustment. With Annual change %
+                left blank, projections hold this income flat while expenses grow.
+              </span>
+              <button type="button" className="btn btn-secondary" onClick={() => set('annual_change_pct', '2.5')}>
+                Use 2.5%
+              </button>
+            </div>
+          )}
           <label className="cf-notes-field">
             <span>Notes <em>optional</em></span>
             <input value={value.notes || ''} onChange={e => set('notes', e.target.value)} maxLength={1000} />
@@ -477,7 +488,36 @@ function writeRowOrderPrefs(key, entry) {
 
 const FREQUENCY_RANK = Object.fromEntries(FREQUENCIES.map(([value], index) => [value, index]))
 
+// How many times a year each frequency happens, divided by 12. One-time items
+// have no steady monthly cost, so they are left out of per-month figures.
+const MONTHLY_FACTOR = {
+  weekly: 52 / 12,
+  biweekly: 26 / 12,
+  monthly: 1,
+  quarterly: 1 / 3,
+  semiannual: 1 / 6,
+  annual: 1 / 12,
+}
+
+// Expenses: what the bill costs per month on average. Income: take-home per month.
+function monthlyEquivalent(item) {
+  const factor = MONTHLY_FACTOR[item.frequency]
+  if (factor == null) return null
+  const base = item.kind === 'income' ? item.net_amount : item.amount
+  return (Number(base) || 0) * factor
+}
+
+// Look-ahead colours: three clearly different hues, also used by the category bars.
+const ESSENTIAL_COLOR = '#e8833a'
+const OPTIONAL_COLOR = '#5b8def'
+const INCOME_COLOR = '#2bb673'
+
+const isSocialSecurity = category => /social\s*security/i.test(String(category || ''))
+const hasAnnualChange = item => item.annual_change_pct !== null && item.annual_change_pct !== undefined && item.annual_change_pct !== ''
+
 const SORT_COLUMNS = {
+  essential: { label: 'Essential', type: 'number', value: item => (item.essential ? 0 : 1) },
+  monthly: { label: 'Per month', type: 'number', value: item => monthlyEquivalent(item) ?? -1 },
   name: { label: 'Name', type: 'text', value: item => item.name || '' },
   category: { label: 'Category', type: 'text', value: item => item.category || 'Uncategorized' },
   frequency: { label: 'Frequency', type: 'number', value: item => FREQUENCY_RANK[item.frequency] ?? 99 },
@@ -489,7 +529,12 @@ const SORT_COLUMNS = {
   after_tax: { label: 'After tax', type: 'number', value: item => Number(item.after_tax_amount) || 0 },
   medicare: { label: 'Medicare', type: 'number', value: item => Number(item.medicare_deduction) || 0 },
   net: { label: 'Take-home', type: 'number', value: item => Number(item.net_amount) || 0 },
-  paid: { label: 'Paid', type: 'number', value: item => (item.current_due_date ? (item.paid ? 1 : 0) : 2) },
+  paid: {
+    label: 'Paid',
+    type: 'number',
+    // Missed payments first, then unpaid, then paid, then nothing due.
+    value: item => (item.overdue_due_dates?.length ? -1 : item.current_due_date ? (item.paid ? 1 : 0) : 2),
+  },
 }
 
 function applyCustomOrder(items, order) {
@@ -538,6 +583,8 @@ function ItemTable({
   onMove,
   onSaveOff,
   onRestore,
+  onHistory,
+  emptyMessage = null,
   saved = false,
   readOnly = false,
 }) {
@@ -599,6 +646,22 @@ function ItemTable({
 
   const resetOrder = () => updatePrefs({})
 
+  const totals = useMemo(() => {
+    let monthly = 0
+    let essential = 0
+    let oneTime = 0
+    for (const item of items) {
+      const value = monthlyEquivalent(item)
+      if (value == null) {
+        oneTime += 1
+        continue
+      }
+      monthly += value
+      if (item.essential) essential += value
+    }
+    return { monthly, essential, oneTime }
+  }, [items])
+
   const canReorder = !readOnly && rows.length > 1
   const hasCustomOrder = Boolean(prefs.order?.length) || Boolean(sort)
 
@@ -643,12 +706,17 @@ function ItemTable({
   if (!items.length) {
     return (
       <div className="cf-empty">
-        {kind === 'expense'
+        {emptyMessage || (kind === 'expense'
           ? 'No expenses yet. Add the first bill above—the category is optional.'
-          : 'No additional income added. Portfolio income is included automatically.'}
+          : 'No additional income added. Portfolio income is included automatically.')}
       </div>
     )
   }
+
+  // Columns before "Per month" and after it, so the totals row lines up.
+  const leadColumns = (canReorder ? 1 : 0) + 4 + (kind === 'expense' ? 2 : 0) + 1 + (kind === 'income' ? 4 : 0)
+  const trailColumns = 1 + (kind === 'expense' ? 1 + (saved ? 0 : 1) : 0)
+
   return (
     <>
     {(canReorder || hasCustomOrder) && (
@@ -689,6 +757,16 @@ function ItemTable({
                 <SortHeader column="medicare" label="Medicare" sort={sort} onSort={onSort} className="cf-num" />
                 <SortHeader column="net" label="Take-home" sort={sort} onSort={onSort} className="cf-num" />
               </>
+            )}
+            <SortHeader
+              column="monthly"
+              label={kind === 'income' ? 'Take-home / mo' : 'Per month'}
+              sort={sort}
+              onSort={onSort}
+              className="cf-num"
+            />
+            {kind === 'expense' && (
+              <SortHeader column="essential" label="Essential" sort={sort} onSort={onSort} className="cf-center" />
             )}
             {kind === 'expense' && !saved && (
               <SortHeader column="paid" label="Paid" sort={sort} onSort={onSort} className="cf-center" />
@@ -732,6 +810,11 @@ function ItemTable({
                       Also in {item.linked_copies.map(copy => copy.name).join(', ')}
                     </small>
                   )}
+                  {kind === 'income' && !saved && isSocialSecurity(item.category) && !hasAnnualChange(item) && (
+                    <small className="cf-hint-inline" title="Edit this income and set Annual change % (about 2.5% is typical) so projections include cost-of-living increases.">
+                      No yearly increase set
+                    </small>
+                  )}
                 </td>
                 <td>{item.category || 'Uncategorized'}</td>
                 <td>{frequencyLabel[item.frequency] || item.frequency}</td>
@@ -746,6 +829,18 @@ function ItemTable({
                     <td className="cf-num">{item.medicare_deduction ? exact(item.medicare_deduction) : '—'}</td>
                     <td className="cf-num"><strong>{exact(item.net_amount)}</strong></td>
                   </>
+                )}
+                <td className="cf-num">
+                  {monthlyEquivalent(item) == null
+                    ? <span className="cf-muted-dash" title="One-time items have no steady monthly cost">One time</span>
+                    : exact(monthlyEquivalent(item))}
+                </td>
+                {kind === 'expense' && (
+                  <td className="cf-center">
+                    {item.essential
+                      ? <span className="cf-essential-mark" title="Essential expense">✓</span>
+                      : <span className="cf-muted-dash" title="Optional expense">—</span>}
+                  </td>
                 )}
                 {kind === 'expense' && !saved && (
                   <td className="cf-center">
@@ -762,14 +857,32 @@ function ItemTable({
                     ) : (
                       <span className="cf-muted-dash" title="No remaining occurrence">—</span>
                     )}
+                    {item.overdue_due_dates?.length > 0 && (
+                      <button
+                        type="button"
+                        className="cf-missed-badge"
+                        onClick={() => onHistory?.(item)}
+                        title={`Missed: ${item.overdue_due_dates.join(', ')}`}
+                      >
+                        {item.overdue_due_dates.length} missed
+                      </button>
+                    )}
                   </td>
                 )}
                 <td className="cf-actions">
                   {readOnly ? (
-                    <span className="cf-muted-dash" title="Borrowed from another plan — edit it there">Borrowed</span>
+                    <>
+                      {kind === 'expense' && onHistory && (
+                        <button type="button" onClick={() => onHistory(item)}>History</button>
+                      )}
+                      <span className="cf-muted-dash" title="Borrowed from another plan — edit it there">Borrowed</span>
+                    </>
                   ) : (
                     <>
                       {!saved && <button type="button" onClick={() => onEdit(item)}>Edit</button>}
+                      {kind === 'expense' && onHistory && (
+                        <button type="button" onClick={() => onHistory(item)}>History</button>
+                      )}
                       {onMove && <button type="button" onClick={() => onMove(item)}>Move</button>}
                       {!saved && onSaveOff && (
                         <button type="button" onClick={() => onSaveOff(item)}>Save off</button>
@@ -785,6 +898,20 @@ function ItemTable({
             )
           })}
         </tbody>
+        <tfoot>
+          <tr className="cf-total-row">
+            <td colSpan={leadColumns}>
+              <strong>Total</strong>
+              <small>
+                {rows.length} {rows.length === 1 ? 'item' : 'items'}
+                {kind === 'expense' && ` · Essential ${exact(totals.essential)} / mo`}
+                {totals.oneTime > 0 && ` · ${totals.oneTime} one-time not included`}
+              </small>
+            </td>
+            <td className="cf-num"><strong>{exact(totals.monthly)}</strong></td>
+            <td colSpan={trailColumns} />
+          </tr>
+        </tfoot>
       </table>
     </div>
     </>
@@ -924,6 +1051,71 @@ function BackupPanel({
   )
 }
 
+function formatPaidAt(value) {
+  if (!value) return ''
+  // SQLite CURRENT_TIMESTAMP is UTC without a zone marker.
+  const parsed = new Date(`${String(value).replace(' ', 'T')}Z`)
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleDateString()
+}
+
+function PaymentHistoryDialog({ item, readOnly, busyDate, onMarkPaid, onClose }) {
+  if (!item) return null
+  const missed = item.overdue_due_dates || []
+  const history = item.payment_history || []
+  return (
+    <div className="dialog-overlay" role="presentation" onMouseDown={event => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <div className="dialog-box cf-move-box cf-history-box" role="dialog" aria-modal="true" aria-labelledby="cf-history-title">
+        <h3 id="cf-history-title">Payment history: {item.name}</h3>
+        {missed.length > 0 ? (
+          <>
+            <p>
+              These due dates from the last 90 days passed without being checked off.
+              {readOnly && ' This bill is borrowed from another plan, so mark them paid there.'}
+            </p>
+            <ul className="cf-history-list cf-history-missed">
+              {missed.map(dueDate => (
+                <li key={dueDate}>
+                  <span>Due <strong>{dueDate}</strong></span>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => onMarkPaid(item, dueDate)}
+                      disabled={busyDate === dueDate}
+                    >
+                      {busyDate === dueDate ? 'Saving...' : 'Mark paid'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p>No missed payments. Bills count as missed once you have checked off at least one payment for them.</p>
+        )}
+        <strong className="cf-history-heading">Recently paid</strong>
+        {history.length ? (
+          <ul className="cf-history-list">
+            {history.map(entry => (
+              <li key={entry.due_date}>
+                <span>Due {entry.due_date}</span>
+                <small>Checked off {formatPaidAt(entry.paid_at)}</small>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>Nothing has been checked off for this bill yet.</p>
+        )}
+        <div className="dialog-buttons">
+          <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>Close</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function MoveCashFlowItemDialog({
   item,
   profiles,
@@ -1055,6 +1247,12 @@ export default function CashFlowSustainability() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [simLoading, setSimLoading] = useState(false)
+  const [essentialsOnly, setEssentialsOnly] = useState(() => {
+    try { return window.localStorage.getItem('cash_flow_essentials_only') === '1' } catch { return false }
+  })
+  const [overdueOnly, setOverdueOnly] = useState(false)
+  const [historyItemId, setHistoryItemId] = useState(null)
+  const [historyBusyDate, setHistoryBusyDate] = useState(null)
   const [error, setError] = useState('')
   const [calendarDay, setCalendarDay] = useState(localDateKey())
   const [moveItem, setMoveItem] = useState(null)
@@ -1511,7 +1709,7 @@ export default function CashFlowSustainability() {
     }
   }
 
-  const runSimulation = async () => {
+  const runSimulation = async (essentials = essentialsOnly) => {
     setSimLoading(true)
     setError('')
     try {
@@ -1522,6 +1720,7 @@ export default function CashFlowSustainability() {
           plan_id: planId,
           start_month: month,
           horizon_years: settings?.horizon_years || 20,
+          essentials_only: essentials,
         }),
       })
       setSimulation(data)
@@ -1544,6 +1743,36 @@ export default function CashFlowSustainability() {
     () => aggregates.filter(aggregate => !isAggregate || Number(aggregate.id) !== Number(aggregateId)),
     [aggregates, isAggregate, aggregateId],
   )
+  const changeEssentialsOnly = next => {
+    setEssentialsOnly(next)
+    try { window.localStorage.setItem('cash_flow_essentials_only', next ? '1' : '0') } catch { /* ignore */ }
+    // A stress test already on screen is re-run so it matches what the summary shows.
+    if (simulation) runSimulation(next)
+  }
+  const overdueExpenses = useMemo(
+    () => expenses.filter(item => item.overdue_due_dates?.length),
+    [expenses],
+  )
+  const essentialCount = useMemo(() => expenses.filter(item => item.essential).length, [expenses])
+  const historyItem = useMemo(
+    () => items.find(item => item.id === historyItemId) || null,
+    [items, historyItemId],
+  )
+  const markMissedPaid = useCallback(async (item, dueDate) => {
+    setHistoryBusyDate(dueDate)
+    try {
+      const data = await apiJson(`/api/cash-flow/items/${item.id}/payments/${dueDate}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paid: true }),
+      })
+      setItems(current => current.map(row => row.id === item.id ? data.item : row))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setHistoryBusyDate(null)
+    }
+  }, [apiJson])
   const togglePaid = useCallback(async (item, paid) => {
     if (!item.current_due_date) return
     try {
@@ -1594,16 +1823,136 @@ export default function CashFlowSustainability() {
     })
   }, [simulation])
 
-  const gap = summary?.surplus_shortfall || 0
-  const coverageTone = summary?.covered ? 'good' : 'bad'
+  // "Essentials only" swaps every expense figure for the essential subset.
+  const viewExpenses = essentialsOnly ? (summary?.essential_expenses || 0) : (summary?.expenses || 0)
+  const gap = (essentialsOnly ? summary?.essential_surplus_shortfall : summary?.surplus_shortfall) || 0
+  const covered = essentialsOnly ? summary?.essential_covered : summary?.covered
+  const coverageRatio = essentialsOnly ? summary?.essential_coverage_ratio : summary?.coverage_ratio
+  const coverageTone = covered ? 'good' : 'bad'
   const grossLeftover = (summary?.portfolio_monthly_income_gross || 0)
     + (summary?.additional_income_gross || 0)
-    - (summary?.expenses || 0)
+    - viewExpenses
   const grossLeftoverTone = grossLeftover >= 0 ? 'good' : 'bad'
-  const scheduledExpenseCount = (summary?.items || []).filter(item => item.kind === 'expense').length
-  const coverageLabel = summary?.coverage_ratio == null
-    ? 'No expenses entered'
-    : `${(summary.coverage_ratio * 100).toFixed(0)}% of expenses covered`
+  const scheduledExpenses = (summary?.items || []).filter(item => item.kind === 'expense')
+  const scheduledExpenseCount = (essentialsOnly
+    ? scheduledExpenses.filter(item => item.essential)
+    : scheduledExpenses).length
+  const expenseWord = essentialsOnly ? 'essential expense' : 'expense'
+  const coverageLabel = coverageRatio == null
+    ? `No ${expenseWord}s entered`
+    : `${(coverageRatio * 100).toFixed(0)}% of ${expenseWord}s covered`
+  const portfolioRequired = essentialsOnly
+    ? summary?.essential_portfolio_required
+    : summary?.portfolio_required
+  const normalizedRequired = essentialsOnly
+    ? summary?.normalized_essential_portfolio_required
+    : summary?.normalized_portfolio_required
+
+  const outlook = useMemo(() => {
+    const rows = summary?.outlook || []
+    const portfolioNet = Number(summary?.portfolio_monthly_income_net) || 0
+    return rows.map(row => {
+      const [year, monthNumber] = row.month.split('-').map(Number)
+      const label = new Date(year, monthNumber - 1, 1).toLocaleDateString(undefined, { month: 'short', year: '2-digit' })
+      const essential = Number(row.essential_expenses) || 0
+      const total = Number(row.expenses) || 0
+      const income = portfolioNet + (Number(row.additional_income_net) || 0)
+      const counted = essentialsOnly ? essential : total
+      return { month: row.month, label, essential, optional: Math.max(0, total - essential), income, gap: income - counted }
+    })
+  }, [summary, essentialsOnly])
+  const tightMonths = outlook.filter(row => row.gap < -0.005)
+  // Plain-language reading of the chart: averages, the leftover, and the
+  // dearest month, so nobody has to eyeball twelve near-identical bars.
+  const outlookStory = useMemo(() => {
+    if (!outlook.length) return null
+    const n = outlook.length
+    const avgIncome = outlook.reduce((sum, row) => sum + row.income, 0) / n
+    const counted = row => (essentialsOnly ? row.essential : row.essential + row.optional)
+    const avgExpenses = outlook.reduce((sum, row) => sum + counted(row), 0) / n
+    const dearest = outlook.reduce((best, row) => (counted(row) > counted(best) ? row : best), outlook[0])
+    const optionalTotal = outlook.reduce((sum, row) => sum + row.optional, 0)
+    const essentialTotal = outlook.reduce((sum, row) => sum + row.essential, 0)
+    return {
+      avgIncome,
+      avgExpenses,
+      avgLeftover: avgIncome - avgExpenses,
+      dearest,
+      dearestAmount: counted(dearest),
+      allEssential: essentialTotal > 0 && optionalTotal < 0.005,
+      noneEssential: essentialTotal < 0.005 && optionalTotal > 0,
+    }
+  }, [outlook, essentialsOnly])
+  const outlookChart = useMemo(() => {
+    if (!outlook.length) return []
+    const labels = outlook.map(row => row.label)
+    const hasOptional = outlook.some(row => row.optional > 0.005)
+    const hasEssential = outlook.some(row => row.essential > 0.005)
+    const traces = []
+    if (hasEssential) {
+      traces.push({
+        type: 'bar',
+        name: 'Essential expenses',
+        x: labels,
+        y: outlook.map(row => row.essential),
+        marker: { color: ESSENTIAL_COLOR },
+        hovertemplate: 'Essential expenses: $%{y:,.0f}<extra></extra>',
+      })
+    }
+    if (hasOptional) {
+      traces.push({
+        type: 'bar',
+        name: essentialsOnly ? 'Non-essential (not counted)' : 'Non-essential expenses',
+        x: labels,
+        y: outlook.map(row => row.optional),
+        marker: { color: OPTIONAL_COLOR, opacity: essentialsOnly ? 0.3 : 1 },
+        hovertemplate: 'Non-essential expenses: $%{y:,.0f}<extra></extra>',
+      })
+    }
+    traces.push({
+      type: 'scatter',
+      mode: 'lines+markers',
+      name: 'Income after tax',
+      x: labels,
+      y: outlook.map(row => row.income),
+      customdata: outlook.map(row => [row.gap >= 0 ? 'Left over' : 'Short by', Math.abs(row.gap)]),
+      line: { color: INCOME_COLOR, width: 3 },
+      marker: { size: 7 },
+      hovertemplate: 'Income after tax: $%{y:,.0f}<br><b>%{customdata[0]}: $%{customdata[1]:,.0f}</b><extra></extra>',
+    })
+    return traces
+  }, [outlook, essentialsOnly])
+  const categoryBreakdown = useMemo(() => {
+    const months = (summary?.outlook || []).length || 1
+    const totals = new Map()
+    for (const row of summary?.outlook || []) {
+      for (const entry of row.items || []) {
+        if (entry.kind !== 'expense') continue
+        if (essentialsOnly && !entry.essential) continue
+        const key = entry.category || 'Uncategorized'
+        const current = totals.get(key) || { category: key, total: 0, essential: 0 }
+        current.total += Number(entry.amount) || 0
+        if (entry.essential) current.essential += Number(entry.amount) || 0
+        totals.set(key, current)
+      }
+    }
+    const list = [...totals.values()]
+      .map(row => ({ ...row, monthly: row.total / months, essentialMonthly: row.essential / months }))
+      .sort((a, b) => b.monthly - a.monthly)
+    const grand = list.reduce((sum, row) => sum + row.monthly, 0)
+    return { list, grand, max: list[0]?.monthly || 0 }
+  }, [summary, essentialsOnly])
+
+  // Runway: how long the portfolio plus cash reserve could cover the typical
+  // monthly gap between expenses and other take-home income if distributions
+  // stopped entirely. Deliberately blunt — no growth, no taxes on sales.
+  const runwayAssets = (Number(summary?.portfolio_value) || 0) + (Number(settings?.starting_cash) || 0)
+  const runwayYears = normalizedRequired > 0 ? runwayAssets / (normalizedRequired * 12) : null
+  const runwayValue = !summary
+    ? '—'
+    : runwayYears == null
+      ? 'Covered'
+      : runwayYears >= 100 ? '100+ years' : `${runwayYears.toFixed(1)} years`
 
   return (
     <div className="page cf-page">
@@ -1668,12 +2017,32 @@ export default function CashFlowSustainability() {
         <span><b>Income</b> cards are before expenses. <b>Leftover</b> cards subtract this month's expenses. Gross amounts are before tax; after-tax amounts are the estimated spendable amounts.</span>
       </div>
 
+      <div className="cf-expense-mode">
+        <div className="cf-segmented" role="group" aria-label="Expenses counted">
+          <button type="button" aria-pressed={!essentialsOnly} onClick={() => changeEssentialsOnly(false)}>
+            All expenses
+          </button>
+          <button type="button" aria-pressed={essentialsOnly} onClick={() => changeEssentialsOnly(true)}>
+            Essentials only
+          </button>
+        </div>
+        <span>
+          {essentialsOnly
+            ? essentialCount
+              ? `Counting only the ${essentialCount} expense${essentialCount === 1 ? '' : 's'} marked essential — what the plan needs if every optional bill were cut. The stress test below uses the same setting.`
+              : 'No expenses are marked essential yet. Open an expense with Edit and tick "Essential expense" in its details.'
+            : `Counting every expense. ${essentialCount} of ${expenses.length} are marked essential — switch to see whether those alone are covered.`}
+        </span>
+      </div>
+
       <section className="cf-summary">
         <SummaryTile
-          label="Expenses this month"
-          value={exact(summary?.expenses)}
-          sub="Bills scheduled in the selected month"
-          detail={`${scheduledExpenseCount} scheduled expense${scheduledExpenseCount === 1 ? '' : 's'}`}
+          label={essentialsOnly ? 'Essential expenses this month' : 'Expenses this month'}
+          value={exact(viewExpenses)}
+          sub={essentialsOnly
+            ? `Of ${exact(summary?.expenses)} total scheduled`
+            : 'Bills scheduled in the selected month'}
+          detail={`${scheduledExpenseCount} scheduled ${expenseWord}${scheduledExpenseCount === 1 ? '' : 's'}`}
         />
         <SummaryTile
           label="Portfolio income (gross)"
@@ -1707,22 +2076,138 @@ export default function CashFlowSustainability() {
           sub="Non-portfolio income only"
           detail={incomes.length ? 'After estimated tax and Medicare' : 'No other income entered'}
         />
+        <SummaryTile
+          label="Runway if distributions stopped"
+          value={runwayValue}
+          sub={runwayYears == null
+            ? `Other take-home income covers the typical month's ${expenseWord}s`
+            : `Portfolio + cash reserve (${money(runwayAssets)}) ÷ ${exact(normalizedRequired)} a month`}
+          detail="Typical month's gap after other income; ignores growth and taxes on sales"
+          tone={runwayYears == null || runwayYears >= 25 ? 'good' : runwayYears >= 10 ? 'warn' : 'bad'}
+        />
       </section>
 
       <div className={`cf-answer cf-answer-${coverageTone}`}>
-        <span>{summary?.covered ? 'YES' : 'NOT YET'}</span>
+        <span>{covered ? 'YES' : 'NOT YET'}</span>
         <div>
           <strong>
-            {summary?.covered
-              ? `Income covers ${month}'s expenses${gap > 0 ? ` with ${exact(gap)} left over.` : '.'}`
-              : `Income is short by ${exact(Math.abs(gap))} for ${month}.`}
+            {covered
+              ? `Income covers ${month}'s ${expenseWord}s${gap > 0 ? ` with ${exact(gap)} left over.` : '.'}`
+              : `Income is short by ${exact(Math.abs(gap))} for ${month}'s ${expenseWord}s.`}
           </strong>
           <small>
-            Portfolio-only funding need: {exact(summary?.portfolio_required)} this month.
-            Twelve-month normalized need: {exact(summary?.normalized_portfolio_required)}.
+            Portfolio-only funding need: {exact(portfolioRequired)} this month.
+            Twelve-month normalized need: {exact(normalizedRequired)}.
           </small>
         </div>
       </div>
+
+      {outlook.length > 0 && (
+        <section className="cf-entry-panel cf-outlook-panel">
+          <div className="cf-section-head">
+            <div>
+              <span className="cf-section-kicker">Look ahead</span>
+              <h2>Next 12 months</h2>
+            </div>
+            <strong>
+              {tightMonths.length
+                ? `${tightMonths.length} month${tightMonths.length === 1 ? '' : 's'} where ${expenseWord}s exceed income`
+                : `Income covers ${expenseWord}s every month`}
+            </strong>
+          </div>
+          {outlookStory && (
+            <div className="cf-outlook-story">
+              <p>
+                In a typical month you take in about <b className="cf-story-income">{money(outlookStory.avgIncome)}</b> after
+                tax (green line) and spend about{' '}
+                <b className="cf-story-expense">{money(outlookStory.avgExpenses)}</b>
+                {essentialsOnly ? ' on essentials' : ''} (bars), leaving{' '}
+                {outlookStory.avgLeftover >= 0
+                  ? <b className="cf-story-good">{money(outlookStory.avgLeftover)} a month to spare</b>
+                  : <b className="cf-story-bad">a shortfall of {money(Math.abs(outlookStory.avgLeftover))} a month</b>}.
+                {' '}The most expensive month is <b>{outlookStory.dearest.label}</b> at {money(outlookStory.dearestAmount)}.
+                {' '}Hover over a month to see what is left over.
+              </p>
+              {outlookStory.allEssential && (
+                <p className="cf-story-hint">
+                  Every expense is marked essential, so the bars are a single color. To see which spending is optional,
+                  click <b>Edit</b> on a bill and untick <b>Essential expense</b> in its details.
+                </p>
+              )}
+              {outlookStory.noneEssential && (
+                <p className="cf-story-hint">
+                  No expense is marked essential yet, so the bars are all blue. Tick <b>Essential expense</b> on the bills you could not cut.
+                </p>
+              )}
+            </div>
+          )}
+          <div className="cf-outlook-grid">
+            <div className="cf-outlook-chart">
+              <Plot
+                data={outlookChart}
+                layout={{
+                  paper_bgcolor: ct.paper,
+                  plot_bgcolor: ct.plot,
+                  font: { color: ct.font, size: 11 },
+                  barmode: 'stack',
+                  xaxis: { gridcolor: ct.grid, type: 'category' },
+                  yaxis: { title: { text: 'Per month', font: { size: 11 } }, tickprefix: '$', tickformat: ',.0f', gridcolor: ct.grid, rangemode: 'tozero' },
+                  legend: { orientation: 'h', y: -0.18 },
+                  margin: { l: 65, r: 15, t: 15, b: 60 },
+                  height: 300,
+                  hovermode: 'x unified',
+                }}
+                config={{ responsive: true, displaylogo: false }}
+                style={{ width: '100%' }}
+              />
+              {tightMonths.length > 0 && (
+                <p className="cf-outlook-note">
+                  Short months:{' '}
+                  {tightMonths.map(row => `${row.label} (${exact(Math.abs(row.gap))})`).join(', ')}.
+                  {' '}Uses today&apos;s portfolio income; bills include your inflation settings.
+                </p>
+              )}
+            </div>
+            <div className="cf-category-breakdown">
+              <strong>Where the money goes</strong>
+              <small>
+                Your expense categories, averaged per month over the next 12 months{essentialsOnly ? ' (essentials only)' : ''}.
+                The percentage is each category&apos;s share of the total.
+              </small>
+              {categoryBreakdown.list.length ? (
+                <ul>
+                  {categoryBreakdown.list.map(row => (
+                    <li key={row.category}>
+                      <div className="cf-category-label">
+                        <span>{row.category}</span>
+                        <b>{exact(row.monthly)}</b>
+                        <em>{categoryBreakdown.grand > 0 ? `${((row.monthly / categoryBreakdown.grand) * 100).toFixed(0)}%` : ''}</em>
+                      </div>
+                      <div className="cf-category-bar" aria-hidden="true">
+                        <span
+                          className="cf-category-bar-essential"
+                          style={{ width: `${categoryBreakdown.max ? (row.essentialMonthly / categoryBreakdown.max) * 100 : 0}%` }}
+                        />
+                        <span
+                          className="cf-category-bar-other"
+                          style={{ width: `${categoryBreakdown.max ? ((row.monthly - row.essentialMonthly) / categoryBreakdown.max) * 100 : 0}%` }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="cf-muted-dash">No {expenseWord}s in the next 12 months.</p>
+              )}
+              {!essentialsOnly && categoryBreakdown.list.length > 0 && (
+                <small className="cf-category-legend">
+                  <span className="cf-legend-essential" /> Essential <span className="cf-legend-other" /> Non-essential
+                </small>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="cf-entry-panel">
         <div className="cf-section-head">
@@ -1765,15 +2250,27 @@ export default function CashFlowSustainability() {
         {carryNote && <div className="cf-backup-note" role="status">{carryNote}</div>}
         {loading ? <div className="cf-empty">Loading expenses...</div> : (
           <>
+            {overdueExpenses.length > 0 && (
+              <div className="cf-overdue-bar" role="status">
+                <span>
+                  <b>{overdueExpenses.length} bill{overdueExpenses.length === 1 ? '' : 's'}</b> with missed payments in the last 90 days.
+                </span>
+                <label>
+                  <input type="checkbox" checked={overdueOnly} onChange={e => setOverdueOnly(e.target.checked)} />
+                  Show only these
+                </label>
+              </div>
+            )}
             <ItemTable
               kind="expense"
-              items={expenses}
+              items={overdueOnly && overdueExpenses.length ? overdueExpenses : expenses}
               orderKey={planId}
               onEdit={editItem}
               onDelete={deleteItem}
               onTogglePaid={togglePaid}
               onMove={openMoveItem}
               onSaveOff={saveOffItem}
+              onHistory={item => setHistoryItemId(item.id)}
               readOnly={borrowed}
             />
             {savedExpenses.length > 0 && (
@@ -1866,6 +2363,13 @@ export default function CashFlowSustainability() {
         disabled={!planId || loading}
       />
 
+      <PaymentHistoryDialog
+        item={historyItem}
+        readOnly={borrowed}
+        busyDate={historyBusyDate}
+        onMarkPaid={markMissedPaid}
+        onClose={() => setHistoryItemId(null)}
+      />
       <MoveCashFlowItemDialog
         item={moveItem}
         profiles={moveDestinationProfiles}
@@ -1892,9 +2396,12 @@ export default function CashFlowSustainability() {
           <div>
             <span className="cf-section-kicker">Forward stress test</span>
             <h2>Is the portfolio sustainable?</h2>
-            <p>Every run compares bull, neutral, and bear markets both with and without your additional income.</p>
+            <p>
+              Every run compares bull, neutral, and bear markets both with and without your additional income.
+              {essentialsOnly && <b className="cf-sim-mode"> Charging essential expenses only.</b>}
+            </p>
           </div>
-          <button className="btn btn-primary" onClick={runSimulation} disabled={simLoading || !items.length}>
+          <button className="btn btn-primary" onClick={() => runSimulation()} disabled={simLoading || !items.length}>
             {simLoading ? 'Running six projections...' : 'Run sustainability test'}
           </button>
         </div>
