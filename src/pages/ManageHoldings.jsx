@@ -41,6 +41,7 @@ import { gradingSettingsQuery } from '../utils/gradingPreferences'
 import OpenLotsView from '../components/OpenLotsView'
 import LotSortHeader from '../components/LotSortHeader'
 import { nextLotSort, sortByValue, sortLotRows } from '../utils/lotTableSort'
+import { isWholeLot, lotAllocTotal, toggleWholeLot } from '../utils/lotAllocation'
 import { buildSubcategoryTree, indentedName } from '../utils/categoryHierarchy'
 import { dripCheckboxPayload } from '../utils/dripSettings'
 
@@ -662,6 +663,7 @@ function TransactionModal({ ticker, onClose, onSaved, onOpeningLotRecorded, pf, 
   const [openLots, setOpenLots] = useState([])
   const [lotAlloc, setLotAlloc] = useState({})   // {buy_txn_id: shares_to_sell}
   const [lotMode, setLotMode] = useState('FIFO') // 'FIFO' or 'SPECIFIC'
+  const wholeLotSaved = useRef({}) // {buy_txn_id: amount typed before "All" was checked}
   const [reorderingId, setReorderingId] = useState(null)
   const [basisGap, setBasisGap] = useState(null)
   // The shares the tracker invents when the ledger cannot account for the
@@ -712,7 +714,13 @@ function TransactionModal({ ticker, onClose, onSaved, onOpeningLotRecorded, pf, 
       setRecordingLot(false)
     }
   }
-  const lotTotal = Object.values(lotAlloc).reduce((sum, value) => sum + (parseFloat(value) || 0), 0)
+  const lotTotal = lotAllocTotal(lotAlloc)
+  // Apply a new set of specific-lot picks and auto-sum them into the Shares Sold field.
+  const applyLotAlloc = (newAlloc) => {
+    setLotAlloc(newAlloc)
+    const total = lotAllocTotal(newAlloc)
+    if (total > 0) setForm(prev => ({ ...prev, shares: total.toString() }))
+  }
   const openLotTotal = openLots.reduce((sum, lot) => sum + (parseFloat(lot.shares_remaining) || 0), 0)
 
   useEffect(() => {
@@ -795,6 +803,7 @@ function TransactionModal({ ticker, onClose, onSaved, onOpeningLotRecorded, pf, 
       const res = await pf(`/api/holdings/${ticker}/open-lots${suffix}`)
       const data = await res.json()
       setOpenLots(data)
+      wholeLotSaved.current = {}
       if (initialAlloc) {
         setLotAlloc(initialAlloc)
         setLotMode(Object.keys(initialAlloc).length > 0 ? 'SPECIFIC' : 'FIFO')
@@ -1412,6 +1421,8 @@ function TransactionModal({ ticker, onClose, onSaved, onOpeningLotRecorded, pf, 
                         <th style={{ padding: '0.3rem 0.5rem', fontWeight: 600, color: 'var(--text-dim-2)', textAlign: 'right' }}>Price</th>
                         <th style={{ padding: '0.3rem 0.5rem', fontWeight: 600, color: 'var(--text-dim-2)', textAlign: 'right' }}>Cost/Share</th>
                         <th style={{ padding: '0.3rem 0.5rem', fontWeight: 600, color: 'var(--text-dim-2)', textAlign: 'right' }}>Available</th>
+                        <th style={{ padding: '0.3rem 0.5rem', fontWeight: 600, color: 'var(--text-dim-2)', textAlign: 'center' }}
+                          title="Check to sell every remaining share in that lot">All</th>
                         <th style={{ padding: '0.3rem 0.5rem', fontWeight: 600, color: 'var(--text-dim-2)', textAlign: 'right' }}>Sell Qty</th>
                       </tr>
                     </thead>
@@ -1422,16 +1433,31 @@ function TransactionModal({ ticker, onClose, onSaved, onOpeningLotRecorded, pf, 
                           <td style={{ padding: '0.3rem 0.5rem', textAlign: 'right' }}>{fmtM(lot.price_per_share)}</td>
                           <td style={{ padding: '0.3rem 0.5rem', textAlign: 'right' }}>{fmtM(lot.cost_per_share)}</td>
                           <td style={{ padding: '0.3rem 0.5rem', textAlign: 'right' }}>{fmt(lot.shares_remaining, 3)}</td>
+                          <td style={{ padding: '0.3rem 0.5rem', textAlign: 'center' }}>
+                            <input type="checkbox"
+                              checked={isWholeLot(lotAlloc[lot.id], lot.shares_remaining)}
+                              onChange={(e) => {
+                                const next = toggleWholeLot({
+                                  alloc: lotAlloc,
+                                  saved: wholeLotSaved.current,
+                                  lotId: lot.id,
+                                  sharesRemaining: lot.shares_remaining,
+                                  checked: e.target.checked,
+                                })
+                                wholeLotSaved.current = next.saved
+                                applyLotAlloc(next.alloc)
+                              }}
+                              title={`Sell the whole lot (${fmt(lot.shares_remaining, 3)} shares)`}
+                              aria-label={`Sell all ${fmt(lot.shares_remaining, 3)} shares from the ${lot.transaction_date || ''} lot`}
+                            />
+                          </td>
                           <td style={{ padding: '0.3rem 0.5rem', textAlign: 'right' }}>
                             <input type="number" step="any" min="0" max={lot.shares_remaining}
                               value={lotAlloc[lot.id] || ''}
                               onChange={(e) => {
-                                const v = e.target.value
-                                setLotAlloc(prev => ({ ...prev, [lot.id]: v }))
-                                // Auto-sum shares into the main shares field
-                                const newAlloc = { ...lotAlloc, [lot.id]: v }
-                                const total = Object.values(newAlloc).reduce((s, x) => s + (parseFloat(x) || 0), 0)
-                                if (total > 0) setForm(prev => ({ ...prev, shares: total.toString() }))
+                                // A typed amount replaces anything "All" was holding for this lot.
+                                delete wholeLotSaved.current[lot.id]
+                                applyLotAlloc({ ...lotAlloc, [lot.id]: e.target.value })
                               }}
                               placeholder="0"
                               style={{ width: '80px', textAlign: 'right', padding: '0.2rem 0.4rem', fontSize: '0.82rem' }}
