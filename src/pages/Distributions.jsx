@@ -8,6 +8,7 @@ import DistributionDripLedger from './DistributionDripLedger'
 import DistributionSortHeader from '../components/DistributionSortHeader'
 import BuilderModelSelect from '../components/BuilderModelSelect'
 import useTableSort from '../utils/useTableSort'
+import { payoutYieldSeries } from '../utils/distributionYieldChart'
 import { formatMoney, formatMoneyDelta } from '../utils/money'
 import './Distributions.css'
 
@@ -261,10 +262,11 @@ function Analyzer({ rows, loading, holdings, heldTickers, custom, setCustom, all
     error_y: { type: 'data', symmetric: false, array: list.map(r => r.high - r.average), arrayminus: list.map(r => r.average - r.low), color, thickness: 2 },
     customdata: list.map(r => [r.low, r.high]), hovertemplate: `%{x}${list[0]?.compare ? ' (compared)' : ''}<br>Average: %{y:.2f}%<br>Low–high: %{customdata[0]:.2f}% – %{customdata[1]:.2f}%<extra></extra>` })
   const detail = visible.find(r => r.ticker === selected && r.events?.length) || visible.find(r => r.events?.length)
-  // Specials are not annualized (their yield is null), so plotting them would
-  // break the line at every special; chart only the regular payouts.
-  const detailEvents = (detail?.events || []).filter(e => !e.special)
-  const detailSpecials = (detail?.events?.length || 0) - detailEvents.length
+  // Specials are not annualized (their yield is null), so on the line they
+  // would leave a gap at every special. Draw the regular payouts as the line
+  // and each special as its own marker, at payout ÷ prior close.
+  const yieldSeries = payoutYieldSeries(detail?.events)
+  const specialCount = yieldSeries.specials.length + yieldSeries.unpricedSpecials
   const add = e => {
     e.preventDefault()
     const values = input.toUpperCase().split(/[\s,]+/).filter(t => /^[A-Z0-9.^=\-/]{1,20}$/.test(t))
@@ -292,9 +294,25 @@ function Analyzer({ rows, loading, holdings, heldTickers, custom, setCustom, all
     <SortableTable rows={visible} columns={ANALYZER_COLUMNS} onTicker={setSelected} selected={detail?.ticker} scope={scope} />
     {!loading && !holdings.length && !custom.length && <p className="dist-note">Add a fund ticker above to compare its distribution history.</p>}
     <p className="dist-note">Scroll the table horizontally for all statistics. Annualized payout yield = cash per share ÷ closing price before the ex-date × payments per year. Historical cadence is inferred from payout intervals; trailing 12M uses the latest available close. Specials (a payout over twice the usual, or an extra payment between regular ones) are not annualized and stay out of the yield range, but count in trailing 12M; a payout listed twice by the market data counts once. Down − Up is a percentage-point difference. These are historical distributions, not total returns or guaranteed future yields. Missing or insufficient observations display a dash.</p>
-    {detail && <Chart title={`${detail.ticker} payout yield over time`} subtitle={`Select a fund in the table to inspect individual payment yields.${detailSpecials ? ` ${detailSpecials} special distribution${detailSpecials === 1 ? ' is' : 's are'} left out, so the regular payouts join up.` : ''}`}
-      data={[{ type: 'scatter', mode: 'lines+markers', name: 'Annualized yield', x: detailEvents.map(e => e.date), y: detailEvents.map(e => e.annualized_yield), line: { color: COLORS.reference, width: 2 }, hovertemplate: '%{x}<br>Yield: %{y:.2f}%<extra></extra>' }]}
-      layout={{ xaxis: { type: 'date' }, yaxis: { ticksuffix: '%' }, showlegend: false }} />}
+    {detail && <Chart title={`${detail.ticker} payout yield over time`}
+      subtitle={`Select a fund in the table to inspect individual payment yields.${specialCount
+        ? ` The line is regular payouts, annualized. Orange diamonds are the ${specialCount} special distribution${specialCount === 1 ? '' : 's'}, each shown once as payout ÷ prior close on the right-hand axis, not annualized${yieldSeries.unpricedSpecials ? ` (${yieldSeries.unpricedSpecials} without a prior close ${yieldSeries.unpricedSpecials === 1 ? 'is' : 'are'} not plotted)` : ''}.`
+        : ''}`}
+      data={[
+        { type: 'scatter', mode: 'lines+markers', name: 'Regular payout, annualized', x: yieldSeries.regular.map(e => e.date), y: yieldSeries.regular.map(e => e.annualizedYield),
+          customdata: yieldSeries.regular.map(e => [e.amount, e.close]), line: { color: COLORS.reference, width: 2 },
+          hovertemplate: '%{x}<br>Annualized yield: %{y:.2f}%<br>Payout $%{customdata[0]:.4f} · prior close $%{customdata[1]:.2f}<extra></extra>' },
+        ...(yieldSeries.specials.length ? [{ type: 'scatter', mode: 'markers', name: 'Special, % of price (one-time)', yaxis: 'y2',
+          x: yieldSeries.specials.map(e => e.date), y: yieldSeries.specials.map(e => e.pctOfPrice), customdata: yieldSeries.specials.map(e => [e.amount, e.close]),
+          marker: { color: COLORS.latest, size: 10, symbol: 'diamond', line: { color: '#000', width: 1 } },
+          hovertemplate: '%{x}<br>Special distribution: %{y:.2f}% of price, one time<br>Payout $%{customdata[0]:.4f} · prior close $%{customdata[1]:.2f}<br>Not annualized<extra></extra>' }] : []),
+      ]}
+      layout={{ xaxis: { type: 'date' }, yaxis: { ticksuffix: '%', title: { text: 'Annualized yield' }, rangemode: 'tozero' },
+        ...(yieldSeries.specials.length ? {
+          yaxis2: { ticksuffix: '%', title: { text: 'Special, % of price', font: { color: COLORS.latest } }, tickfont: { color: COLORS.latest }, overlaying: 'y', side: 'right', rangemode: 'tozero', showgrid: false },
+          margin: { t: 12, r: 75, b: 50, l: 75 },
+        } : {}),
+        showlegend: yieldSeries.specials.length > 0 }} />}
   </>
 }
 
