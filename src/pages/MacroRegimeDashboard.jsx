@@ -13,6 +13,7 @@ import VixTab from './VixTab'
 import BreadthTab from './BreadthTab'
 import LiquidityTab from './LiquidityTab'
 import FundamentalsTab from './FundamentalsTab'
+import { DataHealthButton } from '../components/DataHealth'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -3047,7 +3048,10 @@ export default function MacroRegimeDashboard() {
 
   return (
     <div className="page">
-      <h1 style={{ marginBottom: '0.3rem' }}>Macro Regime Dashboard</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <h1 style={{ marginBottom: '0.3rem' }}>Macro Regime Dashboard</h1>
+        <DataHealthButton pf={pf} />
+      </div>
       <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', marginBottom: '1rem' }}>
         Current macro conditions, portfolio exposure analysis, and illustrative rule-based allocation comparisons.
       </p>

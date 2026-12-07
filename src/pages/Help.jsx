@@ -7598,6 +7598,14 @@ function MacroDashboardHelp() {
         from Yahoo Finance; when Tiingo is enabled in Settings its annual statements are used instead, with Yahoo filling any gaps. Each stock
         is fetched once a day and saved.
       </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Data health</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The <strong>≡ Data health</strong> button beside the dashboard title opens a check of every source the tabs use: green = current,
+        amber = older than that source normally runs or it had a problem, grey = that tab has not been opened since the app started. It also
+        shows whether Tiingo, Yahoo and FRED are answering, the records the app saves one day at a time for backtesting (breadth log, SPX skew,
+        CBOE put/call, IV rank, fundamentals) and the newest automatic database backup.
+      </p>
     </div>
   )
 }
