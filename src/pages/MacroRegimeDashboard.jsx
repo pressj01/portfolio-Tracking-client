@@ -11,6 +11,8 @@ import MacroPulseTab from './MacroPulseTab'
 import OrcaTab from './OrcaTab'
 import VixTab from './VixTab'
 import BreadthTab from './BreadthTab'
+import LiquidityTab from './LiquidityTab'
+import FundamentalsTab from './FundamentalsTab'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -3100,6 +3102,14 @@ export default function MacroRegimeDashboard() {
           onClick={() => setActiveTab('breadth')}>
           Breadth
         </button>
+        <button className={`tab ${activeTab === 'liquidity' ? 'active' : ''}`}
+          onClick={() => setActiveTab('liquidity')}>
+          Liquidity
+        </button>
+        <button className={`tab ${activeTab === 'fundamentals' ? 'active' : ''}`}
+          onClick={() => setActiveTab('fundamentals')}>
+          Fundamentals
+        </button>
       </div>
 
       {activeTab === 'conditions' && <ConditionsTab pf={pf} key={selection?.id || 'cond'} />}
@@ -3113,6 +3123,8 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'orca' && <OrcaTab />}
       {activeTab === 'vix' && <VixTab pf={pf} />}
       {activeTab === 'breadth' && <BreadthTab pf={pf} />}
+      {activeTab === 'liquidity' && <LiquidityTab pf={pf} />}
+      {activeTab === 'fundamentals' && <FundamentalsTab pf={pf} />}
     </div>
   )
 }

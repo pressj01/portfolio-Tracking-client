@@ -7581,6 +7581,23 @@ function MacroDashboardHelp() {
         is not open - and the tab&apos;s <strong>Download log (CSV)</strong> button exports them. Rows rebuilt from today&apos;s member list are
         stored separately and flagged, because they miss stocks that left the index.
       </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 12 · Liquidity</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Tether (USDT) supply&apos;s 60-day change against bitcoin (1, 2, 3 or 10 years), with the date the current expanding or contracting run
+        began; USDT, USDC and total stablecoin supply over 7, 30 and 60 days; bitcoin&apos;s average next-60-day return in each state since 2018;
+        and the Fed&apos;s plumbing - net liquidity (assets minus the Treasury account minus reverse repo), bank reserves and SOFR minus IORB.
+        Sources: DefiLlama, FRED (needs your key) and Yahoo. Use the ▸ notes on each card for how to read them.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 13 · Fundamentals</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        A watchlist of up to 15 US-listed stocks with price, market value, P/E and forward P/E, estimated EPS growth, PEG, revenue growth, net
+        margin, free-cash-flow yield, net debt / EBITDA, dividend yield, payout of earnings and of free cash flow, dividend growth and the
+        52-week range. Click a column to sort and a row for a detail card with analyst estimates and revenue, EPS and dividend bars. Data comes
+        from Yahoo Finance; when Tiingo is enabled in Settings its annual statements are used instead, with Yahoo filling any gaps. Each stock
+        is fetched once a day and saved.
+      </p>
     </div>
   )
 }

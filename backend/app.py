@@ -67423,6 +67423,164 @@ def macro_breadth_log_csv():
                               headers={"Content-Disposition": "attachment; filename=breadth_daily_log.csv"})
 
 
+# ── Liquidity: stablecoin supply vs bitcoin, Fed plumbing ─────────────────────
+# macro_liquidity.py does the math. DefiLlama (stablecoins), Yahoo (bitcoin) and
+# FRED (when a key is set) are fetched at the same time; cached for 30 minutes.
+
+_liquidity_cache = {"data": None, "expires": 0, "fred_key_hash": None}
+_liquidity_lock = threading.Lock()
+
+
+@app.route("/api/macro/liquidity", methods=["POST"])
+def macro_liquidity_report():
+    import requests as _req
+    import macro_liquidity as ml
+    from concurrent.futures import ThreadPoolExecutor
+
+    body = request.get_json(silent=True) or {}
+    force = body.get("force") is True
+    fred_key = fred_provider.active_key()
+    key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    with _liquidity_lock:
+        cache = _liquidity_cache
+        if (not force and cache["data"] and cache["fred_key_hash"] == key_hash
+                and time.monotonic() < cache["expires"]):
+            return jsonify(cache["data"])
+        try:
+            def stable(item):
+                key, _, coin_id = item
+                params = {"stablecoin": coin_id} if coin_id else None
+                resp = _req.get(ml.LLAMA_URL, params=params, timeout=30)
+                resp.raise_for_status()
+                return key, ml.llama_series(resp.json())
+
+            def fred_one(series_id):
+                try:
+                    return series_id, _fetch_fred_series(series_id, fred_key, start="2018-01-01")["value"]
+                except Exception:
+                    return series_id, None
+
+            def btc():
+                raw = _chunked_yf_download([ml.BTC], start="2016-01-01", auto_adjust=True, progress=False)
+                close = raw["Close"] if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
+                if isinstance(close, pd.DataFrame):
+                    close = close[ml.BTC] if ml.BTC in close else close.squeeze()
+                return close.dropna() if close is not None else pd.Series(dtype=float)
+
+            with ThreadPoolExecutor(max_workers=10) as pool:
+                stable_jobs = [pool.submit(stable, s) for s in ml.STABLECOINS]
+                fred_jobs = [pool.submit(fred_one, f) for f in ml.FRED_IDS] if fred_key else []
+                btc_job = pool.submit(btc)
+                stables = {}
+                for job in stable_jobs:
+                    try:
+                        k, s = job.result()
+                        stables[k] = s
+                    except Exception:
+                        app.logger.warning("Liquidity could not load stablecoin supply", exc_info=True)
+                fred = {k: v for k, v in (j.result() for j in fred_jobs) if v is not None}
+                try:
+                    btc_close = btc_job.result()
+                except Exception:
+                    btc_close = pd.Series(dtype=float)
+            report = ml.build_report(stables, btc_close, fred)
+            report["fred_key_required"] = not bool(fred_key)
+            report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            cache.update(data=report, fred_key_hash=key_hash, expires=time.monotonic() + 1800)
+            return jsonify(report)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            app.logger.exception("Liquidity tab failed")
+            return jsonify({"error": str(e)}), 502
+
+
+# ── Fundamentals watchlist ────────────────────────────────────────────────────
+# fundamentals.py does the math. Yahoo always; Tiingo's statements on top when
+# Tiingo is enabled. Each stock is fetched at most once a day and cached in
+# fundamentals_cache, so reopening the tab is instant.
+
+_fundamentals_lock = threading.Lock()
+
+
+def _fundamentals_rows(symbols, force=False):
+    import fundamentals as fd
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(sym):
+        conn = get_connection()
+        try:
+            rec, note = fd.load_record(conn, sym, force=force)
+            conn.commit()
+            return sym, rec, note
+        finally:
+            conn.close()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(one, symbols))
+    rows, notes = [], []
+    for sym, rec, note in results:
+        if note:
+            notes.append(note)
+        if rec:
+            rows.append(fd.compute_metrics(rec))
+        else:
+            rows.append(dict(symbol=sym, missing=True))
+    return rows, notes
+
+
+@app.route("/api/fundamentals", methods=["GET", "POST"])
+def fundamentals_watchlist_api():
+    """GET: the watchlist with every metric. POST {add: sym} / {remove: sym} /
+    {refresh: true} changes it and returns the same payload."""
+    import fundamentals as fd
+    import market_data_provider as mdp
+
+    body = request.get_json(silent=True) or {} if request.method == "POST" else {}
+    force = body.get("refresh") is True
+    with _fundamentals_lock:
+        conn = get_connection()
+        try:
+            fd.ensure_tables(conn)
+            syms = fd.watchlist(conn)
+            add = str(body.get("add") or "").strip().upper()
+            remove = str(body.get("remove") or "").strip().upper()
+            if add:
+                if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", add):
+                    return jsonify({"error": f"{add} does not look like a ticker."}), 400
+                if add not in syms and len(syms) >= fd.WATCHLIST_MAX:
+                    return jsonify({"error": f"The watchlist holds {fd.WATCHLIST_MAX} stocks; remove one first."}), 400
+                if add not in syms:
+                    syms.append(add)
+            if remove and remove in syms:
+                syms.remove(remove)
+            if add or remove:
+                fd.save_watchlist(conn, syms)
+                conn.commit()
+        finally:
+            conn.close()
+        try:
+            rows, notes = _fundamentals_rows(syms, force=force)
+        except Exception as e:
+            app.logger.exception("Fundamentals failed")
+            return jsonify({"error": str(e)}), 502
+        if add and any(r.get("symbol") == add and r.get("missing") for r in rows):
+            conn = get_connection()
+            try:
+                fd.save_watchlist(conn, [s for s in syms if s != add])
+                conn.commit()
+            finally:
+                conn.close()
+            return jsonify({"error": f"No data found for {add}."}), 404
+        tiingo = False
+        try:
+            tiingo = mdp.tiingo_enabled()
+        except Exception:
+            pass
+        return jsonify({"rows": rows, "notes": notes, "max": fd.WATCHLIST_MAX, "tiingo_enabled": tiingo,
+                        "generated_at": time.strftime("%Y-%m-%d %H:%M")})
+
+
 # ── S&P 500 Performance ───────────────────────────────────────────────────────
 
 @app.route("/api/sp500-performance")
