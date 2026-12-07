@@ -7562,6 +7562,25 @@ function MacroDashboardHelp() {
         Compares the fixed Baa-spread rule, the Orca HYG price rule and Hedged HYG. The tab shows raw and confirmed market quads,
         weekly history, a monthly PMI and core CPI check, and an S&amp;P 500 backtest. <Link to="/help?topic=orca">Read the Orca guide</Link>
       </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 10 · VIX</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The volatility term structure (VIX9D, VIX, VIX3M, VIX6M) now, at the prior close, a week and a month ago, with 1-year and 10-year
+        percentiles. VIX ÷ VIX3M sets the state: under 0.85 calm, 0.85-0.95 normal, 0.95-1.00 flattening, 1.00 or more inverted. VIX9D 5%+ above
+        VIX flags near-term stress. Lower cards show the volatility premium (VIX minus 21-day realized S&amp;P 500 volatility), the SPX 25-delta
+        put-minus-call skew from the option chain nearest 30 days, the CBOE SKEW index and VVIX. The SPX skew has no free history, so the app
+        logs one reading per trading day in market hours and shows its percentile after 20 days. Use the ? buttons on the tab for details.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 11 · Breadth</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        How many stocks, sectors and markets take part in the move: the share of S&amp;P 500 members above their 50- and 200-day averages,
+        net 52-week highs, each sector&apos;s median member, divergence flags against the index and high-yield credit, CFTC futures positioning
+        and CBOE put/call ratios, 18 country funds and the dollar, sector heat map, ratio gauges (RSP/SPY, IWM/SPY, defensives vs cyclicals) and
+        cross-asset trends. Every trading day the app saves the readings for backtesting - the final row after each close, even when the tab
+        is not open - and the tab&apos;s <strong>Download log (CSV)</strong> button exports them. Rows rebuilt from today&apos;s member list are
+        stored separately and flagged, because they miss stocks that left the index.
+      </p>
     </div>
   )
 }

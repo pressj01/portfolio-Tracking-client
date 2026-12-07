@@ -85,6 +85,17 @@ export default function MarketRefreshProvider({ children }) {
     return () => clearInterval(id)
   }, [pf])
 
+  // Daily backtest logs for the Macro Regime Dashboard's Breadth and VIX tabs:
+  // the final breadth reading and CBOE put/call once each session closes, and
+  // the SPX skew once per day while the market is open. Server-side gating
+  // makes this a cheap no-op between those moments.
+  useEffect(() => {
+    const attempt = () => { pf('/api/macro/breadth/collect', { method: 'POST' }).catch(() => {}) }
+    const first = setTimeout(attempt, 60 * 1000)
+    const id = setInterval(attempt, 10 * 60 * 1000)
+    return () => { clearTimeout(first); clearInterval(id) }
+  }, [pf])
+
   // Daily IV Rank collector. Scans only record ATM IV for the names they
   // price, and generic scans used to hard-cap at 40 symbols, so rank never
   // warmed up. Poll until today's universe is collected.

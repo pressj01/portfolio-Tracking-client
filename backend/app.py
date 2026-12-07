@@ -66654,8 +66654,19 @@ def _sp500_member_symbols():
     symbols = risk_consensus.parse_sp500_members(resp.text)
     if len(symbols) < 400:
         raise ValueError("S&P 500 member list looked incomplete")
-    cache.update(symbols=symbols, timestamp=now)
+    try:
+        import macro_breadth
+        sectors = macro_breadth.parse_sp500_sectors(resp.text)
+    except Exception:
+        sectors = {}
+    cache.update(symbols=symbols, sectors=sectors, timestamp=now)
     return symbols
+
+
+def _sp500_member_sectors():
+    """Symbol -> GICS sector for today's members (same weekly cache as the list)."""
+    _sp500_member_symbols()
+    return _sp500_members_cache.get("sectors") or {}
 
 
 def _sp500_member_closes(force=False):
@@ -67040,6 +67051,376 @@ def macro_orca(historical=False):
         cache.update(data=report, fred_key_hash=key_hash,
                      expires=time.monotonic() + (ttl if complete else 120))
         return jsonify(report)
+
+
+# ── VIX term structure, volatility premium and skew ───────────────────────────
+# macro_vix.py does the math. Index history comes from Yahoo; the SPX 25-delta
+# skew is solved from one ^SPX option chain near 30 days and logged once per
+# trading day while the market is open. Cached for 10 minutes.
+
+_macro_vix_cache = {"data": None, "expires": 0}
+_macro_vix_lock = threading.Lock()
+
+
+def _spx_market_open(now_et=None):
+    from market_calendar import eastern_now, is_nyse_trading_day, nyse_session_close_hour
+
+    now_et = now_et or eastern_now()
+    if not is_nyse_trading_day(now_et.date()):
+        return False
+    minutes = now_et.hour * 60 + now_et.minute
+    return 9 * 60 + 30 <= minutes < nyse_session_close_hour(now_et.date()) * 60
+
+
+def _load_spx_skew(spot, live, attempts=2):
+    """SPX 25-delta skew from the chain nearest 30 days. Yahoo sometimes
+    returns an empty or partial chain under load, so try twice."""
+    import yfinance as yf
+    import macro_vix as mv
+
+    for attempt in range(attempts):
+        try:
+            tk = yf.Ticker(mv.SKEW_TICKER)
+            pick = mv.pick_expiration(tk.options, datetime.date.today())
+            if pick:
+                expiration, dte = pick
+                chain = tk.option_chain(expiration)
+                puts = mv.chain_legs(chain.puts, "put", spot, dte, live)
+                calls = mv.chain_legs(chain.calls, "call", spot, dte, live)
+                skew = mv.spx_skew(puts, calls, expiration, dte, live)
+                if skew:
+                    return skew
+        except Exception:
+            app.logger.warning("VIX tab could not load the SPX option chain", exc_info=True)
+        if attempt + 1 < attempts:
+            time.sleep(1.5)
+    return None
+
+
+@app.route("/api/macro/vix", methods=["POST"])
+def macro_vix():
+    import macro_vix as mv
+
+    body = request.get_json(silent=True) or {}
+    force = body.get("force") is True
+    with _macro_vix_lock:
+        cache = _macro_vix_cache
+        if not force and cache["data"] and time.monotonic() < cache["expires"]:
+            return jsonify(cache["data"])
+        try:
+            raw = _chunked_yf_download(mv.PRICE_TICKERS, start=mv.HISTORY_START, auto_adjust=False, progress=False)
+            closes = raw["Close"] if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
+            closes = closes.dropna(how="all").sort_index()
+            if closes.empty:
+                raise ValueError("VIX index data is unavailable right now")
+            spot_series = closes[mv.SPX].dropna() if mv.SPX in closes else pd.Series(dtype=float)
+            live = _spx_market_open()
+            skew = _load_spx_skew(float(spot_series.iloc[-1]), live) if len(spot_series) else None
+            log = None
+            try:
+                log = mv.skew_log(skew["skew"] if skew else None, record=bool(skew and live),
+                                  expiration=skew and skew["expiration"], dte=skew and skew["dte"])
+            except Exception:
+                app.logger.warning("VIX tab could not update the SPX skew log", exc_info=True)
+            report = mv.build_report(closes, skew, log)
+            report["market_open"] = live
+            report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            # A missing skew is usually a passing Yahoo hiccup: retry on the next load.
+            cache.update(data=report, expires=time.monotonic() + (600 if skew else 60))
+            return jsonify(report)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            app.logger.exception("VIX tab failed")
+            return jsonify({"error": str(e)}), 502
+
+
+# ── Breadth: participation, positioning, global, sectors ─────────────────────
+# macro_breadth.py does the math. ETF and member prices come from Yahoo (member
+# prices shared with Risk Consensus), positioning from the CFTC, put/call from
+# CBOE's daily files, the high-yield spread from FRED when a key is set.
+# Every build upserts today's readings into breadth_daily_log for backtesting;
+# /api/macro/breadth/collect (polled by the app every 10 minutes) writes the
+# final row once each session has closed, even if the tab is never opened.
+
+_breadth_cache = {"data": None, "expires": 0}
+_breadth_lock = threading.Lock()
+_breadth_cot_cache = {"rows": None, "timestamp": 0}
+_breadth_backfill_state = {"running": False}
+
+
+def _breadth_cot_rows():
+    import requests as _req
+    import macro_breadth as mb
+
+    cache = _breadth_cot_cache
+    if cache["rows"] is not None and time.time() - cache["timestamp"] < 12 * 3600:
+        return cache["rows"]
+    try:
+        resp = _req.get(mb.COT_URL, params={
+            "$where": f"cftc_contract_market_code='{mb.COT_ES_CODE}'",
+            "$order": "report_date_as_yyyy_mm_dd DESC", "$limit": 2000,
+            "$select": "report_date_as_yyyy_mm_dd,open_interest_all,asset_mgr_positions_long,"
+                       "asset_mgr_positions_short,lev_money_positions_long,lev_money_positions_short",
+        }, timeout=30)
+        resp.raise_for_status()
+        rows = resp.json()
+        cache.update(rows=rows, timestamp=time.time())
+        return rows
+    except Exception:
+        app.logger.warning("Breadth could not load CFTC positioning", exc_info=True)
+        return cache["rows"] or []
+
+
+def _fetch_cboe_put_call(day):
+    import requests as _req
+    import macro_breadth as mb
+
+    resp = _req.get(mb.CBOE_DAILY_URL.format(day=day.isoformat()),
+                    headers={"User-Agent": "Mozilla/5.0 (desktop portfolio app)"}, timeout=20)
+    if resp.status_code != 200:
+        return None
+    values = mb.parse_put_call(resp.json())
+    return values if any(v is not None for v in values.values()) else None
+
+
+def _breadth_finished_sessions(days=380):
+    """Trading days whose session has closed, oldest first."""
+    from market_calendar import eastern_now, is_nyse_trading_day, market_has_closed
+
+    now_et = eastern_now()
+    today = now_et.date()
+    out = []
+    for i in range(days, -1, -1):
+        d = today - datetime.timedelta(days=i)
+        if is_nyse_trading_day(d) and (d < today or market_has_closed(now_et)):
+            out.append(d)
+    return out
+
+
+def _breadth_put_call_backfill(max_days=400):
+    """Fill missing CBOE put/call days (last ~year) in the background."""
+    import macro_breadth as mb
+
+    state = _breadth_backfill_state
+    if state["running"]:
+        return
+    state["running"] = True
+
+    def run():
+        try:
+            conn = get_connection()
+            try:
+                missing = mb.missing_put_call_days(conn, _breadth_finished_sessions())[-max_days:]
+            finally:
+                conn.close()
+            for day in reversed(missing):  # newest first so the tab fills where it matters
+                try:
+                    values = _fetch_cboe_put_call(day)
+                except Exception:
+                    values = None
+                if values:
+                    conn = get_connection()
+                    try:
+                        mb.save_put_call(conn, day, values)
+                        conn.commit()
+                    finally:
+                        conn.close()
+                time.sleep(0.25)
+        except Exception:
+            app.logger.warning("Breadth put/call backfill stopped", exc_info=True)
+        finally:
+            state["running"] = False
+
+    threading.Thread(target=run, daemon=True, name="breadth-put-call-backfill").start()
+
+
+def _breadth_inputs(force=False):
+    import macro_breadth as mb
+
+    start = (datetime.date.today() - datetime.timedelta(days=5 * 366)).isoformat()
+    raw = _chunked_yf_download(mb.ETF_TICKERS, start=start, auto_adjust=True, progress=False)
+    etf = raw["Close"].dropna(how="all").sort_index() if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
+    if etf.empty:
+        raise ValueError("Sector and index prices are unavailable right now")
+    members, sectors = None, {}
+    try:
+        members = _sp500_member_closes(force=force)
+        if members is not None and len(members) and members.index[-1] < etf.index[-1]:
+            members = _sp500_member_closes(force=True)
+        sectors = _sp500_member_sectors()
+    except Exception:
+        app.logger.warning("Breadth could not load S&P 500 member prices", exc_info=True)
+    hy = None
+    fred_key = fred_provider.active_key()
+    if fred_key:
+        try:
+            hy = _fetch_fred_series(mb.HY_SPREAD_FRED, fred_key, start=start)["value"]
+        except Exception:
+            hy = None
+    return etf, members, sectors, hy, _breadth_cot_rows()
+
+
+def _breadth_log(etf, members, sectors, hy, cot_rows, final):
+    """Upsert the latest day as a live row; build the backfill once."""
+    import macro_breadth as mb
+
+    conn = get_connection()
+    try:
+        pc = mb.put_call_rows(conn)
+        cot = mb.cot_frame(cot_rows)
+        daily = mb.daily_rows(etf, members, sectors, hy)
+        daily = mb.merge_daily_extras(daily, cot, pc)
+        mb.write_log_rows(conn, daily.iloc[-1:], "live", final)
+        if not mb.log_info(conn)["backfill_days"]:
+            back = daily.dropna(subset=["pct_above_200"]) if "pct_above_200" in daily else daily
+            mb.write_log_rows(conn, back.iloc[:-1], "backfill", True)
+        conn.commit()
+        return mb.log_info(conn), pc
+    finally:
+        conn.close()
+
+
+@app.route("/api/macro/breadth", methods=["POST"])
+def macro_breadth_report():
+    import macro_breadth as mb
+    from market_calendar import eastern_now, is_nyse_trading_day, market_has_closed
+
+    body = request.get_json(silent=True) or {}
+    force = body.get("force") is True
+    with _breadth_lock:
+        cache = _breadth_cache
+        if not force and cache["data"] and time.monotonic() < cache["expires"]:
+            return jsonify(cache["data"])
+        try:
+            etf, members, sectors, hy, cot_rows = _breadth_inputs(force)
+            now_et = eastern_now()
+            last_day = etf["SPY"].dropna().index[-1].date()
+            final = last_day < now_et.date() or (is_nyse_trading_day(last_day) and market_has_closed(now_et))
+            info, pc = None, None
+            try:
+                info, pc = _breadth_log(etf, members, sectors, hy, cot_rows, final)
+            except Exception:
+                app.logger.warning("Breadth could not write its daily log", exc_info=True)
+            _breadth_put_call_backfill()
+            if pc is None:
+                conn = get_connection()
+                try:
+                    pc = mb.put_call_rows(conn)
+                finally:
+                    conn.close()
+            report = mb.build_report(etf, members, sectors, cot_rows, pc, hy, info)
+            report["fred_key_required"] = hy is None and not fred_provider.active_key()
+            report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            cache.update(data=report, expires=time.monotonic() + 600)
+            return jsonify(report)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            app.logger.exception("Breadth tab failed")
+            return jsonify({"error": str(e)}), 502
+
+
+@app.route("/api/macro/breadth/collect", methods=["POST"])
+def macro_breadth_collect():
+    """Daily collector for the backtest logs, polled by the app every 10 minutes.
+
+    Cheap no-op unless there is something to record: once the latest session
+    has closed and its final breadth row is missing, it rebuilds and logs it
+    (plus that day's CBOE put/call). While the market is open it saves the VIX
+    tab's SPX skew reading once per day.
+    """
+    import macro_breadth as mb
+    import macro_vix as mv
+
+    done = {"breadth": False, "put_call": False, "vix_skew": False}
+    sessions = _breadth_finished_sessions(days=10)
+    latest = sessions[-1] if sessions else None
+    conn = get_connection()
+    try:
+        mb.ensure_tables(conn)
+        have_final = latest and conn.execute(
+            "SELECT 1 FROM breadth_daily_log WHERE observed_on=? AND source='live' AND final=1",
+            (latest.isoformat(),)).fetchone()
+        have_pc = latest and conn.execute(
+            "SELECT 1 FROM cboe_put_call_daily WHERE observed_on=?", (latest.isoformat(),)).fetchone()
+    finally:
+        conn.close()
+
+    if latest and not have_pc:
+        try:
+            values = _fetch_cboe_put_call(latest)
+            if values:
+                conn = get_connection()
+                try:
+                    mb.save_put_call(conn, latest, values)
+                    conn.commit()
+                finally:
+                    conn.close()
+                done["put_call"] = True
+        except Exception:
+            app.logger.warning("Breadth collector could not fetch put/call", exc_info=True)
+
+    if latest and not have_final and _breadth_lock.acquire(blocking=False):
+        try:
+            etf, members, sectors, hy, cot_rows = _breadth_inputs(force=True)
+            if etf["SPY"].dropna().index[-1].date() >= latest:
+                etf, members_t = etf.loc[:pd.Timestamp(latest)], members
+                if members_t is not None:
+                    members_t = members_t.loc[:pd.Timestamp(latest)]
+                _breadth_log(etf, members_t, sectors, hy, cot_rows, True)
+                _breadth_cache["expires"] = 0
+                done["breadth"] = True
+        except Exception:
+            app.logger.warning("Breadth collector failed", exc_info=True)
+        finally:
+            _breadth_lock.release()
+
+    if _spx_market_open():
+        try:
+            conn = get_connection()
+            try:
+                from option_skew_history import _ensure_table
+                _ensure_table(conn)
+                have_skew = conn.execute(
+                    "SELECT 1 FROM option_skew_history WHERE ticker=? AND source=? AND observed_on=?",
+                    (mv.SKEW_TICKER, mv.SKEW_SOURCE, datetime.date.today().isoformat())).fetchone()
+            finally:
+                conn.close()
+            if not have_skew:
+                raw = _chunked_yf_download([mv.SPX], period="5d", auto_adjust=False, progress=False)
+                spot = raw["Close"].dropna()
+                spot = spot[mv.SPX] if isinstance(spot, pd.DataFrame) and mv.SPX in spot else spot.squeeze()
+                skew = _load_spx_skew(float(spot.iloc[-1]), True) if len(spot) else None
+                if skew:
+                    mv.skew_log(skew["skew"], record=True, expiration=skew["expiration"], dte=skew["dte"])
+                    done["vix_skew"] = True
+        except Exception:
+            app.logger.warning("VIX skew collector failed", exc_info=True)
+    return jsonify({"collected": done, "session": latest.isoformat() if latest else None})
+
+
+@app.route("/api/macro/breadth/log", methods=["GET"])
+def macro_breadth_log_csv():
+    """The breadth backtest log as CSV (live and backfill rows)."""
+    import csv
+    import io
+    import macro_breadth as mb
+
+    conn = get_connection()
+    try:
+        mb.ensure_tables(conn)
+        cur = conn.execute("SELECT * FROM breadth_daily_log ORDER BY observed_on, source")
+        header = [c[0] for c in cur.description]
+        rows = cur.fetchall()
+    finally:
+        conn.close()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(header)
+    w.writerows(rows)
+    return app.response_class(buf.getvalue(), mimetype="text/csv",
+                              headers={"Content-Disposition": "attachment; filename=breadth_daily_log.csv"})
 
 
 # ── S&P 500 Performance ───────────────────────────────────────────────────────

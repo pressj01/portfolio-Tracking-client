@@ -9,6 +9,8 @@ import { robustScale, sideStrength, signalVerdict } from '../utils/regimeSignal'
 import RiskConsensusTab from './RiskConsensusTab'
 import MacroPulseTab from './MacroPulseTab'
 import OrcaTab from './OrcaTab'
+import VixTab from './VixTab'
+import BreadthTab from './BreadthTab'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -3090,6 +3092,14 @@ export default function MacroRegimeDashboard() {
           onClick={() => setActiveTab('orca')}>
           Orca
         </button>
+        <button className={`tab ${activeTab === 'vix' ? 'active' : ''}`}
+          onClick={() => setActiveTab('vix')}>
+          VIX
+        </button>
+        <button className={`tab ${activeTab === 'breadth' ? 'active' : ''}`}
+          onClick={() => setActiveTab('breadth')}>
+          Breadth
+        </button>
       </div>
 
       {activeTab === 'conditions' && <ConditionsTab pf={pf} key={selection?.id || 'cond'} />}
@@ -3101,6 +3111,8 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'consensus' && <RiskConsensusTab pf={pf} key={selection?.id || 'consensus'} />}
       {activeTab === 'pulse' && <MacroPulseTab pf={pf} key={selection?.id || 'pulse'} />}
       {activeTab === 'orca' && <OrcaTab />}
+      {activeTab === 'vix' && <VixTab pf={pf} />}
+      {activeTab === 'breadth' && <BreadthTab pf={pf} />}
     </div>
   )
 }
