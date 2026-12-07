@@ -3,6 +3,7 @@ import RiskGraphButton from './RiskGraphButton'
 import { buildScannerTrade } from '../utils/optionTradeHandoff'
 import { optionMoneyness } from '../utils/optionMoneyness'
 import { payoffZeroBetween, scannerTradePayoff } from '../utils/generalScannerPayoff'
+import { scannerRowExpectedMove, strikeInExpectedMoves } from '../utils/scannerExpectedMove'
 
 const money = value => value != null && value !== '' && Number.isFinite(Number(value))
   ? Number(value).toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
@@ -74,7 +75,7 @@ function formatExpirationDate(expiration) {
   return `${MONTH_LABELS[parsed.getMonth()]} ${ordinal(parsed.getDate())} ${parsed.getFullYear()}`
 }
 
-function PayoffChart({ trade, spot, dte, rangePct, markerPct, baseIvPct, ivPct, rate, dividendYield }) {
+function PayoffChart({ trade, spot, dte, rangePct, markerPct, baseIvPct, ivPct, rate, dividendYield, expectedMove }) {
   const [hover, setHover] = useState(null)
   const model = useMemo(() => {
     if (!trade || !spot) return null
@@ -101,9 +102,9 @@ function PayoffChart({ trade, spot, dte, rangePct, markerPct, baseIvPct, ivPct, 
       const key = `${action}:${value.optType}:${value.strike}`
       if (seen.has(key)) return null
       seen.add(key)
-      return { ...value, action, key }
+      return { ...value, action, key, ems: strikeInExpectedMoves(value.strike, expectedMove) }
     }).filter(Boolean)
-  }, [trade, spot])
+  }, [trade, spot, expectedMove])
   if (!model) return <div className="gsa-empty">{!trade ? 'The selected row does not contain a complete option structure.' : 'This trade is missing an underlying price, so the P/L graph cannot be drawn.'}</div>
 
   const width = 760, height = 280, left = 56, right = 14, top = 24, bottom = 48
@@ -134,6 +135,19 @@ function PayoffChart({ trade, spot, dte, rangePct, markerPct, baseIvPct, ivPct, 
   percentageTicks.sort((a, b) => a - b)
   const yTicks = Array.from({ length: 5 }, (_, index) => model.min + (model.max - model.min) * index / 4)
   const visibleStrikeMarkers = strikeMarkers.filter(marker => marker.strike >= model.low && marker.strike <= model.high)
+  // The expected move is centred on today's price; clip the shading to the
+  // plotted range and only label edges that fall inside it.
+  const emBands = expectedMove?.move
+    ? [2, 1].map(sigma => ({
+      sigma,
+      low: Math.max(model.low, spot - sigma * expectedMove.move),
+      high: Math.min(model.high, spot + sigma * expectedMove.move),
+    })).filter(band => band.high > band.low)
+    : []
+  const emEdges = expectedMove?.move
+    ? [1, 2].flatMap(sigma => [-1, 1].map(side => ({ key: `${sigma}${side}`, sigma, side, price: spot + side * sigma * expectedMove.move })))
+      .filter(edge => edge.price > model.low && edge.price < model.high)
+    : []
   const hoverPanelWidth = 152
   const hoverPanelHeight = 52
   const hoverPanel = hover ? {
@@ -147,8 +161,9 @@ function PayoffChart({ trade, spot, dte, rangePct, markerPct, baseIvPct, ivPct, 
     ),
   } : null
   return <div className="gsa-chart-wrap">
-    <div className="gsa-chart-title"><strong>P/L Profile · range ±{rangePct}% · markers {markerPct}%</strong><span><i className="gsa-line current" /> Modeled at {dte} DTE <i className="gsa-line expiry" /> Expiration</span></div>
+    <div className="gsa-chart-title"><strong>P/L Profile · range ±{rangePct}% · markers {markerPct}%</strong><span><i className="gsa-line current" /> Modeled at {dte} DTE <i className="gsa-line expiry" /> Expiration{expectedMove && <><i className="gsa-line em" /> Expected move ±{priceMoney(expectedMove.move)} ({number(expectedMove.movePct, 1)}%)</>}</span></div>
     <svg className="gsa-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Profit and loss profile. Move across the graph to read the underlying price and modeled P/L." onMouseMove={handleMouseMove} onMouseLeave={() => setHover(null)}>
+      {emBands.map(band => <rect key={band.sigma} x={x(band.low)} y={top} width={Math.max(0, x(band.high) - x(band.low))} height={height - top - bottom} className={band.sigma === 1 ? 'gsa-em-band' : 'gsa-em-band-2'} pointerEvents="none" />)}
       {yTicks.map(value => <g key={value}><line x1={left} x2={width - right} y1={y(value)} y2={y(value)} className="gsa-grid" /><text x={left - 8} y={y(value) + 4} textAnchor="end">{Math.round(value)}</text></g>)}
       {percentageTicks.map(changePct => {
         const price = spot * (1 + changePct / 100)
@@ -163,14 +178,19 @@ function PayoffChart({ trade, spot, dte, rangePct, markerPct, baseIvPct, ivPct, 
       {visibleStrikeMarkers.map((marker, index) => {
         const markerX = x(marker.strike)
         const labelX = Math.max(left + 70, Math.min(width - right - 70, markerX))
+        const emText = marker.ems == null ? '' : ` · ${marker.ems > 0 ? '+' : marker.ems < 0 ? '−' : ''}${Math.abs(marker.ems).toFixed(2)} EM`
         const detailed = visibleStrikeMarkers.length === 1
-          ? `${marker.action} ${marker.optType} ${priceMoney(marker.strike)} · ${number(marker.percentDistance, 1)}% ${marker.status}`
-          : `${marker.action[0]} ${marker.optType[0]} ${priceMoney(marker.strike)}`
+          ? `${marker.action} ${marker.optType} ${priceMoney(marker.strike)} · ${number(marker.percentDistance, 1)}% ${marker.status}${emText}`
+          : `${marker.action[0]} ${marker.optType[0]} ${priceMoney(marker.strike)}${emText}`
         return <g key={marker.key} className={`gsa-strike-marker ${marker.action.toLowerCase()}`} pointerEvents="none">
           <line x1={markerX} x2={markerX} y1={top} y2={height - bottom} />
           <text x={labelX} y={top + 11 + (index % 3) * 12} textAnchor="middle">{detailed}</text>
         </g>
       })}
+      {emEdges.map(edge => <g key={edge.key} pointerEvents="none">
+        <line x1={x(edge.price)} x2={x(edge.price)} y1={top} y2={height - bottom} className={`gsa-em-edge${edge.sigma === 2 ? ' outer' : ''}`} />
+        <text x={x(edge.price) + (edge.side < 0 ? -3 : 3)} y={height - bottom - 4 - (edge.sigma === 2 ? 10 : 0)} textAnchor={edge.side < 0 ? 'end' : 'start'} className="gsa-em-label">{edge.side < 0 ? '−' : '+'}{edge.sigma}σ {priceMoney(edge.price)}</text>
+      </g>)}
       <line x1={left} x2={width - right} y1={y(0)} y2={y(0)} className="gsa-zero" />
       <path d={path(model.current)} className="gsa-profile-current" />
       <path d={path(model.expiration)} className="gsa-profile-expiry" />
@@ -221,6 +241,7 @@ export default function GeneralScannerAnalysis({ row, strategyLabel }) {
     const values = trade?.legs.map(leg => Number(leg.iv) * 100).filter(value => value > 0) || []
     return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : Number(meta.atm_iv || 0.3) * 100
   }, [trade, meta.atm_iv])
+  const expectedMove = useMemo(() => scannerRowExpectedMove(row?._general, trade?.legs), [row, trade])
   const structureKey = `${meta.trade_kind}:${meta.ticker}:${meta.expiration}:${meta.strikes}`
   const [tab, setTab] = useState('strategy')
   const [view, setView] = useState('controls')
@@ -263,6 +284,7 @@ export default function GeneralScannerAnalysis({ row, strategyLabel }) {
       {meta.managed_probability && <article title={meta.managed_probability.monitoring}><span>Target before loss stop (modeled)</span><strong>{percent(meta.managed_probability.probability_pct)}</strong><small>Target {money(meta.managed_probability.profit_target_dollars)} · loss stop {money(meta.managed_probability.loss_stop_dollars)}</small></article>}
       {meta.stress_pnl_dollars != null && <article><span>Stress P/L: −10% price, +25% IV</span><strong>{money(meta.stress_pnl_dollars)}</strong></article>}
       {meta.estimated_costs_dollars != null && <article title="Entry and exit commissions plus estimated exit slippage. They reduce expected value and ranking; max profit, max loss and the P/L graph use the market credit, the same as the detailed risk graph."><span>Estimated round-trip costs</span><strong>{money(meta.estimated_costs_dollars)}</strong><small>In expected value, not max profit · {meta.expirations_considered || 1} expiration(s) compared</small></article>}
+      {expectedMove && <article title={`One standard deviation to expiration from ${number(expectedMove.iv * 100, 1)}% ATM IV over ${number(expectedMove.dte, 0)} days. About two times in three the price finishes inside this range.`}><span>Expected move (1σ)</span><strong>±{priceMoney(expectedMove.move)}</strong><small>±{number(expectedMove.movePct, 1)}% · {priceMoney(expectedMove.low)}–{priceMoney(expectedMove.high)}</small></article>}
       <article><span>Max profit</span><strong>{riskMoney(meta.max_profit, meta.max_profit_unbounded)}</strong></article>
       <article><span>Max loss</span><strong>{riskMoney(meta.max_loss, meta.max_loss_unbounded)}</strong></article>
       <article><span>Profit ratio</span><strong>{percent(meta.profit_ratio)}</strong></article>
@@ -278,7 +300,7 @@ export default function GeneralScannerAnalysis({ row, strategyLabel }) {
           <label><span>Price Markers</span><input type="range" min="1" max="25" step="1" value={markerPct} onChange={event => setMarkerPct(Number(event.target.value))} /><output>{markerPct} <b>%</b></output></label>
           <label><span>IV Surface Average</span><input type="range" min="5" max="200" step="0.1" value={ivPct} onChange={event => setIvPct(Number(event.target.value))} /><output>{number(ivPct, 1)} <b>%</b></output></label>
         </div>
-        <PayoffChart trade={trade} spot={Number(meta.price) || Number(row.price)} dte={analysisDte} rangePct={rangePct} markerPct={markerPct} baseIvPct={baseIv} ivPct={ivPct} rate={Number(meta.risk_free_rate) || 0.0375} dividendYield={Number(meta.dividend_yield) || 0} />
+        <PayoffChart trade={trade} spot={Number(meta.price) || Number(row.price)} dte={analysisDte} rangePct={rangePct} markerPct={markerPct} baseIvPct={baseIv} ivPct={ivPct} rate={Number(meta.risk_free_rate) || 0.0375} dividendYield={Number(meta.dividend_yield) || 0} expectedMove={expectedMove} />
       </div> : <LegTable trade={trade} />}
       <div className="gsa-view-toggle"><button className={view === 'table' ? 'active' : ''} onClick={() => setView('table')}>Table</button><button className={view === 'controls' ? 'active' : ''} onClick={() => setView('controls')}>Controls</button></div>
     </>}
@@ -294,6 +316,7 @@ export default function GeneralScannerAnalysis({ row, strategyLabel }) {
     {tab === 'options' && <div className="gsa-options-tab"><div className="gsa-detail-grid">
       <article><span>Strategy</span><strong>{strategyLabel}</strong></article><article><span>Expiration</span><strong>{formatExpiration(meta.expiration)}</strong></article>
       <article><span>IV Rank</span><strong>{meta.iv_rank == null ? 'Warming up' : `${number(meta.iv_rank, 1)}%`}</strong></article>
+      <article><span>Expected move (1σ)</span><strong>{expectedMove ? `±${priceMoney(expectedMove.move)} · ±${number(expectedMove.movePct, 1)}%` : '—'}</strong></article>
       <article><span>RV (1m)</span><strong>{meta.rv == null ? '—' : `${number(meta.rv, 1)}%`}</strong></article>
       <article><span>IV − RV</span><strong>{meta.iv_rv == null ? '—' : `${Number(meta.iv_rv) > 0 ? '+' : ''}${number(meta.iv_rv, 1)}`}</strong></article>
       <article><span>IV − RV Rank</span><strong>{meta.iv_rv_rank == null ? 'Warming up' : `${number(meta.iv_rv_rank, 1)}%`}</strong></article>

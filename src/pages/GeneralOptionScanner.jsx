@@ -30,6 +30,7 @@ import {
   updateStrategyFilter,
 } from '../utils/generalOptionScannerConfig'
 import { buildScannerTrade, hasScannerTrade } from '../utils/optionTradeHandoff'
+import { scannerRowExpectedMove, strikeInExpectedMoves } from '../utils/scannerExpectedMove'
 import {
   DEFAULT_EXPIRATION_SCENARIO,
   EXPIRATION_SCENARIO_REFERENCES,
@@ -307,9 +308,45 @@ function TechnicalCells({ meta }) {
   </span>
 }
 
-function ResultTable({ rows, focusedTicker, setFocusedTicker, selected, setSelected, scenario, scenarioResults }) {
+const priceMoney = value => value != null && Number.isFinite(Number(value))
+  ? Number(value).toLocaleString(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  : '—'
+const emMultiple = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(2)}×`
+
+// The 1σ expected move to expiration, and where each of the trade's strikes
+// sits against it (inside the move is shaded as a warning).
+function ExpectedMoveCell({ row, strategy }) {
+  const meta = row._general || {}
+  const trade = buildScannerTrade(meta.trade_kind || strategy, row)
+  const em = scannerRowExpectedMove(meta, trade?.legs)
+  if (!em) return <td className="gos-em-cell" title="Needs a price, an implied volatility and days to expiration">—</td>
+  const seen = new Set()
+  const strikes = (trade?.legs || [])
+    .filter(leg => ['CALL', 'PUT'].includes(String(leg.opt_type).toUpperCase()))
+    .map(leg => ({ strike: Number(leg.strike), type: String(leg.opt_type)[0].toUpperCase(), side: String(leg.side).toUpperCase() }))
+    .filter(leg => {
+      const key = `${leg.type}${leg.strike}`
+      if (!Number.isFinite(leg.strike) || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .map(leg => ({ ...leg, ems: strikeInExpectedMoves(leg.strike, em) }))
+    .sort((left, right) => left.strike - right.strike)
+  const title = [
+    `1σ expected move to expiration: ±${priceMoney(em.move)} (±${number(em.movePct, 1)}%)`,
+    `Range ${priceMoney(em.low)} – ${priceMoney(em.high)} from ${number(em.iv * 100, 1)}% ATM IV over ${number(em.dte, 0)} days`,
+    ...strikes.map(leg => `${leg.side === 'SELL' ? 'Short' : 'Long'} ${leg.type === 'C' ? 'call' : 'put'} ${priceMoney(leg.strike)}: ${emMultiple(leg.ems)} the expected move ${Math.abs(leg.ems) < 1 ? '(inside)' : '(outside)'}`),
+  ].join('\n')
+  return <td className="gos-em-cell" title={title}>
+    <b>±{priceMoney(em.move)}</b>
+    <small>±{number(em.movePct, 1)}% · {priceMoney(em.low)}–{priceMoney(em.high)}</small>
+    {strikes.length > 0 && <span className="gos-em-strikes">{strikes.map(leg => <i key={`${leg.type}${leg.strike}`} className={`${leg.side === 'SELL' ? 'short' : 'long'}${Math.abs(leg.ems) < 1 ? ' inside' : ''}`}>{number(leg.strike, leg.strike % 1 ? 1 : 0)}{leg.type} {emMultiple(leg.ems)}</i>)}</span>}
+  </td>
+}
+
+function ResultTable({ rows, strategy, focusedTicker, setFocusedTicker, selected, setSelected, scenario, scenarioResults }) {
   return <div className="gos-table-wrap"><table className="gos-table">
-    <thead><tr><th>Ticker</th><th>Price</th><th>IV Rank</th><th>IV−RV</th><th>IV−RV Rank</th><th>RV Rank</th><th>Vol Score</th><th>Put Skew Rank</th><th>Call Skew Rank</th><th>Skew Rank</th><th>Strikes</th><th>Expiration</th><th>DTE</th><th>Total Opt. Vol.</th><th>Stock Scores</th><th>Technical Setup</th><th>Delta</th><th>Prob. Max Profit</th><th>Prob. Max Loss</th><th>Expected Value</th><th>Max Profit</th><th>Max Loss</th><th>Profit Ratio</th>{scenario && <th>P/L on Expiry #1</th>}</tr></thead>
+    <thead><tr><th>Ticker</th><th>Price</th><th>IV Rank</th><th>IV−RV</th><th>IV−RV Rank</th><th>RV Rank</th><th>Vol Score</th><th>Put Skew Rank</th><th>Call Skew Rank</th><th>Skew Rank</th><th>Strikes</th><th>Expiration</th><th>DTE</th><th title="One-standard-deviation move to expiration from at-the-money IV, and each strike's distance in expected moves (× EM)">Expected Move</th><th>Total Opt. Vol.</th><th>Stock Scores</th><th>Technical Setup</th><th>Delta</th><th>Prob. Max Profit</th><th>Prob. Max Loss</th><th>Expected Value</th><th>Max Profit</th><th>Max Loss</th><th>Profit Ratio</th>{scenario && <th>P/L on Expiry #1</th>}</tr></thead>
     <tbody>{rows.map((row, index) => {
       const meta = row._general || {}
       const key = `${meta.ticker}:${meta.expiration}:${meta.strikes}:${index}`
@@ -337,6 +374,7 @@ function ResultTable({ rows, focusedTicker, setFocusedTicker, selected, setSelec
         <td title={`25-delta call IV minus ATM call IV. High means OTM calls are unusually expensive. Current gap: ${signedPoints(meta.call_skew)} volatility points.`}>{rankCell(meta.call_skew_rank, meta.call_skew_rank_observations, 'Call Skew Rank needs about 20 daily observations', !meta.call_skew_rank_ready)}</td>
         <td title={`25-delta put IV minus 25-delta call IV. High means puts are unusually expensive; low means calls are unusually expensive. Current gap: ${signedPoints(meta.skew)} volatility points.`}>{rankCell(meta.skew_rank, meta.skew_rank_observations, 'Skew Rank needs about 20 daily observations', !meta.skew_rank_ready)}</td>
         <td className="gos-strikes">{meta.strikes}</td><td>{formatExpiration(meta.expiration)}</td><td>{number(meta.dte, 0)}</td>
+        <ExpectedMoveCell row={row} strategy={strategy} />
         <td title={meta.total_option_volume_source === 'selected_legs' ? 'Full-chain volume was unavailable; this is the combined volume of the selected legs.' : 'Combined option volume reported by the scanner for the priced chain.'}>{meta.total_option_volume == null ? '—' : Number(meta.total_option_volume).toLocaleString()}</td>
         <td><ScoreCells scores={meta.stock_scores} /></td><td><TechnicalCells meta={meta} /></td><td>{number(meta.delta, 2)}</td>
         <td>{meta.prob_max_profit == null && meta.max_profit_unbounded ? 'N/A' : percent(meta.prob_max_profit)}</td><td>{meta.prob_max_loss == null && meta.max_loss_unbounded ? 'N/A' : percent(meta.prob_max_loss)}</td><td>{money(meta.expected_value)}</td>
@@ -721,7 +759,7 @@ function GeneralOptionScannerWorkspace({ initialStrategy }) {
           {loading && <div className="gos-empty"><strong>Scanning current option chains…</strong><span>Pricing listed contracts and expirations against your filters. Broader stock and ETF universes take longer to evaluate.</span></div>}
           {!loading && !error && stats?.showing_near_matches && <div className="gos-near-match-note"><strong>No exact preset match today; showing the best priced trades.</strong><span>These are constructible near matches, not trades that passed every rule. Each row shows how many rules it missed; select it to see the exact rules above the analysis.</span></div>}
           {!loading && !error && rows.length > 0 && displayedRows.length === 0 && expirationScenarioEnabled && <div className="gos-empty gos-scenario-empty"><strong>No trades passed Scenario #1</strong><span>Change the P/L on margin threshold, choose Any to keep all results, or remove the scenario.</span></div>}
-          {!loading && displayedRows.length > 0 && <ResultTable rows={displayedRows} focusedTicker={focusedTicker} setFocusedTicker={setFocusedTicker} selected={visibleSelected} setSelected={setSelected} scenario={expirationScenarioEnabled && expirationScenarioSupported ? expirationScenario : null} scenarioResults={scenarioResults} />}
+          {!loading && displayedRows.length > 0 && <ResultTable rows={displayedRows} strategy={strategy} focusedTicker={focusedTicker} setFocusedTicker={setFocusedTicker} selected={visibleSelected} setSelected={setSelected} scenario={expirationScenarioEnabled && expirationScenarioSupported ? expirationScenario : null} scenarioResults={scenarioResults} />}
           {stats && <div className="gos-stats"><span>{stats.showing_near_matches ? `${stats.near_matches_returned || rows.length} near-match structures shown` : `${stats.general_results ?? rows.length} matching structures`}</span><span>{stats.chains_fetched ?? stats.expirations_priced ?? '—'} chains / expirations priced</span></div>}
           <GeneralScannerAnalysis row={visibleSelected} strategyLabel={scanner?.label || strategy} />
         </section>
