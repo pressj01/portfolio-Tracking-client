@@ -6,6 +6,14 @@ import { formatMoney } from '../utils/money'
 import { fitReading } from '../utils/readingLabels'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 import { robustScale, sideStrength, signalVerdict } from '../utils/regimeSignal'
+import RiskConsensusTab from './RiskConsensusTab'
+import MacroPulseTab from './MacroPulseTab'
+import OrcaTab from './OrcaTab'
+import VixTab from './VixTab'
+import BreadthTab from './BreadthTab'
+import LiquidityTab from './LiquidityTab'
+import FundamentalsTab from './FundamentalsTab'
+import { DataHealthButton } from '../components/DataHealth'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -2419,7 +2427,7 @@ function QuadrantTab({ pf }) {
               <span style={{ color: 'var(--p-4caf50)' }}>* Normal (&lt;1.0)</span>
               <span style={{ color: 'var(--p-ff9800)' }}>* Elevated (1.0-2.0)</span>
               <span style={{ color: 'var(--neg-2)' }}>* Extreme (&gt;2.0)</span>
-              <span style={{ color: 'var(--text-dim-2)' }}>| + positive = above avg | - negative = below avg | Growth and inflation score their recent change, so + means accelerating</span>
+              <span style={{ color: 'var(--text-dim-2)' }}>| + positive = above avg | - negative = below avg | Growth and inflation score their recent change from zero, so + means accelerating and - means decelerating</span>
             </div>
             {categories.map(cat => {
               const catEntries = entries.filter(([, v]) => v.category === cat.key)
@@ -3040,7 +3048,10 @@ export default function MacroRegimeDashboard() {
 
   return (
     <div className="page">
-      <h1 style={{ marginBottom: '0.3rem' }}>Macro Regime Dashboard</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <h1 style={{ marginBottom: '0.3rem' }}>Macro Regime Dashboard</h1>
+        <DataHealthButton pf={pf} />
+      </div>
       <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', marginBottom: '1rem' }}>
         Current macro conditions, portfolio exposure analysis, and illustrative rule-based allocation comparisons.
       </p>
@@ -3050,7 +3061,7 @@ export default function MacroRegimeDashboard() {
         <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noreferrer">FRED API Terms of Use</a>
       </p>
 
-      <div className="tabs">
+      <div className="tabs macro-regime-tabs">
         <button className={`tab ${activeTab === 'conditions' ? 'active' : ''}`}
           onClick={() => setActiveTab('conditions')}>
           Macro Conditions
@@ -3075,6 +3086,34 @@ export default function MacroRegimeDashboard() {
           onClick={() => setActiveTab('quadrants')}>
           Regime Quadrants
         </button>
+        <button className={`tab ${activeTab === 'consensus' ? 'active' : ''}`}
+          onClick={() => setActiveTab('consensus')}>
+          Risk Consensus
+        </button>
+        <button className={`tab ${activeTab === 'pulse' ? 'active' : ''}`}
+          onClick={() => setActiveTab('pulse')}>
+          Macro Pulse
+        </button>
+        <button className={`tab ${activeTab === 'orca' ? 'active' : ''}`}
+          onClick={() => setActiveTab('orca')}>
+          Orca
+        </button>
+        <button className={`tab ${activeTab === 'vix' ? 'active' : ''}`}
+          onClick={() => setActiveTab('vix')}>
+          VIX
+        </button>
+        <button className={`tab ${activeTab === 'breadth' ? 'active' : ''}`}
+          onClick={() => setActiveTab('breadth')}>
+          Breadth
+        </button>
+        <button className={`tab ${activeTab === 'liquidity' ? 'active' : ''}`}
+          onClick={() => setActiveTab('liquidity')}>
+          Liquidity
+        </button>
+        <button className={`tab ${activeTab === 'fundamentals' ? 'active' : ''}`}
+          onClick={() => setActiveTab('fundamentals')}>
+          Fundamentals
+        </button>
       </div>
 
       {activeTab === 'conditions' && <ConditionsTab pf={pf} key={selection?.id || 'cond'} />}
@@ -3083,6 +3122,13 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'income' && <IncomeBenchmarkTab pf={pf} key={selection?.id || 'income'} />}
       {activeTab === 'classifications' && <ClassificationsTab pf={pf} key={selection?.id || 'class'} />}
       {activeTab === 'quadrants' && <QuadrantTab pf={pf} key={selection?.id || 'quad'} />}
+      {activeTab === 'consensus' && <RiskConsensusTab pf={pf} key={selection?.id || 'consensus'} />}
+      {activeTab === 'pulse' && <MacroPulseTab pf={pf} key={selection?.id || 'pulse'} />}
+      {activeTab === 'orca' && <OrcaTab />}
+      {activeTab === 'vix' && <VixTab pf={pf} />}
+      {activeTab === 'breadth' && <BreadthTab pf={pf} />}
+      {activeTab === 'liquidity' && <LiquidityTab pf={pf} />}
+      {activeTab === 'fundamentals' && <FundamentalsTab pf={pf} />}
     </div>
   )
 }

@@ -353,6 +353,7 @@ def ensure_tables_exist(conn=None):
             pay_date            TEXT,
             essential           INTEGER NOT NULL DEFAULT 0,
             tax_rate_pct        REAL,
+            medicare_deduction_cents INTEGER NOT NULL DEFAULT 0,
             annual_change_pct   REAL,
             notes               TEXT,
             active              INTEGER NOT NULL DEFAULT 1,
@@ -372,6 +373,11 @@ def ensure_tables_exist(conn=None):
         cur.execute("ALTER TABLE cash_flow_items ADD COLUMN due_date TEXT")
     if "pay_date" not in item_cols:
         cur.execute("ALTER TABLE cash_flow_items ADD COLUMN pay_date TEXT")
+    if "medicare_deduction_cents" not in item_cols:
+        cur.execute(
+            "ALTER TABLE cash_flow_items ADD COLUMN medicare_deduction_cents "
+            "INTEGER NOT NULL DEFAULT 0"
+        )
     # An entry carried to the person's other portfolios and its copies share this
     # id (the original entry's), so a later edit or delete can reach them.
     if "carry_group_id" not in item_cols:
@@ -1618,6 +1624,19 @@ def ensure_tables_exist(conn=None):
     for _c in ("prob_q1", "prob_q2", "prob_q3", "prob_q4"):
         if _c not in _rh_cols:
             cur.execute(f"ALTER TABLE regime_history ADD COLUMN {_c} REAL")
+
+    # ── risk_consensus_votes (live Risk Consensus record) ────────────────────
+    # One row per model per completed week, written as the tab is used, so an
+    # out-of-sample record builds up from the day the rules were set.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS risk_consensus_votes (
+            week        TEXT NOT NULL,
+            model       TEXT NOT NULL,
+            vote        TEXT,
+            recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (week, model)
+        )
+    """)
 
     # ── settings ──────────────────────────────────────────────────────────────
     cur.execute("""

@@ -93,6 +93,7 @@ from cash_flow import (
     items_to_csv as _cash_flow_items_to_csv,
     money_to_cents as _cash_flow_money_to_cents,
     next_bill_schedule as _next_cash_flow_bill,
+    past_due_dates as _cash_flow_past_due_dates,
     parse_import_document as _parse_cash_flow_import,
     parse_month as _parse_cash_flow_month,
     portfolio_scenario_assumptions as _cash_flow_scenario_assumptions,
@@ -175,6 +176,7 @@ from market_calendar import (
     nyse_closure_reason,
     eastern_now,
     market_has_closed,
+    nyse_session_close_hour,
 )
 from nav_history import activity_flows, build_nav_history_payload, dividend_outflows, flow_coverage_gaps
 from refresh_sessions import (
@@ -1177,18 +1179,27 @@ def _resolve_total_return_period(
             },
         }
 
+    # Rolling periods are measured back from the latest market session, as the
+    # ETF/stock comparers and StockAnalysis do. Counting from a weekend or
+    # holiday "today" shifted every window by a day or two on those days only
+    # (on Saturday Dec 5, 2026 COWS 1Y read +26.07% here and +26.52% on the
+    # comparer, which ran Dec 4 -> Dec 4).
+    session_end = today
+    while not is_nyse_trading_day(session_end):
+        session_end -= datetime.timedelta(days=1)
+
     if key == "7d":
-        start_date = today - datetime.timedelta(days=7)
+        start_date = session_end - datetime.timedelta(days=7)
     elif key == "1m":
-        start_date = _calendar_months_ago(today, 1)
+        start_date = _calendar_months_ago(session_end, 1)
     elif key == "3m":
-        start_date = _calendar_months_ago(today, 3)
+        start_date = _calendar_months_ago(session_end, 3)
     elif key == "6m":
-        start_date = _calendar_months_ago(today, 6)
+        start_date = _calendar_months_ago(session_end, 6)
     elif key == "ytd":
-        start_date = datetime.date(today.year, 1, 1)
+        start_date = datetime.date(session_end.year, 1, 1)
     elif key in _PERFORMANCE_YEAR_PERIOD_KEYS:
-        start_date = _calendar_years_ago(today, _PERFORMANCE_YEAR_PERIOD_KEYS[key])
+        start_date = _calendar_years_ago(session_end, _PERFORMANCE_YEAR_PERIOD_KEYS[key])
     else:
         raise ValueError(f"Unsupported period: {period}")
 
@@ -1216,6 +1227,9 @@ def _resolve_total_return_period(
         "key": key,
         "label": labels[key],
         "start_date": start_date.isoformat(),
+        # The end stays on today: prices stop at the last close regardless,
+        # and distributions or trades recorded with a weekend date must still
+        # fall inside the window.
         "end_date": today.isoformat(),
         "yf_kwargs": yf_kwargs,
     }
@@ -1324,6 +1338,11 @@ def _stock_split_history_for_period(
     return history.combine_first(current_splits).sort_index()
 
 
+# A ledger balance at or below this many shares counts as closed. Broker
+# fractional rounding leaves dust like 0.0001 after a full sale.
+_LOT_CLOSE_TOLERANCE_SHARES = 1e-3
+
+
 def _transactions_aligned_to_current_lots(transactions, current_holdings):
     """Drop a closed cycle once a holding has been sold out and re-bought.
 
@@ -1357,20 +1376,80 @@ def _transactions_aligned_to_current_lots(transactions, current_holdings):
     if not lot_start_by_key:
         return list(transactions or [])
 
+    def key_for(raw):
+        return raw.get("position_key") or (
+            raw.get("profile_id"),
+            str(raw.get("ticker") or "").strip().upper(),
+        )
+
+    # purchase_date is the earliest lot still open, and a partial sale can
+    # move it forward by using up the oldest lots first. That is not a closed
+    # cycle: the position was held the whole time. Clip only where the
+    # ledger itself reaches zero on or before purchase_date. Without this, a
+    # trimmed WPC held since 2021 lost its 2021-2023 history and pushed
+    # From First Trade's start to a later, unrelated ticker's first activity.
+    flows_by_key = {}
+    for raw in transactions or []:
+        if not isinstance(raw, dict):
+            continue
+        key = key_for(raw)
+        start = lot_start_by_key.get(key)
+        if start is None:
+            continue
+        event_date = _portfolio_event_date(raw.get("transaction_date"))
+        if event_date is None or event_date > start:
+            continue
+        txn_type = str(raw.get("transaction_type") or "BUY").strip().upper()
+        if txn_type not in {"BUY", "SELL"}:
+            continue
+        try:
+            shares = abs(float(raw.get("shares") or 0))
+        except (TypeError, ValueError):
+            continue
+        day = flows_by_key.setdefault(key, {}).setdefault(event_date, [0.0, 0.0])
+        if txn_type == "BUY":
+            day[0] += shares
+        else:
+            day[1] += shares
+
+    floor_by_key = {}
+    for key, days in flows_by_key.items():
+        balance = 0.0
+        floor = None
+        closed_after_day = False
+        for event_date in sorted(days):
+            buys, sells = days[event_date]
+            if closed_after_day:
+                floor = event_date
+                closed_after_day = False
+            # Dates carry no time, so a same-day round trip is read
+            # sell-first: the position closed that day and the buy reopens it.
+            # A sale that leaves the recorded balance at or below zero is a
+            # close, including one of shares held before the ledger began.
+            balance -= sells
+            if sells > 0 and balance <= _LOT_CLOSE_TOLERANCE_SHARES:
+                if buys > 0:
+                    floor = event_date
+                else:
+                    closed_after_day = True
+                balance = 0.0
+            balance += buys
+        if floor is not None:
+            floor_by_key[key] = floor
+        elif closed_after_day:
+            # Closed before purchase_date with the rebuy on or after it.
+            floor_by_key[key] = lot_start_by_key[key]
+
     clipped = []
     for raw in transactions or []:
         if not isinstance(raw, dict):
             continue
-        key = raw.get("position_key") or (
-            raw.get("profile_id"),
-            str(raw.get("ticker") or "").strip().upper(),
-        )
-        start = lot_start_by_key.get(key)
-        if start is None:
+        floor = floor_by_key.get(key_for(raw))
+        if floor is None:
             clipped.append(raw)
             continue
         event_date = _portfolio_event_date(raw.get("transaction_date"))
-        if event_date is None or event_date >= start:
+        if event_date is None or event_date >= floor:
             clipped.append(raw)
     return clipped
 
@@ -1772,6 +1851,7 @@ def _symbols_closed_outside_price_window(
 _NON_ACTUAL_DISTRIBUTION_SOURCES = {
     "refresh_estimate", "projection", "estimate", "estimated",
 }
+_DISTRIBUTION_MATCH_LOOKBACK = datetime.timedelta(days=120)
 
 
 def _distribution_payment_metadata_select(conn, alias=""):
@@ -1884,9 +1964,12 @@ def _distribution_payment_policy(payment_rows, period_range, allowed_tickers=Non
     )
     start_date = (period_range or {}).get("start_date")
     end_date = (period_range or {}).get("end_date")
+    period_start = _portfolio_event_date(start_date)
+    period_end = _portfolio_event_date(end_date)
     covered_positions = set()
     coverage_by_position = {}
     events = []
+    matching_payments = []
     totals_by_position = {}
     cash_totals_by_position = {}
     sources = set()
@@ -1939,18 +2022,28 @@ def _distribution_payment_policy(payment_rows, period_range, allowed_tickers=Non
             cash_totals_by_position[position_key] = (
                 cash_totals_by_position.get(position_key, 0.0) + amount
             )
-        if start_date and effective_date < start_date:
-            continue
-        if end_date and effective_date > end_date:
-            continue
-        events.append({
+        event = {
             "position_key": position_key,
             "ticker": ticker,
             "payment_date": payment_date,
             "ex_date": ex_date or None,
             "effective_date": effective_date,
             "amount": amount,
-        })
+        }
+        if start_date and effective_date < start_date:
+            day = _portfolio_event_date(effective_date)
+            if day and period_start and period_start - day <= _DISTRIBUTION_MATCH_LOOKBACK:
+                matching_payments.append({**event, "match_only": True})
+            continue
+        if end_date and effective_date > end_date:
+            # A later import can confirm the amount of an ex-date already in
+            # this range. It contributes only if it matches that market event.
+            if not ex_date and period_end:
+                day = _portfolio_event_date(payment_date)
+                if day and day - period_end <= _DISTRIBUTION_MATCH_LOOKBACK:
+                    matching_payments.append({**event, "match_only": True})
+            continue
+        events.append(event)
         totals_by_position[position_key] = (
             totals_by_position.get(position_key, 0.0) + amount
         )
@@ -1968,6 +2061,7 @@ def _distribution_payment_policy(payment_rows, period_range, allowed_tickers=Non
         "fully_covered_positions": fully_covered_positions,
         "coverage_by_position": coverage_by_position,
         "events": events,
+        "replay_events": events + matching_payments,
         "totals_by_position": totals_by_position,
         "cash_totals_by_position": cash_totals_by_position,
         "sources": sorted(sources),
@@ -1996,6 +2090,7 @@ def _distribution_source_label(
     transactions,
     holdings,
     fully_covered_positions=None,
+    used_yahoo_in_broker_coverage=False,
 ):
     """Describe the actual/market mix for one tracker scope."""
     positions = _tracker_position_keys(transactions, holdings)
@@ -2008,6 +2103,8 @@ def _distribution_source_label(
         else covered
     )
     uncovered_count = len(positions - complete)
+    if used_yahoo_in_broker_coverage:
+        return "Broker payment history with Yahoo ex-date distributions"
     if not uncovered_count:
         return "Broker payment history"
     return (
@@ -2015,6 +2112,150 @@ def _distribution_source_label(
         f"{uncovered_count} partially covered or uncovered account-position"
         f"{'' if uncovered_count == 1 else 's'}"
     )
+
+
+def _tracker_market_window(download, symbols, period, payment_events):
+    """Keep enough market history to match payments without moving the price baseline."""
+    kwargs = dict(period["yf_kwargs"])
+    start = _portfolio_event_date(period.get("start_date"))
+    payment_days = (
+        _portfolio_event_date(event["payment_date"])
+        for event in payment_events if not event["ex_date"]
+    )
+    needs_lookback = start and any(
+        pd.notna(day) and abs(day - start) <= _DISTRIBUTION_MATCH_LOOKBACK for day in payment_days
+    )
+    market_options = {"auto_adjust": False, "actions": True, "progress": False}
+    if not needs_lookback:
+        return download(" ".join(symbols), **kwargs, **market_options), None
+
+    price_start = _portfolio_event_date(kwargs.get("start"))
+    anchor = kwargs.pop("anchor_on_or_before", None)
+    bars = kwargs.pop("trim_to_last_bars", None)
+    kwargs["start"] = (start - _DISTRIBUTION_MATCH_LOOKBACK).isoformat()
+    raw = download(" ".join(symbols), **kwargs, **market_options)
+    if raw.empty:
+        return raw, None
+    fields = _field_symbol_market_frame(raw, symbols)
+    actions = [fields[field] for field in ("Dividends", "Capital Gains") if field in fields]
+    history = None
+    if actions:
+        history = actions[0].fillna(0)
+        for action in actions[1:]:
+            history = history.add(action.fillna(0), fill_value=0)
+    if price_start:
+        raw = raw.loc[raw.index.date >= price_start]
+    return _trim_to_last_bars(_anchor_from_prior_close(raw, anchor), bars), history
+
+
+def _reconcile_tracker_payments(
+    row_days, distribution_history, payment_events, included_positions, share_events,
+    position_market_symbols, period,
+):
+    """Match ex-dates before applying the visible window to broker dollars."""
+    import numpy as np
+
+    recorded = np.zeros(len(row_days))
+    replaced = {}
+    undated = []
+    resolved_dates = {}
+    period_start = _portfolio_event_date((period or {}).get("start_date"))
+    period_end = _portfolio_event_date((period or {}).get("end_date"))
+
+    def record(position, pay_date, day, amount, *, matched, match_only):
+        if matched:
+            replaced.setdefault(position, set()).add(day)
+            resolved_dates[(position, pay_date)] = day.isoformat()
+        elif match_only:
+            return
+        if (period_start and day < period_start) or (period_end and day > period_end):
+            return
+        # An in-period payment can post on a non-trading day after the final quote.
+        row = min(bisect.bisect_left(row_days, day), len(row_days) - 1)
+        recorded[row] += amount
+
+    for event in payment_events or ():
+        if not isinstance(event, dict):
+            continue
+        position = event.get("position_key")
+        if isinstance(position, list):
+            position = tuple(position)
+        if position not in included_positions:
+            continue
+        payment_date = _portfolio_event_date(event.get("payment_date"))
+        ex_date = _portfolio_event_date(event.get("ex_date"))
+        effective_date = ex_date or _portfolio_event_date(event.get("effective_date")) or payment_date
+        try:
+            amount = float(event.get("amount") or 0)
+        except (TypeError, ValueError):
+            continue
+        if effective_date is None or not math.isfinite(amount):
+            continue
+        match_only = event.get("match_only", False)
+        if ex_date is not None:
+            record(position, payment_date, ex_date, amount, matched=True, match_only=match_only)
+        else:
+            undated.append((payment_date or effective_date, position, amount, match_only))
+
+    positions_to_match = {position for _, position, _, _ in undated}
+    balances = {}
+    for day, position, _, delta in share_events:
+        if position not in positions_to_match:
+            continue
+        dates, shares = balances.setdefault(position, ([], []))
+        dates.append(day)
+        shares.append((shares[-1] if shares else 0.0) + delta)
+
+    market_events = {}
+
+    def candidates(position, payment_date):
+        symbol = position_market_symbols.get(position)
+        if symbol not in distribution_history.columns:
+            return ()
+        if symbol not in market_events:
+            amounts = distribution_history[symbol]
+            amounts = amounts[np.isfinite(amounts) & (amounts != 0)]
+            market_events[symbol] = (list(amounts.index.date), amounts.tolist())
+        dates, amounts = market_events[symbol]
+        first = bisect.bisect_left(dates, payment_date - _DISTRIBUTION_MATCH_LOOKBACK)
+        last = bisect.bisect_right(dates, payment_date)
+        return zip(reversed(dates[first:last]), reversed(amounts[first:last]))
+
+    unmatched = []
+    for payment_date, position, amount, match_only in sorted(undated, key=lambda item: item[0]):
+        taken = replaced.setdefault(position, set())
+        trade_dates, quantities = balances.get(position, ((), ()))
+        for ex_date, per_share in candidates(position, payment_date):
+            if ex_date in taken:
+                continue
+            prior = bisect.bisect_left(trade_dates, ex_date) - 1
+            shares = quantities[prior] if prior >= 0 else 0.0
+            expected = shares * per_share
+            # Market rates can be rounded to three decimals and broker cash to cents.
+            if shares > 0 and amount * expected > 0 and abs(amount - expected) <= 0.01 + shares * 0.0005:
+                record(position, payment_date, ex_date, amount, matched=True, match_only=match_only)
+                break
+        else:
+            if not match_only:
+                unmatched.append((payment_date, position, amount))
+
+    for payment_date, position, amount in unmatched:
+        # Keep the payment date when we cannot confirm the ex-date. Retain the
+        # closest-event fallback for broker amounts that differ from market history.
+        record(position, payment_date, payment_date, amount, matched=False, match_only=False)
+        taken = replaced[position]
+        candidate = next(
+            (day for day, _ in candidates(position, payment_date) if day >= row_days[0] and day not in taken),
+            None,
+        )
+        if candidate is not None:
+            taken.add(candidate)
+
+    replacement_rows = {
+        position: {bisect.bisect_left(row_days, day) for day in dates if row_days[0] <= day <= row_days[-1]}
+        for position, dates in replaced.items()
+    }
+    return recorded, replacement_rows, resolved_dates
 
 
 def _build_transaction_aware_portfolio_series(
@@ -2028,6 +2269,9 @@ def _build_transaction_aware_portfolio_series(
     actual_distribution_events=None,
     actual_distribution_covered_positions=None,
     actual_distribution_coverage=None,
+    distribution_match_history=None,
+    distribution_period=None,
+    include_distribution_details=False,
 ):
     """Build cash-flow-adjusted portfolio return indexes.
 
@@ -2048,6 +2292,9 @@ def _build_transaction_aware_portfolio_series(
         "market_value": [],
         "price_gain_dollar": 0.0,
         "distribution_dollar": 0.0,
+        "used_yahoo_in_broker_coverage": False,
+        "resolved_payment_dates": {},
+        "market_distribution_details": [],
         "total_gain_dollar": 0.0,
         "price_gain_dollar_series": [],
         "distribution_dollar_series": [],
@@ -2603,67 +2850,8 @@ def _build_transaction_aware_portfolio_series(
     # Sorted with the index, so a date range is two bisects instead of a walk
     # over every row for every payment and every position.
     row_days = [timestamp.date() for timestamp in prices.index]
-    actual_distributions_by_row = {}
-    actual_replacement_rows = {}
-    matched_market_rows = {}
-    for raw_event in actual_distribution_events or []:
-        if not isinstance(raw_event, dict):
-            continue
-        position_key = raw_event.get("position_key")
-        if isinstance(position_key, list):
-            position_key = tuple(position_key)
-        if position_key not in included_position_keys:
-            continue
-        payment_date = _portfolio_event_date(raw_event.get("payment_date"))
-        ex_date = _portfolio_event_date(raw_event.get("ex_date"))
-        effective_date = _portfolio_event_date(
-            raw_event.get("effective_date") or ex_date or payment_date
-        )
-        try:
-            amount = float(raw_event.get("amount") or 0)
-        except (TypeError, ValueError):
-            continue
-        if effective_date is None or not math.isfinite(amount):
-            continue
-        payment_timestamp = pd.Timestamp(effective_date)
-        if prices.index.tz is not None:
-            payment_timestamp = payment_timestamp.tz_localize(prices.index.tz)
-        market_row = int(prices.index.searchsorted(payment_timestamp, side="left"))
-        if market_row >= len(prices.index):
-            # Broker ledgers can post cash on a weekend/holiday after the final
-            # quote in the requested window. The final market observation is
-            # the only row that can represent that in-period cash event.
-            market_row = len(prices.index) - 1
-        actual_distributions_by_row[market_row] = (
-            actual_distributions_by_row.get(market_row, 0.0) + amount
-        )
-        actual_replacement_rows.setdefault(position_key, set()).add(market_row)
-
-        # A legacy broker row without ex-date still needs to replace (not add
-        # to) its corresponding Yahoo distribution. Match the most recent
-        # unmatched market event before payment, but keep the actual cash timed
-        # on payment date until an explicit ex-date is available.
-        if ex_date is None and payment_date is not None:
-            symbol_index = symbol_indexes.get(position_market_symbols.get(position_key))
-            if symbol_index is not None:
-                earliest = payment_date - datetime.timedelta(days=120)
-                already_matched = matched_market_rows.setdefault(position_key, set())
-                first_candidate = bisect.bisect_left(row_days, earliest)
-                last_candidate = bisect.bisect_right(row_days, payment_date) - 1
-                for candidate_index in range(last_candidate, first_candidate - 1, -1):
-                    if candidate_index in already_matched:
-                        continue
-                    market_distribution = distribution_matrix[candidate_index][symbol_index]
-                    if (
-                        np.isfinite(market_distribution)
-                        and abs(float(market_distribution)) > 1e-12
-                    ):
-                        already_matched.add(candidate_index)
-                        actual_replacement_rows.setdefault(position_key, set()).add(candidate_index)
-                        break
-
     use_resolved_distributions = bool(
-        covered_distribution_positions or actual_distributions_by_row
+        covered_distribution_positions or actual_distribution_events
     )
 
     # Shares held once each row's trades are in: by symbol always, and by
@@ -2754,9 +2942,9 @@ def _build_transaction_aware_portfolio_series(
     start_values[1:] = position_starts.sum(axis=1)
     end_price_values[1:] = (carried_shares * quotes[1:]).sum(axis=1)
 
+    used_yahoo_in_broker_coverage = False
+    resolved_payment_dates = {}
     recorded_cash = np.zeros(row_count)
-    for cash_row, cash in actual_distributions_by_row.items():
-        recorded_cash[cash_row] = cash
 
     def usable_on_both_days(matrix):
         return (
@@ -2765,22 +2953,36 @@ def _build_transaction_aware_portfolio_series(
         )
 
     if use_resolved_distributions:
-        # Actual broker cash replaces market-implied income only for the
-        # account-position it covers. Uncovered accounts holding the same
-        # ticker retain Yahoo's adjusted-return history. This makes Owner
-        # the sum of its source accounts instead of letting one member's
-        # payment history switch fallback off for every member.
+        matching_history = distributions
+        if distribution_match_history is not None and not distribution_match_history.empty:
+            earlier_actions = distribution_match_history.loc[
+                distribution_match_history.index.date < first_market_date,
+                distribution_match_history.columns.intersection(distributions.columns),
+            ]
+            matching_history = pd.concat([earlier_actions, distributions]).sort_index()
+        recorded_cash, replacement_rows, resolved_payment_dates = _reconcile_tracker_payments(
+            row_days, matching_history, actual_distribution_events,
+            included_position_keys, events, position_market_symbols, distribution_period,
+        )
+        # Coverage dates describe the broker's cash ledger. Explicit market
+        # actions can go ex inside that span and pay after it. Keep the broker
+        # basis for covered rows, then add unmatched per-share actions earned
+        # by this account on the ex-date.
         uses_actual_history = np.zeros(
             (len(position_indexes), row_count), dtype=bool,
         )
+        use_market_actions = np.zeros_like(uses_actual_history)
         for position_key, position_index in position_indexes.items():
             covered_rows = uses_actual_history[position_index]
             for start, end in coverage_dates_by_position.get(position_key, []):
                 first_row = 0 if start is None else bisect.bisect_left(row_days, start)
                 last_row = row_count if end is None else bisect.bisect_right(row_days, end)
                 covered_rows[first_row:last_row] = True
-            for replaced_row in actual_replacement_rows.get(position_key, ()):
+                if end is not None:
+                    use_market_actions[position_index, first_row:last_row] = True
+            for replaced_row in replacement_rows.get(position_key, ()):
                 covered_rows[replaced_row] = True
+                use_market_actions[position_index, replaced_row] = False
         on_broker_cash = uses_actual_history.T[1:]
 
         columns = np.maximum(position_columns[:-1], 0)
@@ -2800,6 +3002,9 @@ def _build_transaction_aware_portfolio_series(
         market_distributions = np.where(
             np.isfinite(market_distributions), market_distributions, 0.0,
         )
+        earned_distributions = shares * market_distributions
+        explicit_market_income = np.where(use_market_actions.T[1:], earned_distributions, 0.0)
+        used_yahoo_in_broker_coverage = bool(explicit_market_income.any())
         adjusted_both_days = for_positions(usable_on_both_days(adjusted_matrix))
         # Shares that are not earning are zero here, and zero times a missing
         # quote is not a number until the last line masks it out.
@@ -2812,10 +3017,10 @@ def _build_transaction_aware_portfolio_series(
                 shares * (current_prices + market_distributions),
             )
             position_ends = np.where(
-                on_broker_cash, shares * current_prices, market_ends,
+                on_broker_cash, shares * current_prices + explicit_market_income, market_ends,
             )
         distribution_values[1:] = recorded_cash[1:] + np.where(
-            on_broker_cash, 0.0, shares * market_distributions,
+            on_broker_cash, explicit_market_income, earned_distributions,
         ).sum(axis=1)
         end_total_values[1:] = recorded_cash[1:] + np.where(
             earning, position_ends, 0.0,
@@ -2877,13 +3082,20 @@ def _build_transaction_aware_portfolio_series(
     ))
     price_gain_dollar = float(price_gain_running[-1])
     distribution_dollar = float(distribution_running[-1])
+    market_distribution_details = []
+    if include_distribution_details:
+        market_income = np.where(earning_rows, distribution_values - recorded_cash, 0.0)
+        market_distribution_details = [
+            {"ex_date": row_days[row].isoformat(), "amount": float(market_income[row])}
+            for row in np.flatnonzero(np.abs(market_income) > 1e-12)
+        ]
     dollar_rows = plotted_rows.copy()
     if use_resolved_distributions:
         dollar_rows[opening_row + 1:] |= recorded_cash[opening_row + 1:] != 0
 
     def plotted(values, shown_rows):
         return [
-            round(value, 4) if shown else None
+            round(value, 8) if shown else None
             for value, shown in zip(values.tolist(), shown_rows.tolist())
         ]
 
@@ -2949,6 +3161,9 @@ def _build_transaction_aware_portfolio_series(
         "market_value": market_values,
         "price_gain_dollar": round(price_gain_dollar, 4),
         "distribution_dollar": round(distribution_dollar, 4),
+        "used_yahoo_in_broker_coverage": used_yahoo_in_broker_coverage,
+        "resolved_payment_dates": resolved_payment_dates,
+        "market_distribution_details": market_distribution_details,
         "total_gain_dollar": round(price_gain_dollar + distribution_dollar, 4),
         "price_gain_dollar_series": price_gain_dollar_series,
         "distribution_dollar_series": distribution_dollar_series,
@@ -3008,9 +3223,9 @@ def _portfolio_period_metrics(series_result):
         "price_return_dollar": float(series_result.get("price_gain_dollar") or 0),
         "distribution_dollar": float(series_result.get("distribution_dollar") or 0),
         "total_return_dollar": float(series_result.get("total_gain_dollar") or 0),
-        "price_return_pct": round(price_end - 100, 4) if price_end is not None else None,
-        "pricediv_return_pct": round(pricediv_end - 100, 4) if pricediv_end is not None else None,
-        "total_return_pct": round(total_end - 100, 4) if total_end is not None else None,
+        "price_return_pct": round(price_end - 100, 8) if price_end is not None else None,
+        "pricediv_return_pct": round(pricediv_end - 100, 8) if pricediv_end is not None else None,
+        "total_return_pct": round(total_end - 100, 8) if total_end is not None else None,
         "transaction_count": int(series_result.get("transaction_count") or 0),
         "fallback_positions": int(series_result.get("fallback_positions") or 0),
         "inferred_opening_positions": int(series_result.get("inferred_opening_positions") or 0),
@@ -3356,7 +3571,7 @@ def _portfolio_irr_payload(conn, profile_ids, as_of_date=None, excluded_tickers=
 
     return {
         "irr": round(irr, 8) if irr is not None else None,
-        "irr_pct": round(irr * 100.0, 4) if irr is not None else None,
+        "irr_pct": round(irr * 100.0, 8) if irr is not None else None,
         "as_of_date": as_of.isoformat(),
         "start_date": valid_dates[0].isoformat() if valid_dates else None,
         "end_date": valid_dates[-1].isoformat() if valid_dates else None,
@@ -4376,6 +4591,33 @@ def _cash_flow_item_result(conn, row):
         if payment:
             item["paid"] = True
             item["paid_at"] = payment["paid_at"]
+    item["payment_history"] = []
+    item["overdue_due_dates"] = []
+    if row["kind"] == "expense":
+        payments = conn.execute(
+            """SELECT due_date, paid_at
+               FROM cash_flow_item_payments
+               WHERE item_id = ?
+               ORDER BY due_date DESC""",
+            (row["id"],),
+        ).fetchall()
+        item["payment_history"] = [
+            {"due_date": p["due_date"], "paid_at": p["paid_at"]}
+            for p in payments[:12]
+        ]
+        # Only bills the user already tracks can be overdue: a past due date
+        # counts once a payment has been recorded for this bill before it.
+        # Otherwise every bill would light up the first time someone opens the
+        # screen without ever having used the checklist.
+        if row["active"] and payments:
+            paid_dates = {p["due_date"] for p in payments}
+            first_tracked = min(paid_dates)
+            item["overdue_due_dates"] = [
+                value.isoformat()
+                for value in _cash_flow_past_due_dates(row)
+                if value.isoformat() > first_tracked
+                and value.isoformat() not in paid_dates
+            ]
     return item
 
 
@@ -4815,8 +5057,8 @@ def _cash_flow_insert_item(conn, plan_id, item, carry_group_id=None):
         """INSERT INTO cash_flow_items
            (carry_group_id, plan_id, kind, name, category, amount_cents, frequency,
             start_date, end_date, due_date, pay_date, essential, tax_rate_pct,
-            annual_change_pct, notes, active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            medicare_deduction_cents, annual_change_pct, notes, active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             carry_group_id,
             plan_id,
@@ -4831,6 +5073,7 @@ def _cash_flow_insert_item(conn, plan_id, item, carry_group_id=None):
             item["pay_date"],
             item["essential"],
             item["tax_rate_pct"],
+            item["medicare_deduction_cents"],
             item["annual_change_pct"],
             item["notes"],
             item["active"],
@@ -5002,8 +5245,8 @@ def cash_flow_item_detail(item_id):
                SET kind = ?, name = ?, category = ?, amount_cents = ?,
                    frequency = ?, start_date = ?, end_date = ?, due_date = ?,
                    pay_date = ?, essential = ?, tax_rate_pct = ?,
-                   annual_change_pct = ?, notes = ?, active = ?,
-                   updated_at = CURRENT_TIMESTAMP
+                   medicare_deduction_cents = ?, annual_change_pct = ?, notes = ?,
+                   active = ?, updated_at = CURRENT_TIMESTAMP
                WHERE id = ?""",
             (
                 item["kind"],
@@ -5017,6 +5260,7 @@ def cash_flow_item_detail(item_id):
                 item["pay_date"],
                 item["essential"],
                 item["tax_rate_pct"],
+                item["medicare_deduction_cents"],
                 item["annual_change_pct"],
                 item["notes"],
                 item["active"],
@@ -5228,7 +5472,8 @@ def cash_flow_item_payment(item_id, due_date):
         conn.close()
         return jsonify(error="Cash-flow item not found."), 404
     schedule = _next_cash_flow_bill(row)
-    if schedule["due_date"] != due_date:
+    past_due = {value.isoformat() for value in _cash_flow_past_due_dates(row)}
+    if schedule["due_date"] != due_date and due_date not in past_due:
         conn.close()
         return jsonify(error="This bill has rolled to a new due date. Refresh and try again."), 409
     data = request.get_json(silent=True) or {}
@@ -5475,30 +5720,7 @@ def cash_flow_import():
                 skipped += 1
                 continue
             existing.add(signature)
-            cur = conn.execute(
-                """INSERT INTO cash_flow_items
-                   (plan_id, kind, name, category, amount_cents, frequency,
-                    start_date, end_date, due_date, pay_date, essential,
-                    tax_rate_pct, annual_change_pct, notes, active)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    plan["id"],
-                    record["kind"],
-                    record["name"],
-                    record["category"],
-                    record["amount_cents"],
-                    record["frequency"],
-                    record["start_date"],
-                    record["end_date"],
-                    record["due_date"],
-                    record["pay_date"],
-                    record["essential"],
-                    record["tax_rate_pct"],
-                    record["annual_change_pct"],
-                    record["notes"],
-                    record["active"],
-                ),
-            )
+            cur = _cash_flow_insert_item(conn, plan["id"], record)
             item_id = cur.lastrowid
             imported += 1
             for override in record["month_overrides"]:
@@ -5609,6 +5831,10 @@ def cash_flow_summary():
     average_income = sum(
         row["additional_income_net"] for row in level_series
     ) / len(level_series)
+    average_essential = sum(
+        row["essential_expenses"] for row in level_series
+    ) / len(level_series)
+    essential_gap = total_spendable - current["essential_expenses"]
     result = {
         **current,
         "plan": _serialize_cash_flow_plan(plan, conn),
@@ -5629,6 +5855,41 @@ def cash_flow_summary():
         "normalized_portfolio_required": round(
             max(0.0, average_expenses - average_income), 2
         ),
+        "essential_surplus_shortfall": round(essential_gap, 2),
+        "essential_coverage_ratio": (
+            round(total_spendable / current["essential_expenses"], 4)
+            if current["essential_expenses"] > 0
+            else None
+        ),
+        "essential_covered": essential_gap >= -0.005,
+        "normalized_essential_expenses": round(average_essential, 2),
+        "normalized_essential_portfolio_required": round(
+            max(0.0, average_essential - average_income), 2
+        ),
+        "normalized_additional_income_net": round(average_income, 2),
+        # Twelve months starting at the viewed month, for the look-ahead chart
+        # and the category breakdown.
+        "outlook": [
+            {
+                "month": row["month"],
+                "expenses": row["expenses"],
+                "essential_expenses": row["essential_expenses"],
+                "additional_income_gross": row["additional_income_gross"],
+                "additional_income_net": row["additional_income_net"],
+                "items": [
+                    {
+                        "id": entry["id"],
+                        "kind": entry["kind"],
+                        "name": entry["name"],
+                        "category": entry["category"],
+                        "essential": entry["essential"],
+                        "amount": entry["amount"],
+                    }
+                    for entry in row["items"]
+                ],
+            }
+            for row in series
+        ],
     }
     conn.commit()
     conn.close()
@@ -5679,6 +5940,7 @@ def cash_flow_simulate():
     try:
         start_month = _cash_flow_month_or_current(data.get("start_month"))
         horizon = int(data.get("horizon_years", settings["horizon_years"]))
+        essentials_only = bool(data.get("essentials_only"))
     except (TypeError, ValueError) as exc:
         conn.close()
         return jsonify(error=str(exc)), 400
@@ -5704,6 +5966,7 @@ def cash_flow_simulate():
                     surplus_mode=settings["surplus_mode"],
                     scenario=scenario,
                     include_additional_income=include_income,
+                    essentials_only=essentials_only,
                 )
             )
     scenario_assumptions = {
@@ -5726,6 +5989,7 @@ def cash_flow_simulate():
         settings=settings,
         start_month=start_month,
         horizon_years=horizon,
+        essentials_only=essentials_only,
         portfolio=portfolio_public,
         scenario_assumptions=scenario_assumptions,
         results=results,
@@ -9455,8 +9719,8 @@ def _recompute_position_income_fields(
         (
             round(annual, 2),
             round(monthly, 2),
-            round(yoc, 4),
-            round(cur_yield, 4),
+            round(yoc, 8),
+            round(cur_yield, 8),
             round(current_month_income, 2),
             dividend_paid,
             ticker,
@@ -17164,7 +17428,7 @@ def _div_calc_growth_pct(divs, freq_code):
     # growth rates. Keep the editable calculator default conservative.
     if abs(cagr) > 0.50:
         return 0.0
-    return round(cagr * 100.0, 4)
+    return round(cagr * 100.0, 8)
 
 
 def _div_calc_yield_option(key, label, value, source, note=None, annual_dividend=None):
@@ -17177,7 +17441,7 @@ def _div_calc_yield_option(key, label, value, source, note=None, annual_dividend
     option = {
         "key": key,
         "label": label,
-        "yield_pct": round(value, 4),
+        "yield_pct": round(value, 8),
         "source": source,
         "note": note or "",
     }
@@ -17361,7 +17625,7 @@ def dividend_calc_lookup(ticker):
             if info_yield:
                 try:
                     iy = float(info_yield)
-                    yield_pct = round(iy * (100.0 if iy <= 1 else 1.0), 4)
+                    yield_pct = round(iy * (100.0 if iy <= 1 else 1.0), 8)
                     yield_source = "quote_yield"
                 except (TypeError, ValueError):
                     pass
@@ -17806,8 +18070,8 @@ def _build_repair_metrics_from_series(
         "div": round(latest_per_share, 6) if latest_per_share is not None else None,
         "estim_payment_per_year": round(annual_estimate, 2) if annual_estimate > 0 else None,
         "approx_monthly_income": round(monthly_estimate, 2) if monthly_estimate > 0 else None,
-        "annual_yield_on_cost": round(yoc, 4) if annual_estimate > 0 else None,
-        "current_annual_yield": round(cur_yield, 4) if annual_estimate > 0 else None,
+        "annual_yield_on_cost": round(yoc, 8) if annual_estimate > 0 else None,
+        "current_annual_yield": round(cur_yield, 8) if annual_estimate > 0 else None,
         "div_frequency": inferred_freq,
     }
 
@@ -17912,8 +18176,8 @@ def _build_repair_metadata_from_snapshot(holding, snapshot):
         "div_frequency": freq,
         "estim_payment_per_year": round(annual_cash, 2) if annual_cash > 0 else 0,
         "approx_monthly_income": round(annual_cash / 12.0, 2) if annual_cash > 0 else 0,
-        "annual_yield_on_cost": round(annual_cash / purchase_value, 4) if annual_cash > 0 and purchase_value > 0 else 0,
-        "current_annual_yield": round(annual_cash / current_value, 4) if annual_cash > 0 and current_value > 0 else 0,
+        "annual_yield_on_cost": round(annual_cash / purchase_value, 8) if annual_cash > 0 and purchase_value > 0 else 0,
+        "current_annual_yield": round(annual_cash / current_value, 8) if annual_cash > 0 and current_value > 0 else 0,
     }
 
 
@@ -31235,7 +31499,7 @@ def _build_nav_coverage_payload(ticker_info, cache_key=None, use_cache=True):
             benchmark_return = (bench_end - bench_start) / bench_start
 
             numerator = _nav_erosion_numerator(fund_return, benchmark_return)
-            coverage = round(numerator / ttm_dist_yield, 4) if ttm_dist_yield > 0 and numerator is not None else None
+            coverage = round(numerator / ttm_dist_yield, 8) if ttm_dist_yield > 0 and numerator is not None else None
             price_change_pct = fund_return * 100
             relative_drag_pct = max(0.0, (benchmark_return - fund_return) * 100.0)
             severity = _nav_erosion_from_adjusted_ratio(
@@ -31301,7 +31565,7 @@ def _build_nav_coverage_payload(ticker_info, cache_key=None, use_cache=True):
         len(unpriced) * 2 >= len(attempted)
     )
 
-    agg_coverage = round(total_price_return_dollars / total_dist_dollars, 4) if total_dist_dollars > 0 else None
+    agg_coverage = round(total_price_return_dollars / total_dist_dollars, 8) if total_dist_dollars > 0 else None
     aggregate_severity = _nav_aggregate_severity(agg_coverage, results, **bands)
     aggregate_accounting = _nav_accounting_rates(
         accounting_start_nav_dollars,
@@ -34601,7 +34865,16 @@ def _research_with_yahoo_beta_fallback(profile, info):
 def _research_window_return(series, start_dt, annualize=False):
     if series is None or series.empty:
         return None
-    window = series.loc[series.index >= pd.Timestamp(start_dt)].dropna()
+    # A window's return is measured from the close held going into it: the
+    # last close on or before its start, as the comparer charts and
+    # StockAnalysis do. Starting at the first close after it dropped the
+    # window's first session (YTD from the Jan 2 close read COWS +25.58%
+    # against +26.26% from Dec 31). A start before the first observation
+    # (inception) still begins at that observation.
+    start = pd.Timestamp(start_dt)
+    clean = series.dropna()
+    prior = clean.loc[clean.index <= start]
+    window = clean.loc[clean.index >= prior.index[-1]] if len(prior) else clean.loc[clean.index >= start]
     if len(window) < 2:
         return None
     base = float(window.iloc[0])
@@ -36059,7 +36332,7 @@ def security_research(kind, ticker):
     try:
         price_val = response.get("price")
         if ttm_dividend and price_val:
-            response["dividend_yield_pct"] = round(float(ttm_dividend) / float(price_val) * 100, 4)
+            response["dividend_yield_pct"] = round(float(ttm_dividend) / float(price_val) * 100, 8)
     except Exception:
         pass
     if response["dividend_yield_pct"] is None:
@@ -37197,7 +37470,7 @@ def _nav_adjusted_erosion_ratio(close, divs_series, benchmark_close):
         numerator = _nav_erosion_numerator(fund_return, benchmark_return)
         if numerator is None:
             return None
-        ratio = round(numerator / ttm_dist_yield, 4)
+        ratio = round(numerator / ttm_dist_yield, 8)
         return ratio
     except Exception:
         return None
@@ -39112,21 +39385,30 @@ _DIVIDEND_ANALYSIS_SUMMED = (
 def _combine_dividend_analysis_rows(rows):
     """One Dividend Analysis row per ticker across an aggregate's accounts.
 
-    Money and shares are summed. Yield on cost and paid-for-itself are
-    recomputed from the summed income and cost, so they weight each account
-    by what was paid rather than averaging percentages. Everything else
-    (description, schedule, DRIP flag, per-share dividend, price, current
-    yield) comes from the account holding the most of the ticker.
+    Money and shares are summed. A sum stays empty when no account has a
+    value for it, as a single account's row would be (a holding that has
+    never paid has no dividends received, not $0). Yield on cost and
+    paid-for-itself are recomputed from the summed income and cost, so they
+    weight each account by what was paid rather than averaging percentages.
+    Everything else (description, schedule, DRIP flag, per-share dividend,
+    price, current yield) comes from the account holding the most of the
+    ticker.
     """
     def num(value):
         try:
             number = float(value)
         except (TypeError, ValueError):
-            return 0.0
-        return number if math.isfinite(number) else 0.0
+            return None
+        return number if math.isfinite(number) else None
+
+    def add(total, value):
+        value = num(value)
+        if value is None:
+            return total
+        return value if total is None else total + value
 
     combined = {}
-    for row in sorted(rows, key=lambda r: num(r.get("current_value")), reverse=True):
+    for row in sorted(rows, key=lambda r: num(r.get("current_value")) or 0.0, reverse=True):
         ticker = row.get("ticker")
         merged = combined.get(ticker)
         if merged is None:
@@ -39135,17 +39417,18 @@ def _combine_dividend_analysis_rows(rows):
                 merged[key] = num(row.get(key))
             continue
         for key in _DIVIDEND_ANALYSIS_SUMMED:
-            merged[key] += num(row.get(key))
+            merged[key] = add(merged[key], row.get(key))
         for key, value in row.items():
             if key not in _DIVIDEND_ANALYSIS_SUMMED and merged.get(key) in (None, "") and value not in (None, ""):
                 merged[key] = value
 
     for merged in combined.values():
-        cost = merged["purchase_value"]
-        merged["annual_yield_on_cost"] = merged["estim_payment_per_year"] / cost if cost > 0 else 0
-        merged["paid_for_itself"] = merged["total_divs_received"] / cost if cost > 0 else 0
+        cost = merged["purchase_value"] or 0.0
+        merged["annual_yield_on_cost"] = (merged["estim_payment_per_year"] or 0.0) / cost if cost > 0 else 0
+        merged["paid_for_itself"] = (merged["total_divs_received"] or 0.0) / cost if cost > 0 else 0
 
-    return sorted(combined.values(), key=lambda r: (-r["total_divs_received"], str(r.get("ticker") or "")))
+    return sorted(combined.values(),
+                  key=lambda r: (-(r["total_divs_received"] or 0.0), str(r.get("ticker") or "")))
 
 
 def _combined_subcategory_ticker_set(subs_by_category, assignments, sub_ids):
@@ -41351,7 +41634,7 @@ def _accumulation_compare_snapshot_payload(source_id, name, snapshot, source_typ
         if value <= 0:
             continue
         annual_income = max(0.0, float(row.get("annual_income") or 0))
-        current_yield_pct = round(annual_income / value * 100.0, 4)
+        current_yield_pct = round(annual_income / value * 100.0, 8)
         # The style-specific rule waits for the run, where the style is known.
         scenario_type = refine_scenario_type(
             row.get("scenario_type") or "other", current_yield_pct
@@ -41954,7 +42237,8 @@ def total_return_distributions(ticker):
     # The open-positions row counts cash paid to the accounts that still hold
     # the ticker. In Owner or an aggregate, an account that has sold out of it
     # keeps its cash with its own closed position.
-    open_view = request.args.get("view", "").strip().lower() == "open"
+    view = request.args.get("view", "").strip().lower()
+    open_view = view == "open"
     row_source = request.args.get("row_source", "").strip()
     try:
         row_total = float(request.args.get("row_total", ""))
@@ -42003,13 +42287,30 @@ def total_return_distributions(ticker):
     finally:
         conn.close()
 
+    detail = _total_return_charts(ticker, detail_open_only=open_view) if view != "realized" else None
+    replays = detail["results"] if isinstance(detail, dict) else []
+    resolved_dates = {}
+    market_distributions = {}
+    if replays:
+        start_date = detail["period"]["start_date"]
+        end_date = detail["period"]["end_date"]
+    for replay in replays:
+        resolved_dates.update(replay["resolved_payment_dates"])
+        for event in replay["market_distribution_details"]:
+            day = event["ex_date"]
+            market_distributions[day] = market_distributions.get(day, 0.0) + event["amount"]
+
     payments = []
     counted_total = 0.0
     excluded_total = 0.0
     for raw in rows:
         row = dict(raw)
         day = str(row.get("payment_date") or "")[:10]
-        ex_date = str(row.get("ex_date") or "")[:10] or None
+        position = (row.get("profile_id"), ticker)
+        ex_date = (
+            str(row.get("ex_date") or "")[:10]
+            or resolved_dates.get((position, _portfolio_event_date(day)))
+        )
         performance_day = ex_date or day
         source = str(row.get("source") or "").strip()
         try:
@@ -42044,15 +42345,23 @@ def total_return_distributions(ticker):
         })
 
     recorded_counted_total = counted_total
-    estimated_total = 0.0
-    # The selected-period row is calculated by the transaction-aware market
-    # replay. For an account-position with incomplete broker history, that
-    # replay fills the uncovered span from Yahoo's distribution history. The
-    # ledger query above cannot enumerate those dollars, so carry the exact
-    # clicked row total into this audit response and show the difference as an
-    # explicit aggregate estimate instead of presenting a smaller total as if
-    # it explained the row.
-    if row_total is not None and "yahoo" in row_source.lower():
+    estimated_total = sum(market_distributions.values())
+    counted_total += estimated_total
+    for day, amount in sorted(market_distributions.items()):
+        payments.append({
+            "payment_date": None,
+            "ex_date": day,
+            "performance_date": day,
+            "amount": round(amount, 4),
+            "source": "Yahoo market history estimate",
+            "account": None,
+            "notes": "Distribution on shares held at the ex-date.",
+            "counted": True,
+            "estimated": True,
+            "excluded_reason": None,
+        })
+    # Keep the aggregate estimate for older callers that send a row value.
+    if not market_distributions and row_total is not None and "yahoo" in row_source.lower():
         estimate = row_total - recorded_counted_total
         if estimate > 0.00005:
             estimated_total = estimate
@@ -42090,13 +42399,17 @@ def total_return_distributions(ticker):
 
 @app.route("/api/total-return/charts", methods=["GET"])
 def total_return_charts():
+    return _total_return_charts()
+
+
+def _total_return_charts(distribution_ticker=None, detail_open_only=True):
     """Period-aware holding and portfolio performance for the dashboard."""
     import math, json, warnings, traceback
     import plotly.graph_objects as go
     import plotly.utils
     warnings.filterwarnings("ignore")
 
-    period = request.args.get("period", "1y")
+    period = request.args.get("period", "ytd" if distribution_ticker else "1y")
     custom_start = request.args.get("start_date", "").strip()
     custom_end = request.args.get("end_date", "").strip()
     compare = request.args.get("compare", "").strip()
@@ -42123,9 +42436,12 @@ def total_return_charts():
         position_profile_ids,
     ).fetchall()
     holding_records = [dict(row) for row in rows]
-    df = pd.DataFrame(holding_records)
+    df = pd.DataFrame(holding_records, columns=(
+        "ticker", "profile_id", "description", "classification_type", "purchase_value",
+        "current_value", "quantity", "purchase_date", "import_date",
+    ))
 
-    if df.empty:
+    if df.empty and not distribution_ticker:
         conn.close()
         return jsonify({"error": "No portfolio data"}), 404
 
@@ -42176,7 +42492,7 @@ def total_return_charts():
         cat_names = [c["name"] for c in cats if str(c["id"]) in cat_ids]
         df = df[df["category_name"].isin(cat_names) | df["ticker"].isin(sub_tickers)]
 
-    if df.empty:
+    if df.empty and not distribution_ticker:
         conn.close()
         return jsonify({"error": "No holdings in selected categories"}), 404
 
@@ -42249,7 +42565,7 @@ def total_return_charts():
         tuple(sub_ids),
         db_signature,
     )
-    cached_payload = _cache_get(
+    cached_payload = None if distribution_ticker else _cache_get(
         _TOTAL_RETURN_DASHBOARD_CACHE,
         cache_key,
         _TOTAL_RETURN_DASHBOARD_TTL_SEC,
@@ -42276,8 +42592,7 @@ def total_return_charts():
     payment_covered_positions = payment_policy["covered_positions"]
     payment_fully_covered_positions = payment_policy["fully_covered_positions"]
     payment_coverage = payment_policy["coverage_by_position"]
-    payment_events = payment_policy["events"]
-    period_payment_totals = payment_policy["totals_by_position"]
+    payment_events = payment_policy["replay_events"]
     payment_sources = set(payment_policy["sources"])
 
     for raw_row in historical_transaction_records:
@@ -42317,9 +42632,12 @@ def total_return_charts():
             _yahoo_symbol_for_ticker(ticker) or ticker for ticker in tickers_list
         ] + extra))
 
-        raw = _total_return_market_download(
-            " ".join(all_dl), **period_range["yf_kwargs"],
-            progress=False, auto_adjust=False, actions=True,
+        if distribution_ticker:
+            detail_symbol = _yahoo_symbol_for_ticker(distribution_ticker) or distribution_ticker
+            if detail_symbol not in all_dl:
+                all_dl.append(detail_symbol)
+        raw, distribution_match_history = _tracker_market_window(
+            _total_return_market_download, all_dl, period_range, payment_events,
         )
 
         if raw.empty or "Close" not in (raw.columns.get_level_values(0) if isinstance(raw.columns, pd.MultiIndex) else raw.columns):
@@ -42415,30 +42733,43 @@ def total_return_charts():
                 actual_distribution_events=payment_events,
                 actual_distribution_covered_positions=payment_covered_positions,
                 actual_distribution_coverage=payment_coverage,
+                distribution_match_history=distribution_match_history,
+                distribution_period=period_range,
+                include_distribution_details=bool(distribution_ticker),
             )
             ticker_result_cache[cache_key] = result
             return result
 
+        if distribution_ticker:
+            opened = open_positions_by_ticker.get(distribution_ticker, set())
+            closed = historical_positions_by_ticker.get(distribution_ticker, set()) - opened
+            results = [ticker_result_for(distribution_ticker)] if opened else []
+            if not detail_open_only and closed:
+                results.append(ticker_result_for(distribution_ticker, open_only=False, positions=closed))
+            return {
+                "results": [result for result in results if result is not None],
+                "period": period_range,
+            }
+
         def position_distributions(ticker, positions, open_only):
-            """Period cash for some of one ticker's positions.
+            """Period distributions for some of one ticker's positions.
 
             Returns (dollars, used broker history, used the Yahoo fallback).
-            The shared replay now resolves this date by date: broker cash wins
-            inside imported coverage spans and Yahoo fills dates outside them.
+            The replay pairs recorded cash with ex-date actions and uses Yahoo
+            for market distributions the broker has yet to report.
             """
             ticker_result = ticker_result_for(
                 ticker,
                 open_only=open_only,
                 positions=positions if positions else None,
             )
-            ticker_metrics = (
-                _portfolio_period_metrics(ticker_result)
-                if ticker_result is not None
-                else None
-            )
-            total = float(ticker_metrics.get("distribution_dollar") or 0) if ticker_metrics else 0.0
+            ticker_result = ticker_result or {}
+            total = float(ticker_result.get("distribution_dollar") or 0)
             used_broker = bool(positions & payment_covered_positions)
-            used_fallback = bool(positions - payment_fully_covered_positions) if positions else True
+            used_fallback = (
+                not positions or bool(positions - payment_fully_covered_positions)
+                or ticker_result.get("used_yahoo_in_broker_coverage", False)
+            )
             return total, used_broker, used_fallback
 
         performance_rows = []
@@ -42476,23 +42807,21 @@ def total_return_charts():
             if broker_history:
                 metrics["distribution_dollar"] = round(distribution, 4)
                 metrics["distribution_source"] = "Broker payment history" + (
-                    " with Yahoo market history outside complete broker coverage"
+                    " with Yahoo ex-date distributions"
                     if yahoo_fallback else ""
                 )
             else:
                 metrics["distribution_source"] = "Yahoo market history"
-            # Cash the ticker paid in the range to accounts in this view that
-            # no longer hold it. It belongs to their closed positions, not to
-            # this row; the by-ticker table needs it to count the range's cash
-            # once. Always zero for a single account.
+            # The by-ticker table also counts distributions earned in accounts
+            # that no longer hold this ticker.
             closed_positions = (
                 historical_positions_by_ticker.get(accounting_ticker, set())
                 - open_positions
             )
-            metrics["closed_account_distribution_dollar"] = round(
-                sum(period_payment_totals.get(position, 0) for position in closed_positions),
-                4,
-            )
+            closed_distribution = position_distributions(
+                accounting_ticker, closed_positions, open_only=False,
+            )[0] if closed_positions else 0.0
+            metrics["closed_account_distribution_dollar"] = round(closed_distribution, 4)
             metrics["total_return_dollar"] = round(
                 float(metrics.get("price_return_dollar") or 0)
                 + float(metrics.get("distribution_dollar") or 0),
@@ -42525,6 +42854,8 @@ def total_return_charts():
             actual_distribution_events=payment_events,
             actual_distribution_covered_positions=payment_covered_positions,
             actual_distribution_coverage=payment_coverage,
+            distribution_match_history=distribution_match_history,
+            distribution_period=period_range,
         )
         open_position_result = _build_transaction_aware_portfolio_series(
             close,
@@ -42537,6 +42868,8 @@ def total_return_charts():
             actual_distribution_events=payment_events,
             actual_distribution_covered_positions=payment_covered_positions,
             actual_distribution_coverage=payment_coverage,
+            distribution_match_history=distribution_match_history,
+            distribution_period=period_range,
         )
         portfolio_metrics = _portfolio_period_metrics(portfolio_result)
         open_position_metrics = _portfolio_period_metrics(open_position_result)
@@ -42624,7 +42957,7 @@ def total_return_charts():
         if "SPY" in market_total.columns:
             spy_series = pd.to_numeric(market_total["SPY"], errors="coerce").dropna()
             if len(spy_series) >= 2 and float(spy_series.iloc[0]) != 0:
-                spy_ret = round((float(spy_series.iloc[-1]) / float(spy_series.iloc[0]) - 1) * 100, 4)
+                spy_ret = round((float(spy_series.iloc[-1]) / float(spy_series.iloc[0]) - 1) * 100, 8)
                 spy_actual_start = pd.Timestamp(spy_series.index[0]).date().isoformat()
                 spy_actual_end = pd.Timestamp(spy_series.index[-1]).date().isoformat()
 
@@ -42968,7 +43301,13 @@ def total_return_compare():
             price_series[t] = [_clean(v) for v in price_norm]
             d = divs[market_symbol].reindex(close.index).fillna(0) if market_symbol in divs.columns else pd.Series(0, index=close.index)
             cg = cap_gains[market_symbol].reindex(close.index).fillna(0) if market_symbol in cap_gains.columns else pd.Series(0, index=close.index)
-            pricediv_norm = ((c + (d + cg).cumsum()) / base * 100)
+            # The base close is the baseline already held going into the
+            # window, so cash paid on (or before) it is not window income —
+            # the same rule as the adjusted-close total line and the owned
+            # replay. Counting it put HCOW's 7D Price + Divs at +1.83% when
+            # the Nov 27 ex-date close was the anchor (price and total +1.01%).
+            flows = (d + cg).where(close.index > valid_close.index[0], 0)
+            pricediv_norm = ((c + flows.cumsum()) / base * 100)
             pricediv_series[t] = [_clean(v) for v in pricediv_norm]
 
             # Total return: prefer adjusted close because it captures reinvested
@@ -44705,7 +45044,7 @@ def growth_data():
     payment_covered_positions = payment_policy["covered_positions"]
     payment_fully_covered_positions = payment_policy["fully_covered_positions"]
     payment_coverage = payment_policy["coverage_by_position"]
-    payment_events = payment_policy["events"]
+    payment_events = payment_policy["replay_events"]
     quantities = {
         ticker: sum(
             float(row["quantity"] or 0)
@@ -44729,12 +45068,8 @@ def growth_data():
     yahoo_symbols = list(dict.fromkeys(yahoo_by_symbol.values()))
 
     try:
-        raw = _chunked_yf_download(
-            " ".join(yahoo_symbols),
-            **period_range["yf_kwargs"],
-            auto_adjust=False,
-            actions=True,
-            progress=False,
+        raw, distribution_match_history = _tracker_market_window(
+            _chunked_yf_download, yahoo_symbols, period_range, payment_events,
         )
         if raw.empty:
             return jsonify({"error": "No price data"}), 500
@@ -44782,6 +45117,12 @@ def growth_data():
     # above. Reindexing them to the short price window would discard an older
     # split and reintroduce the historical-share/current-price unit mismatch.
     splits_by_ticker = pd.DataFrame(index=stock_splits.index)
+    if distribution_match_history is not None:
+        distribution_match_history = pd.DataFrame({
+            symbol: distribution_match_history[yahoo_symbol]
+            for symbol, yahoo_symbol in yahoo_by_symbol.items()
+            if yahoo_symbol in distribution_match_history.columns
+        })
     for symbol, yahoo_symbol in yahoo_by_symbol.items():
         if yahoo_symbol not in close.columns:
             continue
@@ -44861,6 +45202,8 @@ def growth_data():
         actual_distribution_events=payment_events,
         actual_distribution_covered_positions=payment_covered_positions,
         actual_distribution_coverage=payment_coverage,
+        distribution_match_history=distribution_match_history,
+        distribution_period=period_range,
     )
     canonical_metrics = _portfolio_period_metrics(canonical_result)
     if canonical_metrics is not None:
@@ -44869,6 +45212,7 @@ def growth_data():
             canonical_transactions,
             canonical_holdings,
             payment_fully_covered_positions,
+            canonical_result["used_yahoo_in_broker_coverage"],
         )
         canonical_metrics["payment_sources"] = payment_policy["sources"]
     # Keep the same two explicit scopes exposed by Total Return. The canonical
@@ -44886,6 +45230,8 @@ def growth_data():
         actual_distribution_events=payment_events,
         actual_distribution_covered_positions=payment_covered_positions,
         actual_distribution_coverage=payment_coverage,
+        distribution_match_history=distribution_match_history,
+        distribution_period=period_range,
     )
     open_position_metrics = _portfolio_period_metrics(open_position_result)
     if open_position_metrics is not None:
@@ -44894,6 +45240,7 @@ def growth_data():
             open_position_transactions,
             canonical_holdings,
             payment_fully_covered_positions,
+            open_position_result["used_yahoo_in_broker_coverage"],
         )
         open_position_metrics["payment_sources"] = payment_policy["sources"]
     canonical_indexes = [
@@ -44949,6 +45296,8 @@ def growth_data():
             actual_distribution_events=payment_events,
             actual_distribution_covered_positions=payment_covered_positions,
             actual_distribution_coverage=payment_coverage,
+            distribution_match_history=distribution_match_history,
+            distribution_period=period_range,
         )
         ticker_metrics = _portfolio_period_metrics(ticker_result)
         ticker_returns.append({
@@ -45212,7 +45561,7 @@ _ETF_SCREEN_INTRADAY_TTL_SEC = 2 * 60
 _ETF_SCREEN_EXCHANGE_TZ = "America/New_York"
 
 
-def _etf_screen_intraday_series(intraday_close, daily_close=None, daily_divs=None, sessions=None):
+def _etf_screen_intraday_series(intraday_close, daily_close=None, daily_divs=None, sessions=None, now=None):
     """Intraday closes anchored on the prior session's close, plus dividends.
 
     A 1D or 5D return is measured from the close held going into the window, so
@@ -45276,6 +45625,46 @@ def _etf_screen_intraday_series(intraday_close, daily_close=None, daily_divs=Non
         stamp = stamp.tz_localize(index.tz)
         bars = pd.concat([pd.Series([prior_close], index=pd.DatetimeIndex([stamp])), bars])
         has_baseline = True
+
+    # End each finished session at its official close. The last bar is at
+    # best the last trade before the closing auction (15:55 for 5m bars), and
+    # a thinly traded fund's last bar can be much earlier (HCOW's 15:40 bar
+    # put its 1D at +0.76% against an official +0.53%). The daily download
+    # already carries the official close; once the session is over by the
+    # clock (16:00, or 13:00 on an NYSE early-close day) it is added at
+    # 15:59 / 12:59, the same stamp as the baseline: the chart hides
+    # 16:00-09:30, so a point at the bell itself would not be drawn.
+    if daily_close is not None and not daily_close.empty:
+        official = {}
+        for ts, value in daily_close.dropna().items():
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                official[pd.Timestamp(ts).date()] = value
+        current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz=index.tz)
+        current = current.tz_localize(index.tz) if current.tzinfo is None else current.tz_convert(index.tz)
+        session_bars = bars.iloc[1:] if has_baseline else bars
+        closes_to_add = []
+        for day, day_bars in session_bars.groupby(session_bars.index.date):
+            if day not in official or len(day_bars) == 0:
+                continue
+            last_ts = day_bars.index[-1]
+            session_end = pd.Timestamp(datetime.datetime.combine(
+                day, datetime.time(nyse_session_close_hour(day), 0),
+            )).tz_localize(index.tz)
+            close_ts = session_end - pd.Timedelta(minutes=1)
+            if current >= session_end and close_ts > last_ts:
+                closes_to_add.append((close_ts, official[day]))
+        if closes_to_add:
+            bars = pd.concat([
+                bars,
+                pd.Series(
+                    [value for _ts, value in closes_to_add],
+                    index=pd.DatetimeIndex([ts for ts, _value in closes_to_add]),
+                ),
+            ]).sort_index()
 
     divs = pd.Series(0.0, index=bars.index)
     if daily_divs is not None and not daily_divs.empty:
@@ -46269,7 +46658,11 @@ def etf_screen_data():
                 display_start = preset_bounds[0].isoformat()
                 if dates[0] < display_start:
                     dates[0] = display_start
-            norm_price = [round(float(v), 4) for v in (base / float(base.iloc[0]) * 100)]
+            # Indexed traces (start = 100) keep 8 decimals: at 4 the index can
+            # land exactly on a rounding midpoint (103.975 for a +3.97500524%
+            # move) and the chart labels then round the wrong way (+3.97%).
+            _TRACE_DP = 8
+            norm_price = [round(float(v), _TRACE_DP) for v in (base / float(base.iloc[0]) * 100)]
 
             # Per-point dividend/price ratio so the client can rebuild the
             # blended reinvestment line for any slider % locally — moving the
@@ -46288,28 +46681,28 @@ def etf_screen_data():
                 traces["price"] = norm_price
             elif mode == "pricediv":
                 pd_series = _blend_price_drip(div_close, divs, 0.0, track_cash=True)
-                traces["pricediv"] = [round(v, 4) for v in pd_series.tolist()]
+                traces["pricediv"] = [round(v, _TRACE_DP) for v in pd_series.tolist()]
             elif mode == "total":
                 tot = _blend_price_drip(div_close, divs, 1.0, track_cash=True)
-                traces["total"] = [round(v, 4) for v in tot.tolist()]
+                traces["total"] = [round(v, _TRACE_DP) for v in tot.tolist()]
             elif mode == "both":
                 tot = _blend_price_drip(div_close, divs, 1.0, track_cash=True)
-                traces["total"] = [round(v, 4) for v in tot.tolist()]
+                traces["total"] = [round(v, _TRACE_DP) for v in tot.tolist()]
                 traces["price"] = norm_price
             elif mode == "all3":
                 traces["price"] = norm_price
                 blend = _blend_price_drip(div_close, divs, frac, track_cash=True)
-                traces["blend"] = [round(v, 4) for v in blend.tolist()]
+                traces["blend"] = [round(v, _TRACE_DP) for v in blend.tolist()]
                 drip = _blend_price_drip(div_close, divs, 1.0, track_cash=True)
-                traces["drip"] = [round(v, 4) for v in drip.tolist()]
+                traces["drip"] = [round(v, _TRACE_DP) for v in drip.tolist()]
             elif mode in ("all4", "bundle"):
                 traces["price"] = norm_price
                 pdiv = _blend_price_drip(div_close, divs, 0.0, track_cash=True)
-                traces["pricediv"] = [round(v, 4) for v in pdiv.tolist()]
+                traces["pricediv"] = [round(v, _TRACE_DP) for v in pdiv.tolist()]
                 blend = _blend_price_drip(div_close, divs, frac, track_cash=True)
-                traces["blend"] = [round(v, 4) for v in blend.tolist()]
+                traces["blend"] = [round(v, _TRACE_DP) for v in blend.tolist()]
                 drip = _blend_price_drip(div_close, divs, 1.0, track_cash=True)
-                traces["drip"] = [round(v, 4) for v in drip.tolist()]
+                traces["drip"] = [round(v, _TRACE_DP) for v in drip.tolist()]
 
             # Statistics — use base (daily) consistently with traces
             price_ret = round((float(base.iloc[-1]) / float(base.iloc[0]) - 1) * 100, 2)
@@ -47623,6 +48016,15 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             events_by_ticker.setdefault(event_ticker, []).append(event)
     universe = holdings or [ticker_events[0] for ticker_events in events_by_ticker.values()]
     projected = []
+    # A fund marked one-time on the Holdings screen gets no projected cycle
+    # after its flagged distribution; recorded cash and a distribution the
+    # fund actually declares still show (as on the calendar's event list).
+    from one_time_distributions import flagged as _one_time_flagged
+    _flag_conn = get_connection()
+    try:
+        one_time_flags = _one_time_flagged(_flag_conn)
+    finally:
+        _flag_conn.close()
 
     for holding in universe:
         ticker = str(holding.get("ticker") or "").strip().upper()
@@ -47705,6 +48107,7 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             frequency = _payment_history_frequency(history, stored_frequency)
             schedule_history = history
         special = _calendar_declared_special(holding)
+        one_time_flag = one_time_flags.get(ticker)
 
         def cycle_ex_date(payment, pay_value, source):
             """Ex-date of the distribution paid on ``pay_value``."""
@@ -47815,6 +48218,11 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             # through this date still add their estimate, so a paid day does not
             # shrink just because one brokerage export is a few days behind.
             recorded = cash > 0
+            if one_time_flag is not None and source == "projected" and not recorded:
+                flag_ex = _date_from_value(one_time_flag.get("ex_date"))
+                cycle_ex = cycle_ex_date(payment, value, source)
+                if flag_ex is None or cycle_ex is None or cycle_ex > flag_ex:
+                    return
             pending = (
                 pending_account_income(payment, value, source, base_value)
                 if recorded else 0.0
@@ -53938,7 +54346,7 @@ def _before_after_comparison(returns_df, opt_weights, bench_ret,
             return None
         flagged = sum(float(weights[i]) for i, t in enumerate(available_tickers)
                       if i < len(weights) and t in nav_flagged)
-        return round(flagged / total, 4)
+        return round(flagged / total, 8)
 
     curr_flagged = _flagged_share(current_weights) if current_weights is not None else None
     opt_flagged = _flagged_share(opt_weights)
@@ -57167,9 +57575,9 @@ def rebalance_category_plan():
         actual_pct = (b["current_value"] / total_value * 100.0) if total_value > 0 else 0
         bucket_results.append({
             "category": b["name"],
-            "target_pct": round(b["target_pct"], 4),
-            "actual_pct": round(actual_pct, 4),
-            "drift_pct": round(actual_pct - b["target_pct"], 4),
+            "target_pct": round(b["target_pct"], 8),
+            "actual_pct": round(actual_pct, 8),
+            "drift_pct": round(actual_pct - b["target_pct"], 8),
             "current_value": round(b["current_value"], 2),
             "target_value": round(target_value, 2),
             "gap_dollars": round(gap, 2),
@@ -57221,11 +57629,11 @@ def rebalance_category_plan():
             "ticker": ticker,
             "description": raw.get("description") or "",
             "price": round(price, 4) if price > 0 else None,
-            "yield": round(annual_yield * 100, 4) if annual_yield > 0 else None,
+            "yield": round(annual_yield * 100, 8) if annual_yield > 0 else None,
             "monthly_income_per_dollar": annual_yield / 12.0 if annual_yield > 0 else None,
             "sample_monthly_income": round(amount * annual_yield / 12.0, 2) if amount > 0 and annual_yield > 0 else None,
             "suspicious_yield": annual_yield >= suspicious_yield_threshold,
-            "suspicious_yield_threshold": round(suspicious_yield_threshold * 100, 4),
+            "suspicious_yield_threshold": round(suspicious_yield_threshold * 100, 8),
             "current_value": round(float(raw.get("current_value") or 0), 2),
             "monthly_income": round(float(raw.get("monthly_income") or 0), 2),
             "nav_erosion_scope": raw.get("nav_erosion_scope") or "auto",
@@ -57370,17 +57778,17 @@ def rebalance_category_plan():
             "value": round(total_value, 2),
             "monthly_income": round(total_monthly_income, 2),
             "annual_income": round(total_monthly_income * 12, 2),
-            "yield": round(before_yield * 100, 4),
+            "yield": round(before_yield * 100, 8),
         },
         "after": {
             "value": round(after_value, 2),
             "monthly_income": round(projected_monthly, 2),
             "annual_income": round(projected_monthly * 12, 2),
-            "yield": round(after_yield * 100, 4),
+            "yield": round(after_yield * 100, 8),
         },
         "required": {
             "monthly_income": round(required_monthly_income, 2),
-            "yield": round((required_monthly_income * 12 / after_value * 100) if after_value > 0 else 0, 4),
+            "yield": round((required_monthly_income * 12 / after_value * 100) if after_value > 0 else 0, 8),
         },
         "summary": {
             "total_buys": round(buy_total, 2),
@@ -57392,7 +57800,7 @@ def rebalance_category_plan():
         "guardrails": {
             "income_floor_enforced": required_monthly_income > 0,
             "income_floor_met": projected_monthly + 0.01 >= required_monthly_income,
-            "suspicious_yield_pct": round(suspicious_yield_threshold * 100, 4),
+            "suspicious_yield_pct": round(suspicious_yield_threshold * 100, 8),
         },
         "bucket_results": bucket_results,
         "category_candidates": category_candidates,
@@ -57402,7 +57810,7 @@ def rebalance_category_plan():
                 "amount": round(t["amount"], 2),
                 "shares": round(t["shares"], 4) if t["shares"] is not None else None,
                 "monthly_income_delta": round(t["monthly_income_delta"], 2),
-                "yield": round(t["yield"] * 100, 4),
+                "yield": round(t["yield"] * 100, 8),
                 "candidates": t.get("candidates", []),
                 "suspicious_yield": bool(t.get("suspicious_yield")),
             }
@@ -59553,7 +59961,7 @@ def distribution_compare_lookup():
     return jsonify(
         ticker=ticker,
         price=round(current_price, 4),
-        ttm_yield=round(ttm_yield * 100, 4),
+        ttm_yield=round(ttm_yield * 100, 8),
         yield_found=yield_found,
     )
 
@@ -65149,8 +65557,9 @@ def portfolio_drip_ledger():
 # Inflation uses the same direction transforms: CPI/Core CPI YoY acceleration
 # set the quadrant; the 13-week change in 10Y breakevens and the 13-week %
 # change in Brent crude and retail gasoline are leading signals for the forecast.
-# Direction transforms are scored with a robust Z (median / MAD) so the 2020
-# spike does not flatten every other reading toward zero.
+# Direction transforms are scored from zero with a robust spread, so the Z is
+# positive only while accelerating and the 2020 spike does not flatten every
+# other reading toward zero (see _fred_z_basis).
 # invert: True = negate Z-score (higher raw value = worse for that category)
 FRED_SERIES_CONFIG = {
     # Growth indicators (direction-based)
@@ -65176,6 +65585,26 @@ FRED_SERIES_CONFIG = {
     # Sentiment
     "Consumer Sentiment":    {"id": "UMCSENT",       "category": "sentiment", "transform": "level"},
 }
+
+FRED_DIRECTION_TRANSFORMS = ("yoy_accel", "chg_3m", "ma4_roc_13w", "chg_13w", "roc_13w")
+
+
+def _fred_z_basis(series, transform):
+    """(center, spread) a FRED signal's Z-score is measured from.
+
+    A direction signal is itself a change, so it is measured from zero: its Z
+    is positive only when the series is accelerating, matching the card's
+    Accelerating/Decelerating label. Measured from its historical median, a
+    slowdown smaller than usual scored positive and the quadrant said growth
+    was up while the card said Decelerating. The spread is a robust one
+    (median absolute size, scaled like a standard deviation) so the 2020 spike
+    does not flatten every other reading toward zero.
+    """
+    if transform in FRED_DIRECTION_TRANSFORMS:
+        mad = float(series.abs().median())
+        spread = 1.4826 * mad if mad > 0 else float(series.pow(2).mean()) ** 0.5
+        return 0.0, spread
+    return float(series.mean()), float(series.std())
 
 
 def _fetch_fred_series(series_id, api_key, start="2000-01-01"):
@@ -65250,7 +65679,7 @@ def macro_quadrant():
             if len(fred_dfs) < 3:
                 raise ValueError("Too few FRED series returned")
 
-            direction_transforms = ("yoy_accel", "chg_3m", "ma4_roc_13w", "chg_13w", "roc_13w")
+            direction_transforms = FRED_DIRECTION_TRANSFORMS
             for name, df in fred_dfs.items():
                 cfg = FRED_SERIES_CONFIG[name]
                 transform = cfg["transform"]
@@ -65301,15 +65730,9 @@ def macro_quadrant():
                 latest_val = float(series.iloc[-1])
                 display_val = _fmt_reading(-1)
 
-                if transform in direction_transforms:
-                    # Robust Z: median / MAD, clipped, so the 2020 spike
-                    # doesn't swamp the scale for every other reading.
-                    mean_val = float(series.median())
-                    mad = float((series - mean_val).abs().median())
-                    std_val = 1.4826 * mad if mad > 0 else float(series.std())
-                else:
-                    mean_val = float(series.mean())
-                    std_val = float(series.std())
+                # Direction signals are measured from zero with a robust
+                # spread; levels from their mean (see _fred_z_basis).
+                mean_val, std_val = _fred_z_basis(series, transform)
                 z = (latest_val - mean_val) / std_val if std_val > 0 else 0.0
 
                 # Previous value and Z-score for trend comparison
@@ -66179,6 +66602,1182 @@ def macro_quadrant_backtest():
         return jsonify({"error": str(e)}), 502
 
 
+# ── Risk Consensus ────────────────────────────────────────────────────────────
+# Six readings vote risk-on / neutral / risk-off each week (see
+# risk_consensus.py). Speed matters here, so the work is split by how often it
+# changes:
+#   * HMM and jump-model fits (the slow part) only change when a week closes,
+#     so they are fitted once per completed week and re-applied to new days.
+#   * S&P 500 member prices are cached for 12 hours, the member list a week.
+#   * The finished report is cached for an hour.
+# Member prices, FRED series, the quadrant data and the model fits are fetched
+# or computed at the same time rather than one after another.
+
+_risk_consensus_cache = {"data": None, "timestamp": 0, "ttl": 3600, "fred_key_hash": None}
+_risk_consensus_fits = {"week": None, "hmm": None, "jump": None}
+_RISK_CONSENSUS_FITS_PATH = os.path.join(os.path.dirname(DB_PATH), "risk_consensus_fits.pkl")
+_sp500_members_cache = {"symbols": None, "timestamp": 0, "ttl": 7 * 86400}
+_sp500_member_prices = {"data": None, "timestamp": 0, "ttl": 12 * 3600}
+_risk_consensus_lock = threading.Lock()
+
+
+def _load_risk_consensus_fits():
+    """Fits saved by an earlier run, so a restart does not refit the models."""
+    import pickle
+    if _risk_consensus_fits["week"] is not None or not os.path.exists(_RISK_CONSENSUS_FITS_PATH):
+        return
+    try:
+        with open(_RISK_CONSENSUS_FITS_PATH, "rb") as fh:
+            saved = pickle.load(fh)
+        if isinstance(saved, dict) and saved.get("version") == 1:
+            _risk_consensus_fits.update(week=saved["week"], hmm=saved["hmm"], jump=saved["jump"])
+    except Exception:
+        pass
+
+
+def _save_risk_consensus_fits():
+    import pickle
+    try:
+        tmp = _RISK_CONSENSUS_FITS_PATH + ".tmp"
+        with open(tmp, "wb") as fh:
+            pickle.dump(dict(version=1, **_risk_consensus_fits), fh)
+        os.replace(tmp, _RISK_CONSENSUS_FITS_PATH)
+    except Exception:
+        pass
+
+
+def _sp500_member_symbols():
+    """Today's S&P 500 members from Wikipedia's constituents table (weekly cache)."""
+    import requests as _req
+    import risk_consensus
+
+    now = time.time()
+    cache = _sp500_members_cache
+    if cache["symbols"] and now - cache["timestamp"] < cache["ttl"]:
+        return cache["symbols"]
+    resp = _req.get(
+        "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+        headers={"User-Agent": "Mozilla/5.0 (desktop portfolio app)"},
+        timeout=20,
+    )
+    resp.raise_for_status()
+    symbols = risk_consensus.parse_sp500_members(resp.text)
+    if len(symbols) < 400:
+        raise ValueError("S&P 500 member list looked incomplete")
+    try:
+        import macro_breadth
+        sectors = macro_breadth.parse_sp500_sectors(resp.text)
+    except Exception:
+        sectors = {}
+    cache.update(symbols=symbols, sectors=sectors, timestamp=now)
+    return symbols
+
+
+def _sp500_member_sectors():
+    """Symbol -> GICS sector for today's members (same weekly cache as the list)."""
+    _sp500_member_symbols()
+    return _sp500_members_cache.get("sectors") or {}
+
+
+def _sp500_member_closes(force=False):
+    """Daily closes of today's members: 4 years covers the 200-day average
+    across the 3-year history strip."""
+    cache = _sp500_member_prices
+    if not force and cache["data"] is not None and time.time() - cache["timestamp"] < cache["ttl"]:
+        return cache["data"]
+    symbols = _sp500_member_symbols()
+    raw = _chunked_yf_download(symbols, chunk_size=125, period="4y", auto_adjust=True, progress=False)
+    closes = raw["Close"].dropna(how="all")
+    cache.update(data=closes, timestamp=time.time())
+    return closes
+
+
+_risk_inputs_cache = {"data": None, "timestamp": 0, "ttl": 3600, "fred_key_hash": None}
+_risk_accuracy_cache = {"week": None, "data": None, "fred_key_hash": None}
+_RISK_ACCURACY_PATH = os.path.join(os.path.dirname(DB_PATH), "risk_accuracy.pkl")
+_risk_accuracy_lock = threading.Lock()
+
+
+def _risk_consensus_inputs(force=False):
+    """Prices, FRED series, quadrant data, S&P 500 member prices and the
+    weekly model fits, shared by the Risk Consensus tab and its accuracy check.
+    Downloads, FRED fetches and any refit run at the same time; the bundle is
+    cached for an hour. Call with _risk_consensus_lock held."""
+    import risk_consensus
+    from concurrent.futures import ThreadPoolExecutor
+
+    fred_key = fred_provider.active_key()
+    fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    cache = _risk_inputs_cache
+    if (not force and cache["data"] and cache.get("fred_key_hash") == fred_key_hash
+            and time.time() - cache["timestamp"] < cache["ttl"]):
+        return cache["data"]
+
+    raw = _chunked_yf_download(risk_consensus.PRICE_TICKERS, start="1989-01-01",
+                               auto_adjust=True, progress=False)
+    prices = raw["Close"].dropna(how="all").sort_index()
+    if "^GSPC" not in prices or prices["^GSPC"].dropna().empty:
+        raise ValueError("S&P 500 history is unavailable right now")
+    last_day = prices["^GSPC"].dropna().index[-1]
+
+    feats_h = risk_consensus.hmm_features(prices)
+    feats_j, rets_j = risk_consensus.jump_features(prices)
+    # Fit on completed weeks only; a week labelled Friday is complete
+    # once that Friday's close is in.
+    done_h = feats_h[feats_h.index <= last_day]
+    done_j = feats_j.index <= last_day
+    week = done_h.index[-1].strftime("%Y-%m-%d")
+    _load_risk_consensus_fits()
+    fits = _risk_consensus_fits
+    refit = force or fits["week"] != week or fits["hmm"] is None or fits["jump"] is None
+
+    def network():
+        # Downloads stay on one thread: yfinance shares state between calls.
+        quadrant = _quadrant_cache.get("data")
+        if not quadrant or _quadrant_cache.get("fred_key_hash") != fred_key_hash:
+            with app.app_context():
+                resp = macro_quadrant()
+            quadrant = None if isinstance(resp, tuple) else resp.get_json()
+        try:
+            members, note = _sp500_member_closes(force=force), None
+        except Exception as exc:
+            members, note = None, f"S&P 500 member prices unavailable ({exc}); sector ETFs used instead."
+        return quadrant, members, note
+
+    def fred_series():
+        out = {}
+        if not fred_key:
+            return out
+
+        def _get(series_id):
+            start = "1947-01-01" if series_id in ("NCBCEL", "GDP") else "1989-01-01"
+            try:
+                return series_id, _fetch_fred_series(series_id, fred_key, start=start)["value"]
+            except Exception:
+                return series_id, None
+
+        with ThreadPoolExecutor(max_workers=8) as inner:
+            for sid, series in inner.map(_get, risk_consensus.FRED_IDS):
+                if series is not None and len(series):
+                    out[sid] = series
+        return out
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        net_f = pool.submit(network)
+        fred_f = pool.submit(fred_series)
+        if refit:
+            hmm_f = pool.submit(risk_consensus.fit_hmm_models, done_h)
+            jump_f = pool.submit(risk_consensus.fit_jump_models, feats_j[done_j], rets_j[done_j])
+            fits.update(week=week, hmm=hmm_f.result(), jump=jump_f.result())
+            _save_risk_consensus_fits()
+        quadrant, members, members_note = net_f.result()
+        fred = fred_f.result()
+
+    data = dict(prices=prices, fred=fred, quadrant=quadrant, members=members, members_note=members_note,
+                week=week, feats_h=feats_h, feats_j=feats_j, rets_j=rets_j, fred_key=bool(fred_key))
+    cache.update(data=data, timestamp=time.time(), fred_key_hash=fred_key_hash)
+    return data
+
+
+def _record_risk_consensus_votes(result, week):
+    """Save the completed week's votes once, for the live (out-of-sample) record."""
+    hist = result.get("history") or {}
+    weeks = hist.get("weeks") or []
+    if week not in weeks:
+        return
+    i = weeks.index(week)
+    rows = hist.get("rows") or {}
+    keys = ("scorecard", "hmm", "jump", "market_rule", "hedged_credit", "app_regime", "blend4", "consensus")
+    conn = get_connection()
+    try:
+        conn.executemany(
+            "INSERT OR IGNORE INTO risk_consensus_votes (week, model, vote) VALUES (?, ?, ?)",
+            [(week, k, rows[k][i]) for k in keys if k in rows and i < len(rows[k])],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@app.route("/api/macro/risk-consensus", methods=["POST"])
+def macro_risk_consensus():
+    """Risk-on / neutral / risk-off consensus across six regime readings."""
+    import risk_consensus
+
+    body = request.get_json(silent=True) or {}
+    force = bool(body.get("force"))
+    fred_key = fred_provider.active_key()
+    fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    cache = _risk_consensus_cache
+
+    def fresh():
+        return (not force and cache["data"] and cache.get("fred_key_hash") == fred_key_hash
+                and time.time() - cache["timestamp"] < cache["ttl"])
+
+    if fresh():
+        return jsonify(cache["data"])
+
+    with _risk_consensus_lock:
+        if fresh():
+            return jsonify(cache["data"])
+        try:
+            started = time.time()
+            inp = _risk_consensus_inputs(force=force)
+            fits = _risk_consensus_fits
+            result = risk_consensus.build_report(
+                inp["prices"], inp["fred"], inp["quadrant"], members=inp["members"],
+                hmm=risk_consensus.apply_hmm(inp["feats_h"], fits["hmm"]),
+                jump=risk_consensus.apply_jump(inp["feats_j"], inp["rets_j"], fits["jump"]),
+            )
+            result["fred_key_required"] = not inp["fred_key"]
+            result["notes"] = [n for n in (inp["members_note"],) if n]
+            result["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            result["models_fit_through"] = inp["week"]
+            result["compute_seconds"] = round(time.time() - started, 1)
+            try:
+                _record_risk_consensus_votes(result, inp["week"])
+            except Exception:
+                pass  # the live record is a bonus; never fail the tab over it
+            cache.update(data=result, timestamp=time.time(), fred_key_hash=fred_key_hash)
+            return jsonify(result)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            return jsonify({"error": str(e)}), 502
+
+
+@app.route("/api/macro/risk-accuracy", methods=["POST"])
+def macro_risk_accuracy():
+    """How each Risk Consensus rule would have done, using only data known at
+    the time. Refits the models quarterly back to the mid-2000s, so it is
+    computed once per completed week and saved to disk."""
+    import pickle
+    import risk_accuracy
+
+    body = request.get_json(silent=True) or {}
+    force = bool(body.get("force"))
+    fred_key = fred_provider.active_key()
+    fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    try:
+        with _risk_accuracy_lock:
+            with _risk_consensus_lock:
+                inp = _risk_consensus_inputs()
+            week = inp["week"]
+            acc = _risk_accuracy_cache
+            if acc["data"] is None and os.path.exists(_RISK_ACCURACY_PATH):
+                try:
+                    with open(_RISK_ACCURACY_PATH, "rb") as fh:
+                        saved = pickle.load(fh)
+                    if isinstance(saved, dict) and saved.get("version") == 1:
+                        acc.update(week=saved["week"], data=saved["data"], fred_key_hash=saved.get("fred_key_hash"))
+                except Exception:
+                    pass
+            if force or acc["data"] is None or acc["week"] != week or acc.get("fred_key_hash") != fred_key_hash:
+                started = time.time()
+                fits = _risk_consensus_fits
+                votes, week_index = risk_accuracy.vote_histories(
+                    inp["prices"], inp["fred"], inp["quadrant"],
+                    hmm_k=fits["hmm"]["k"], jump_lam=fits["jump"]["lam"],
+                )
+                prices = inp["prices"]
+                close = prices["^GSPC"].dropna().resample("W-FRI").last()
+                cash = prices["^IRX"].dropna() if "^IRX" in prices else None
+                data = risk_accuracy.score_rules(votes, week_index[week_index <= week], close,
+                                                 cash.resample("W-FRI").last() if cash is not None else None)
+                data["fit_week"] = week
+                data["compute_seconds"] = round(time.time() - started, 1)
+                data["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+                acc.update(week=week, data=data, fred_key_hash=fred_key_hash)
+                try:
+                    tmp = _RISK_ACCURACY_PATH + ".tmp"
+                    with open(tmp, "wb") as fh:
+                        pickle.dump(dict(version=1, week=week, data=data, fred_key_hash=fred_key_hash), fh)
+                    os.replace(tmp, _RISK_ACCURACY_PATH)
+                except Exception:
+                    pass
+            result = dict(acc["data"])
+        rows = []
+        conn = get_connection()
+        try:
+            rows = [dict(r) for r in conn.execute("SELECT week, model, vote FROM risk_consensus_votes ORDER BY week")]
+        except Exception:
+            rows = []  # table appears after the next app start
+        finally:
+            conn.close()
+        result["live"] = risk_accuracy.live_record(rows, inp["prices"]["^GSPC"].dropna().resample("W-FRI").last())
+        return jsonify(result)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 422
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+# ── Macro Pulse ───────────────────────────────────────────────────────────────
+# Growth/inflation regime, asset trends, a weekly market-priced cross-check and
+# the Treasury curve (macro_pulse.py). Cached for an hour; Yahoo prices, FRED
+# series and the quadrant data are fetched at the same time.
+
+_macro_pulse_cache = {"data": None, "timestamp": 0, "ttl": 3600, "fred_key_hash": None}
+_macro_pulse_lock = threading.Lock()
+
+
+@app.route("/api/macro/pulse", methods=["POST"])
+def macro_pulse():
+    import macro_pulse as mp
+    from concurrent.futures import ThreadPoolExecutor
+
+    body = request.get_json(silent=True) or {}
+    force = bool(body.get("force"))
+    fred_key = fred_provider.active_key()
+    fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    cache = _macro_pulse_cache
+
+    def fresh():
+        return (not force and cache["data"] and cache.get("fred_key_hash") == fred_key_hash
+                and time.time() - cache["timestamp"] < cache["ttl"])
+
+    if fresh():
+        return jsonify(cache["data"])
+    with _macro_pulse_lock:
+        if fresh():
+            return jsonify(cache["data"])
+        try:
+            started = time.time()
+
+            def network():
+                # Downloads stay on one thread: yfinance shares state between calls.
+                raw = _chunked_yf_download(mp.PRICE_TICKERS, start="2005-01-01", auto_adjust=True, progress=False)
+                prices = raw["Close"].dropna(how="all").sort_index()
+                quadrant = _quadrant_cache.get("data")
+                if not quadrant or _quadrant_cache.get("fred_key_hash") != fred_key_hash:
+                    with app.app_context():
+                        resp = macro_quadrant()
+                    quadrant = None if isinstance(resp, tuple) else resp.get_json()
+                return prices, quadrant
+
+            def fred_series():
+                out = {}
+                if not fred_key:
+                    return out
+
+                def _get(series_id):
+                    try:
+                        return series_id, _fetch_fred_series(series_id, fred_key, start="1995-01-01")["value"]
+                    except Exception:
+                        return series_id, None
+
+                with ThreadPoolExecutor(max_workers=8) as inner:
+                    for sid, series in inner.map(_get, mp.FRED_IDS):
+                        if series is not None and len(series):
+                            out[sid] = series
+                return out
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                net_f = pool.submit(network)
+                fred_f = pool.submit(fred_series)
+                prices, quadrant = net_f.result()
+                fred = fred_f.result()
+            if prices.empty:
+                raise ValueError("Market prices are unavailable right now")
+            result = mp.build_report(prices, fred, quadrant)
+            result["fred_key_required"] = not bool(fred_key)
+            result["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            result["compute_seconds"] = round(time.time() - started, 1)
+            cache.update(data=result, timestamp=time.time(), fred_key_hash=fred_key_hash)
+            return jsonify(result)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            return jsonify({"error": str(e)}), 502
+
+
+# ── Orca market rules ─────────────────────────────────────────────────────────
+
+_orca_cache = {"data": None, "expires": 0, "fred_key_hash": None}
+_orca_lock = threading.Lock()
+_orca_backtest_cache = {"data": None, "expires": 0, "fred_key_hash": None}
+_orca_backtest_lock = threading.Lock()
+
+
+def _load_orca_inputs(fred_key, start, end, tickers, fred_ids):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def prices():
+        try:
+            return _chunked_yf_download(tickers, start=start, end=end, auto_adjust=False)
+        except Exception:
+            app.logger.warning("Orca could not load market prices")
+            return pd.DataFrame()
+
+    def fred_series(series_id):
+        try:
+            return series_id, _fetch_fred_series(series_id, fred_key, start=start)["value"]
+        except Exception:
+            app.logger.warning("Orca could not load FRED series %s", series_id)
+            return series_id, None
+
+    with ThreadPoolExecutor(max_workers=len(fred_ids) + 1) as pool:
+        price_job = pool.submit(prices)
+        fred = dict(pool.map(fred_series, fred_ids))
+        return price_job.result(), fred
+
+
+@app.route("/api/macro/orca", methods=["POST"])
+@app.route("/api/macro/orca/backtest", methods=["POST"], defaults={"historical": True})
+def macro_orca(historical=False):
+    import macro_orca as orca
+
+    body = request.get_json(silent=True)
+    force = isinstance(body, dict) and body.get("force") is True
+    fred_key = fred_provider.active_key()
+    if not fred_key:
+        return jsonify(orca.build_report(pd.DataFrame(), {}) | {"fred_key_required": True})
+
+    key_hash = fred_provider.token_hash(fred_key)
+    cache, lock = (_orca_backtest_cache, _orca_backtest_lock) if historical else (_orca_cache, _orca_lock)
+    with lock:
+        if not force and cache["fred_key_hash"] == key_hash and time.monotonic() < cache["expires"]:
+            return jsonify(cache["data"])
+
+        market_time = pd.Timestamp.now(tz="America/New_York")
+        # The daily quote can include the running session until the market closes.
+        end = (market_time.date() + datetime.timedelta(days=int(market_time.hour >= 16))).isoformat()
+        if historical:
+            import orca_backtest
+
+            prices, fred = _load_orca_inputs(fred_key, orca_backtest.HISTORY_START, end,
+                                             ["HYG", "IEF", "^GSPC"], ("DGS10", "BAA10Y"))
+            report = orca_backtest.build_report(prices, fred)
+            complete = report["test"] and len(report["test"]["summary"]) == 3
+            ttl = 6 * 3600
+        else:
+            start = (market_time - pd.DateOffset(years=5)).date().isoformat()
+            prices, fred = _load_orca_inputs(fred_key, start, end, ["HYG", "IEF"], orca.FRED_IDS)
+            report = orca.build_report(prices, fred)
+            complete = all(report["rules"].values()) and report["core_cpi"]
+            ttl = 1800
+
+        # Retry incomplete data sooner while still coalescing normal tab loads.
+        cache.update(data=report, fred_key_hash=key_hash,
+                     expires=time.monotonic() + (ttl if complete else 120))
+        return jsonify(report)
+
+
+# ── VIX term structure, volatility premium and skew ───────────────────────────
+# macro_vix.py does the math. Index history comes from Yahoo; the SPX 25-delta
+# skew is solved from one ^SPX option chain near 30 days and logged once per
+# trading day while the market is open. Cached for 10 minutes.
+
+_macro_vix_cache = {"data": None, "expires": 0}
+_macro_vix_lock = threading.Lock()
+
+
+def _spx_market_open(now_et=None):
+    from market_calendar import eastern_now, is_nyse_trading_day, nyse_session_close_hour
+
+    now_et = now_et or eastern_now()
+    if not is_nyse_trading_day(now_et.date()):
+        return False
+    minutes = now_et.hour * 60 + now_et.minute
+    return 9 * 60 + 30 <= minutes < nyse_session_close_hour(now_et.date()) * 60
+
+
+def _load_spx_skew(spot, live, attempts=2):
+    """SPX 25-delta skew from the chain nearest 30 days. Yahoo sometimes
+    returns an empty or partial chain under load, so try twice."""
+    import yfinance as yf
+    import macro_vix as mv
+
+    for attempt in range(attempts):
+        try:
+            tk = yf.Ticker(mv.SKEW_TICKER)
+            pick = mv.pick_expiration(tk.options, datetime.date.today())
+            if pick:
+                expiration, dte = pick
+                chain = tk.option_chain(expiration)
+                puts = mv.chain_legs(chain.puts, "put", spot, dte, live)
+                calls = mv.chain_legs(chain.calls, "call", spot, dte, live)
+                skew = mv.spx_skew(puts, calls, expiration, dte, live)
+                if skew:
+                    return skew
+        except Exception:
+            app.logger.warning("VIX tab could not load the SPX option chain", exc_info=True)
+        if attempt + 1 < attempts:
+            time.sleep(1.5)
+    return None
+
+
+@app.route("/api/macro/vix", methods=["POST"])
+def macro_vix():
+    import macro_vix as mv
+
+    body = request.get_json(silent=True) or {}
+    force = body.get("force") is True
+    with _macro_vix_lock:
+        cache = _macro_vix_cache
+        if not force and cache["data"] and time.monotonic() < cache["expires"]:
+            return jsonify(cache["data"])
+        try:
+            raw = _chunked_yf_download(mv.PRICE_TICKERS, start=mv.HISTORY_START, auto_adjust=False, progress=False)
+            closes = raw["Close"] if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
+            closes = closes.dropna(how="all").sort_index()
+            if closes.empty:
+                raise ValueError("VIX index data is unavailable right now")
+            spot_series = closes[mv.SPX].dropna() if mv.SPX in closes else pd.Series(dtype=float)
+            live = _spx_market_open()
+            skew = _load_spx_skew(float(spot_series.iloc[-1]), live) if len(spot_series) else None
+            log = None
+            try:
+                log = mv.skew_log(skew["skew"] if skew else None, record=bool(skew and live),
+                                  expiration=skew and skew["expiration"], dte=skew and skew["dte"])
+            except Exception:
+                app.logger.warning("VIX tab could not update the SPX skew log", exc_info=True)
+            report = mv.build_report(closes, skew, log)
+            report["market_open"] = live
+            report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            # A missing skew is usually a passing Yahoo hiccup: retry on the next load.
+            cache.update(data=report, expires=time.monotonic() + (600 if skew else 60))
+            return jsonify(report)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            app.logger.exception("VIX tab failed")
+            return jsonify({"error": str(e)}), 502
+
+
+# ── Breadth: participation, positioning, global, sectors ─────────────────────
+# macro_breadth.py does the math. ETF and member prices come from Yahoo (member
+# prices shared with Risk Consensus), positioning from the CFTC, put/call from
+# CBOE's daily files, the high-yield spread from FRED when a key is set.
+# Every build upserts today's readings into breadth_daily_log for backtesting;
+# /api/macro/breadth/collect (polled by the app every 10 minutes) writes the
+# final row once each session has closed, even if the tab is never opened.
+
+_breadth_cache = {"data": None, "expires": 0}
+_breadth_lock = threading.Lock()
+_breadth_cot_cache = {"rows": None, "timestamp": 0}
+_breadth_backfill_state = {"running": False}
+
+
+def _breadth_cot_rows():
+    import requests as _req
+    import macro_breadth as mb
+
+    cache = _breadth_cot_cache
+    if cache["rows"] is not None and time.time() - cache["timestamp"] < 12 * 3600:
+        return cache["rows"]
+    try:
+        resp = _req.get(mb.COT_URL, params={
+            "$where": f"cftc_contract_market_code='{mb.COT_ES_CODE}'",
+            "$order": "report_date_as_yyyy_mm_dd DESC", "$limit": 2000,
+            "$select": "report_date_as_yyyy_mm_dd,open_interest_all,asset_mgr_positions_long,"
+                       "asset_mgr_positions_short,lev_money_positions_long,lev_money_positions_short",
+        }, timeout=30)
+        resp.raise_for_status()
+        rows = resp.json()
+        cache.update(rows=rows, timestamp=time.time())
+        return rows
+    except Exception:
+        app.logger.warning("Breadth could not load CFTC positioning", exc_info=True)
+        return cache["rows"] or []
+
+
+def _fetch_cboe_put_call(day):
+    import requests as _req
+    import macro_breadth as mb
+
+    resp = _req.get(mb.CBOE_DAILY_URL.format(day=day.isoformat()),
+                    headers={"User-Agent": "Mozilla/5.0 (desktop portfolio app)"}, timeout=20)
+    if resp.status_code != 200:
+        return None
+    values = mb.parse_put_call(resp.json())
+    return values if any(v is not None for v in values.values()) else None
+
+
+def _breadth_finished_sessions(days=380):
+    """Trading days whose session has closed, oldest first."""
+    from market_calendar import eastern_now, is_nyse_trading_day, market_has_closed
+
+    now_et = eastern_now()
+    today = now_et.date()
+    out = []
+    for i in range(days, -1, -1):
+        d = today - datetime.timedelta(days=i)
+        if is_nyse_trading_day(d) and (d < today or market_has_closed(now_et)):
+            out.append(d)
+    return out
+
+
+def _breadth_put_call_backfill(max_days=400):
+    """Fill missing CBOE put/call days (last ~year) in the background."""
+    import macro_breadth as mb
+
+    state = _breadth_backfill_state
+    if state["running"]:
+        return
+    state["running"] = True
+
+    def run():
+        try:
+            conn = get_connection()
+            try:
+                missing = mb.missing_put_call_days(conn, _breadth_finished_sessions())[-max_days:]
+            finally:
+                conn.close()
+            for day in reversed(missing):  # newest first so the tab fills where it matters
+                try:
+                    values = _fetch_cboe_put_call(day)
+                except Exception:
+                    values = None
+                if values:
+                    conn = get_connection()
+                    try:
+                        mb.save_put_call(conn, day, values)
+                        conn.commit()
+                    finally:
+                        conn.close()
+                time.sleep(0.25)
+        except Exception:
+            app.logger.warning("Breadth put/call backfill stopped", exc_info=True)
+        finally:
+            state["running"] = False
+
+    threading.Thread(target=run, daemon=True, name="breadth-put-call-backfill").start()
+
+
+def _breadth_inputs(force=False):
+    import macro_breadth as mb
+
+    start = (datetime.date.today() - datetime.timedelta(days=5 * 366)).isoformat()
+    raw = _chunked_yf_download(mb.ETF_TICKERS, start=start, auto_adjust=True, progress=False)
+    etf = raw["Close"].dropna(how="all").sort_index() if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
+    if etf.empty:
+        raise ValueError("Sector and index prices are unavailable right now")
+    members, sectors = None, {}
+    try:
+        members = _sp500_member_closes(force=force)
+        if members is not None and len(members) and members.index[-1] < etf.index[-1]:
+            members = _sp500_member_closes(force=True)
+        sectors = _sp500_member_sectors()
+    except Exception:
+        app.logger.warning("Breadth could not load S&P 500 member prices", exc_info=True)
+    hy = None
+    fred_key = fred_provider.active_key()
+    if fred_key:
+        try:
+            hy = _fetch_fred_series(mb.HY_SPREAD_FRED, fred_key, start=start)["value"]
+        except Exception:
+            hy = None
+    return etf, members, sectors, hy, _breadth_cot_rows()
+
+
+def _breadth_log(etf, members, sectors, hy, cot_rows, final):
+    """Upsert the latest day as a live row; build the backfill once."""
+    import macro_breadth as mb
+
+    conn = get_connection()
+    try:
+        pc = mb.put_call_rows(conn)
+        cot = mb.cot_frame(cot_rows)
+        daily = mb.daily_rows(etf, members, sectors, hy)
+        daily = mb.merge_daily_extras(daily, cot, pc)
+        mb.write_log_rows(conn, daily.iloc[-1:], "live", final)
+        if not mb.log_info(conn)["backfill_days"]:
+            back = daily.dropna(subset=["pct_above_200"]) if "pct_above_200" in daily else daily
+            mb.write_log_rows(conn, back.iloc[:-1], "backfill", True)
+        conn.commit()
+        return mb.log_info(conn), pc
+    finally:
+        conn.close()
+
+
+@app.route("/api/macro/breadth", methods=["POST"])
+def macro_breadth_report():
+    import macro_breadth as mb
+    from market_calendar import eastern_now, is_nyse_trading_day, market_has_closed
+
+    body = request.get_json(silent=True) or {}
+    force = body.get("force") is True
+    with _breadth_lock:
+        cache = _breadth_cache
+        if not force and cache["data"] and time.monotonic() < cache["expires"]:
+            return jsonify(cache["data"])
+        try:
+            etf, members, sectors, hy, cot_rows = _breadth_inputs(force)
+            now_et = eastern_now()
+            last_day = etf["SPY"].dropna().index[-1].date()
+            final = last_day < now_et.date() or (is_nyse_trading_day(last_day) and market_has_closed(now_et))
+            info, pc = None, None
+            try:
+                info, pc = _breadth_log(etf, members, sectors, hy, cot_rows, final)
+            except Exception:
+                app.logger.warning("Breadth could not write its daily log", exc_info=True)
+            _breadth_put_call_backfill()
+            if pc is None:
+                conn = get_connection()
+                try:
+                    pc = mb.put_call_rows(conn)
+                finally:
+                    conn.close()
+            report = mb.build_report(etf, members, sectors, cot_rows, pc, hy, info)
+            report["fred_key_required"] = hy is None and not fred_provider.active_key()
+            report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            cache.update(data=report, expires=time.monotonic() + 600)
+            return jsonify(report)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            app.logger.exception("Breadth tab failed")
+            return jsonify({"error": str(e)}), 502
+
+
+@app.route("/api/macro/breadth/collect", methods=["POST"])
+def macro_breadth_collect():
+    """Daily collector for the backtest logs, polled by the app every 10 minutes.
+
+    Cheap no-op unless there is something to record: once the latest session
+    has closed and its final breadth row is missing, it rebuilds and logs it
+    (plus that day's CBOE put/call). While the market is open it saves the VIX
+    tab's SPX skew reading once per day.
+    """
+    import macro_breadth as mb
+    import macro_vix as mv
+
+    done = {"breadth": False, "put_call": False, "vix_skew": False}
+    sessions = _breadth_finished_sessions(days=10)
+    latest = sessions[-1] if sessions else None
+    conn = get_connection()
+    try:
+        mb.ensure_tables(conn)
+        have_final = latest and conn.execute(
+            "SELECT 1 FROM breadth_daily_log WHERE observed_on=? AND source='live' AND final=1",
+            (latest.isoformat(),)).fetchone()
+        have_pc = latest and conn.execute(
+            "SELECT 1 FROM cboe_put_call_daily WHERE observed_on=?", (latest.isoformat(),)).fetchone()
+    finally:
+        conn.close()
+
+    if latest and not have_pc:
+        try:
+            values = _fetch_cboe_put_call(latest)
+            if values:
+                conn = get_connection()
+                try:
+                    mb.save_put_call(conn, latest, values)
+                    conn.commit()
+                finally:
+                    conn.close()
+                done["put_call"] = True
+        except Exception:
+            app.logger.warning("Breadth collector could not fetch put/call", exc_info=True)
+
+    if latest and not have_final and _breadth_lock.acquire(blocking=False):
+        try:
+            etf, members, sectors, hy, cot_rows = _breadth_inputs(force=True)
+            if etf["SPY"].dropna().index[-1].date() >= latest:
+                etf, members_t = etf.loc[:pd.Timestamp(latest)], members
+                if members_t is not None:
+                    members_t = members_t.loc[:pd.Timestamp(latest)]
+                _breadth_log(etf, members_t, sectors, hy, cot_rows, True)
+                _breadth_cache["expires"] = 0
+                done["breadth"] = True
+        except Exception:
+            app.logger.warning("Breadth collector failed", exc_info=True)
+        finally:
+            _breadth_lock.release()
+
+    if _spx_market_open():
+        try:
+            conn = get_connection()
+            try:
+                from option_skew_history import _ensure_table
+                _ensure_table(conn)
+                have_skew = conn.execute(
+                    "SELECT 1 FROM option_skew_history WHERE ticker=? AND source=? AND observed_on=?",
+                    (mv.SKEW_TICKER, mv.SKEW_SOURCE, datetime.date.today().isoformat())).fetchone()
+            finally:
+                conn.close()
+            if not have_skew:
+                raw = _chunked_yf_download([mv.SPX], period="5d", auto_adjust=False, progress=False)
+                spot = raw["Close"].dropna()
+                spot = spot[mv.SPX] if isinstance(spot, pd.DataFrame) and mv.SPX in spot else spot.squeeze()
+                skew = _load_spx_skew(float(spot.iloc[-1]), True) if len(spot) else None
+                if skew:
+                    mv.skew_log(skew["skew"], record=True, expiration=skew["expiration"], dte=skew["dte"])
+                    done["vix_skew"] = True
+        except Exception:
+            app.logger.warning("VIX skew collector failed", exc_info=True)
+    return jsonify({"collected": done, "session": latest.isoformat() if latest else None})
+
+
+@app.route("/api/macro/breadth/log", methods=["GET"])
+def macro_breadth_log_csv():
+    """The breadth backtest log as CSV (live and backfill rows)."""
+    import csv
+    import io
+    import macro_breadth as mb
+
+    conn = get_connection()
+    try:
+        mb.ensure_tables(conn)
+        cur = conn.execute("SELECT * FROM breadth_daily_log ORDER BY observed_on, source")
+        header = [c[0] for c in cur.description]
+        rows = cur.fetchall()
+    finally:
+        conn.close()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(header)
+    w.writerows(rows)
+    return app.response_class(buf.getvalue(), mimetype="text/csv",
+                              headers={"Content-Disposition": "attachment; filename=breadth_daily_log.csv"})
+
+
+# ── Liquidity: stablecoin supply vs bitcoin, Fed plumbing ─────────────────────
+# macro_liquidity.py does the math. DefiLlama (stablecoins), Yahoo (bitcoin) and
+# FRED (when a key is set) are fetched at the same time; cached for 30 minutes.
+
+_liquidity_cache = {"data": None, "expires": 0, "fred_key_hash": None}
+_liquidity_lock = threading.Lock()
+
+
+@app.route("/api/macro/liquidity", methods=["POST"])
+def macro_liquidity_report():
+    import requests as _req
+    import macro_liquidity as ml
+    from concurrent.futures import ThreadPoolExecutor
+
+    body = request.get_json(silent=True) or {}
+    force = body.get("force") is True
+    fred_key = fred_provider.active_key()
+    key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+    with _liquidity_lock:
+        cache = _liquidity_cache
+        if (not force and cache["data"] and cache["fred_key_hash"] == key_hash
+                and time.monotonic() < cache["expires"]):
+            return jsonify(cache["data"])
+        try:
+            def stable(item):
+                key, _, coin_id = item
+                params = {"stablecoin": coin_id} if coin_id else None
+                resp = _req.get(ml.LLAMA_URL, params=params, timeout=30)
+                resp.raise_for_status()
+                return key, ml.llama_series(resp.json())
+
+            def fred_one(series_id):
+                try:
+                    return series_id, _fetch_fred_series(series_id, fred_key, start="2018-01-01")["value"]
+                except Exception:
+                    return series_id, None
+
+            def btc():
+                raw = _chunked_yf_download([ml.BTC], start="2016-01-01", auto_adjust=True, progress=False)
+                close = raw["Close"] if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
+                if isinstance(close, pd.DataFrame):
+                    close = close[ml.BTC] if ml.BTC in close else close.squeeze()
+                return close.dropna() if close is not None else pd.Series(dtype=float)
+
+            with ThreadPoolExecutor(max_workers=10) as pool:
+                stable_jobs = [pool.submit(stable, s) for s in ml.STABLECOINS]
+                fred_jobs = [pool.submit(fred_one, f) for f in ml.FRED_IDS] if fred_key else []
+                btc_job = pool.submit(btc)
+                stables = {}
+                for job in stable_jobs:
+                    try:
+                        k, s = job.result()
+                        stables[k] = s
+                    except Exception:
+                        app.logger.warning("Liquidity could not load stablecoin supply", exc_info=True)
+                fred = {k: v for k, v in (j.result() for j in fred_jobs) if v is not None}
+                try:
+                    btc_close = btc_job.result()
+                except Exception:
+                    btc_close = pd.Series(dtype=float)
+            report = ml.build_report(stables, btc_close, fred)
+            report["fred_key_required"] = not bool(fred_key)
+            report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+            cache.update(data=report, fred_key_hash=key_hash, expires=time.monotonic() + 1800)
+            return jsonify(report)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 422
+        except Exception as e:
+            app.logger.exception("Liquidity tab failed")
+            return jsonify({"error": str(e)}), 502
+
+
+# ── Fundamentals watchlist ────────────────────────────────────────────────────
+# fundamentals.py does the math. Yahoo always; Tiingo's statements on top when
+# Tiingo is enabled. Each stock is fetched at most once a day and cached in
+# fundamentals_cache, so reopening the tab is instant.
+
+_fundamentals_lock = threading.Lock()
+
+
+def _fundamentals_rows(symbols, force=False):
+    import fundamentals as fd
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(sym):
+        conn = get_connection()
+        try:
+            rec, note = fd.load_record(conn, sym, force=force)
+            conn.commit()
+            return sym, rec, note
+        finally:
+            conn.close()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(one, symbols))
+    rows, notes = [], []
+    for sym, rec, note in results:
+        if note:
+            notes.append(note)
+        if rec:
+            rows.append(fd.compute_metrics(rec))
+        else:
+            rows.append(dict(symbol=sym, missing=True))
+    return rows, notes
+
+
+@app.route("/api/fundamentals", methods=["GET", "POST"])
+def fundamentals_watchlist_api():
+    """GET: the watchlist with every metric. POST {add: sym} / {remove: sym} /
+    {refresh: true} changes it and returns the same payload."""
+    import fundamentals as fd
+    import market_data_provider as mdp
+
+    body = request.get_json(silent=True) or {} if request.method == "POST" else {}
+    force = body.get("refresh") is True
+    with _fundamentals_lock:
+        conn = get_connection()
+        try:
+            fd.ensure_tables(conn)
+            syms = fd.watchlist(conn)
+            add = str(body.get("add") or "").strip().upper()
+            remove = str(body.get("remove") or "").strip().upper()
+            if add:
+                if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", add):
+                    return jsonify({"error": f"{add} does not look like a ticker."}), 400
+                if add not in syms and len(syms) >= fd.WATCHLIST_MAX:
+                    return jsonify({"error": f"The watchlist holds {fd.WATCHLIST_MAX} stocks; remove one first."}), 400
+                if add not in syms:
+                    syms.append(add)
+            if remove and remove in syms:
+                syms.remove(remove)
+            if add or remove:
+                fd.save_watchlist(conn, syms)
+                conn.commit()
+        finally:
+            conn.close()
+        try:
+            rows, notes = _fundamentals_rows(syms, force=force)
+        except Exception as e:
+            app.logger.exception("Fundamentals failed")
+            return jsonify({"error": str(e)}), 502
+        if add and any(r.get("symbol") == add and r.get("missing") for r in rows):
+            conn = get_connection()
+            try:
+                fd.save_watchlist(conn, [s for s in syms if s != add])
+                conn.commit()
+            finally:
+                conn.close()
+            return jsonify({"error": f"No data found for {add}."}), 404
+        tiingo = False
+        try:
+            tiingo = mdp.tiingo_enabled()
+        except Exception:
+            pass
+        return jsonify({"rows": rows, "notes": notes, "max": fd.WATCHLIST_MAX, "tiingo_enabled": tiingo,
+                        "generated_at": time.strftime("%Y-%m-%d %H:%M")})
+
+
+# ── Data health ───────────────────────────────────────────────────────────────
+# One read-only snapshot of every source the Macro Regime Dashboard uses: the
+# in-memory caches, the database logs, Tiingo / Yahoo / FRED status and the
+# backup folder. data_health.py grades each item green / amber / grey.
+
+@app.route("/api/data-health", methods=["GET"])
+def data_health_api():
+    import data_health as dh
+    import market_data_provider as mdp
+    from market_calendar import eastern_now
+
+    today = eastern_now().date()
+
+    def wall(ts):
+        return datetime.datetime.fromtimestamp(ts) if ts else None
+
+    def gen(data):
+        try:
+            return datetime.datetime.strptime(data.get("generated_at"), "%Y-%m-%d %H:%M")
+        except Exception:
+            return None
+
+    rows = []
+
+    def add(fn):
+        try:
+            rows.append(fn())
+        except Exception:
+            app.logger.warning("Data health could not read a source", exc_info=True)
+
+    # Macro Conditions and Regime Quadrants
+    def conditions():
+        c = _macro_cache
+        return dh.source_row("Macro conditions · indicator prices", "Macro Conditions", loaded=bool(c["data"]),
+                             updated=wall(c["timestamp"]), data_through=wall(c["timestamp"]), came_from="Yahoo", today=today)
+
+    def quadrant():
+        c = _quadrant_cache
+        return dh.source_row("Regime quadrants · FRED indicators", "Regime Quadrants, Macro Pulse", loaded=bool(c["data"]),
+                             updated=wall(c["timestamp"]), data_through=wall(c["timestamp"]), came_from="FRED, Yahoo",
+                             notes="monthly economic data", today=today)
+
+    def consensus():
+        c = _risk_consensus_cache
+        d = c["data"] or {}
+        return dh.source_row("Risk consensus models", "Risk Consensus", loaded=bool(c["data"]), updated=wall(c["timestamp"]),
+                             data_through=d.get("as_of"), came_from="Yahoo, FRED", notes="models refit once a week", today=today)
+
+    def members():
+        c = _sp500_member_prices
+        df = c["data"]
+        loaded = df is not None and len(df)
+        through = df.index[-1] if loaded else None
+        return dh.source_row("S&P 500 members · stock by stock", "Breadth, Risk Consensus", loaded=loaded,
+                             updated=wall(c["timestamp"]), data_through=through,
+                             came_from="Wikipedia list, Yahoo/Tiingo prices",
+                             notes=f"{df.shape[1]} members" if loaded else None, today=today)
+
+    def pulse():
+        d = _macro_pulse_cache["data"] or {}
+        return dh.source_row("Macro pulse · trends, yields", "Macro Pulse", loaded=bool(d), updated=wall(_macro_pulse_cache["timestamp"]),
+                             data_through=wall(_macro_pulse_cache["timestamp"]), came_from="Yahoo, FRED",
+                             problem="no FRED key - rates section empty" if d.get("fred_key_required") else None, today=today)
+
+    def orca():
+        d = _orca_cache["data"] or {}
+        return dh.source_row("Orca rule inputs", "Orca", loaded=bool(d), updated=d.get("as_of"), data_through=d.get("as_of"),
+                             came_from="Yahoo, FRED", today=today)
+
+    def vix():
+        d = _macro_vix_cache["data"] or {}
+        sk = d.get("spx_skew")
+        problem = "SPX option chain missing on the last load" if d and not sk else None
+        notes = None
+        if sk:
+            notes = "SPX skew from " + ("live quotes" if sk.get("live") else "last quotes (market closed)")
+        return dh.source_row("VIX indexes and SPX skew", "VIX", loaded=bool(d), updated=gen(d), data_through=d.get("as_of"),
+                             came_from="Yahoo", notes=notes, problem=problem, today=today)
+
+    def breadth():
+        d = _breadth_cache["data"] or {}
+        m = d.get("members") or {}
+        problem = "member prices missing on the last load" if d and not m else None
+        return dh.source_row("Breadth · sectors, countries, ratios", "Breadth", loaded=bool(d), updated=gen(d),
+                             data_through=d.get("as_of"), came_from="Yahoo/Tiingo",
+                             notes=f"{m.get('counted')} of {m.get('members')} members priced" if m else None,
+                             problem=problem, today=today)
+
+    def cot():
+        rws = _breadth_cot_cache["rows"] or []
+        latest = max((r.get("report_date_as_yyyy_mm_dd", "")[:10] for r in rws), default=None)
+        return dh.source_row("Futures positioning", "Breadth", loaded=bool(rws), updated=wall(_breadth_cot_cache["timestamp"]),
+                             data_through=latest, came_from="CFTC", max_age_days=10,
+                             notes=f"positions as of {latest} (each Tuesday, published Friday)" if latest else None, today=today)
+
+    def liquidity():
+        d = _liquidity_cache["data"] or {}
+        t = d.get("tether") or {}
+        fed = d.get("fed") or {}
+        problem = "no FRED key - Fed plumbing empty" if d and not fed else None
+        return dh.source_row("Liquidity · Tether and Fed", "Liquidity", loaded=bool(d), updated=gen(d), data_through=t.get("as_of"),
+                             came_from="DefiLlama, FRED, Yahoo",
+                             notes=f"Fed data as of {fed.get('net_as_of')}" if fed else None, problem=problem, today=today)
+
+    for fn in (conditions, quadrant, consensus, members, pulse, orca, vix, breadth, cot, liquidity):
+        add(fn)
+
+    # Database-backed sources and records
+    records = []
+    conn = get_connection()
+    try:
+        def q(sql, *args):
+            try:
+                return conn.execute(sql, args).fetchone()
+            except sqlite3.OperationalError:
+                return None
+
+        pc = q("SELECT COUNT(*), MIN(observed_on), MAX(observed_on) FROM cboe_put_call_daily")
+        add(lambda: dh.source_row("Put/call ratios", "Breadth", loaded=bool(pc and pc[0]), updated=pc and pc[2],
+                                  data_through=pc and pc[2], came_from="CBOE",
+                                  notes=f"{pc[0]} days saved, latest {pc[2]}" if pc and pc[0] else None, today=today))
+        fu = q("SELECT COUNT(*), MIN(fetched_on), MAX(fetched_on), "
+               "SUM(CASE WHEN source LIKE 'Tiingo%' THEN 1 ELSE 0 END) FROM fundamentals_cache")
+        add(lambda: dh.source_row(f"Fundamentals · {fu[0]} stocks" if fu and fu[0] else "Fundamentals", "Fundamentals",
+                                  loaded=bool(fu and fu[0]), updated=fu and fu[2], data_through=fu and fu[1],
+                                  came_from=("Tiingo + Yahoo" if fu and fu[3] else "Yahoo"),
+                                  notes=(f"{fu[3]} of {fu[0]} from Tiingo statements" if fu and fu[0] else None),
+                                  max_age_days=2, today=today))
+
+        sessions = _breadth_finished_sessions(days=10)
+        last_session = sessions[-1].isoformat() if sessions else None
+        bl = q("SELECT COUNT(*), MIN(observed_on), MAX(observed_on), SUM(final) FROM breadth_daily_log WHERE source='live'")
+        records.append(dh.record_row("Daily breadth log · S&P members", bl and bl[0], bl and bl[1], bl and bl[2],
+                                     expect_latest=last_session, note=f"{int(bl[3] or 0)} final after the close" if bl and bl[0] else None))
+        bb = q("SELECT COUNT(*), MIN(observed_on), MAX(observed_on) FROM breadth_daily_log WHERE source='backfill'")
+        records.append(dh.record_row("Breadth history rebuilt from today's members", bb and bb[0], bb and bb[1], bb and bb[2],
+                                     note="survivorship-biased, kept separate"))
+        sk = q("SELECT COUNT(*), MIN(observed_on), MAX(observed_on) FROM option_skew_history WHERE ticker='^SPX' AND source='vix_tab'")
+        records.append(dh.record_row("Daily SPX skew log", sk and sk[0], sk and sk[1], sk and sk[2],
+                                     note="market hours only; percentile after 20 days"))
+        records.append(dh.record_row("CBOE put/call history", pc and pc[0], pc and pc[1], pc and pc[2], expect_latest=last_session))
+        iv = q("SELECT COUNT(DISTINCT ticker), COUNT(DISTINCT observed_on), MIN(observed_on), MAX(observed_on) FROM option_iv_history")
+        if iv and iv[1]:
+            records.append(dh.record_row(f"Daily IV rank log · {iv[0]} tickers", iv[1], iv[2], iv[3]))
+        records.append(dh.record_row("Fundamentals saved for the day", fu and fu[0], fu and fu[1], fu and fu[2], unit="stocks"))
+    finally:
+        conn.close()
+
+    # Live connections
+    connections = []
+    try:
+        cfg = mdp.provider_config()
+        rt = mdp.runtime_status()
+        if not mdp.tiingo_enabled():
+            connections.append(dict(name="Tiingo · prices and fundamentals", status=dh.GREY, text="not enabled - Yahoo is used"))
+        elif rt.get("cooling_down"):
+            connections.append(dict(name="Tiingo · prices and fundamentals", status=dh.AMBER,
+                                    text=f"paused {int(rt['cooldown_remaining_sec'] // 60)} min after {rt.get('cooldown_reason') or 'an error'} - Yahoo fills in"))
+        else:
+            connections.append(dict(name="Tiingo · prices and fundamentals", status=dh.GREEN if cfg.get("key_valid") else dh.AMBER,
+                                    text=f"{rt.get('tiingo_successes', 0)} of {rt.get('tiingo_requests', 0)} requests worked this session"))
+    except Exception:
+        pass
+    try:
+        yb = yahoo_gateway.breaker_state()
+        connections.append(dict(name="Yahoo Finance · prices, options, company data",
+                                status=dh.AMBER if yb.get("cooling_down") else dh.GREEN,
+                                text=(f"throttled - retrying in {int(yb['retry_after_sec'])} s" if yb.get("cooling_down")
+                                      else f"{yb.get('successful_calls', 0)} calls worked this session")))
+    except Exception:
+        pass
+    fcfg = fred_provider.provider_config()
+    connections.append(dict(name="FRED · economic data", status=dh.GREEN if fcfg.get("key_valid") else dh.AMBER,
+                            text="key saved and validated" if fcfg.get("key_valid") else "no valid key - add one in Settings"))
+
+    files = []
+    try:
+        for p in _database_backup_paths():
+            files.append((os.path.basename(p), datetime.datetime.fromtimestamp(os.path.getmtime(p))))
+    except Exception:
+        pass
+    backup = dh.backup_summary(files, today, folder=_BACKUP_DIR)
+
+    return jsonify(dict(headline=dh.headline(rows, connections), sources=rows, connections=connections,
+                        records=records, backup=backup, checked_at=time.strftime("%Y-%m-%d %H:%M")))
+
+
 # ── S&P 500 Performance ───────────────────────────────────────────────────────
 
 @app.route("/api/sp500-performance")
@@ -66974,9 +68573,9 @@ def _general_scanner_refresh_impl(tickers, type_map, force_info=False):
                 "etf_category": etf_category,
                 "etf_strategy": etf_strategy,
                 "etf_cap_size": etf_cap_size,
-                "three_year_return": round(info["threeYearAverageReturn"] * 100, 4) if info.get("threeYearAverageReturn") else None,
-                "five_year_return": round(info["fiveYearAverageReturn"] * 100, 4) if info.get("fiveYearAverageReturn") else None,
-                "ytd_return": round(info["ytdReturn"], 4) if info.get("ytdReturn") else None,
+                "three_year_return": round(info["threeYearAverageReturn"] * 100, 8) if info.get("threeYearAverageReturn") else None,
+                "five_year_return": round(info["fiveYearAverageReturn"] * 100, 8) if info.get("fiveYearAverageReturn") else None,
+                "ytd_return": round(info["ytdReturn"], 8) if info.get("ytdReturn") else None,
                 "beta_3y": info.get("beta3Year"),
                 "fund_family": info.get("fundFamily", ""),
             }
@@ -67682,7 +69281,7 @@ def _annualized_return_pct(series):
         years = (series.index[-1] - series.index[0]).days / 365.25
         if years < 0.5 or series.iloc[0] <= 0:
             return None, None
-        return round(((series.iloc[-1] / series.iloc[0]) ** (1 / years) - 1) * 100, 4), years
+        return round(((series.iloc[-1] / series.iloc[0]) ** (1 / years) - 1) * 100, 8), years
     except Exception:
         return None, None
 
@@ -67787,13 +69386,13 @@ def _etf_peer_history_metrics(tickers, ref_close=None, ref_adj=None):
             years = (close.index[-1] - close.index[0]).days / 365.25
             if years < 0.5:
                 continue
-            price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 4)
+            price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 8)
             total_cagr = None
             adj = None
             if "Adj Close" in sub:
                 adj = _strip_tz_index(sub["Adj Close"].dropna())
                 if len(adj) >= 2 and adj.iloc[0] > 0:
-                    total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 4)
+                    total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 8)
             last_price = float(close.iloc[-1])
             ttm_yield = None
             if "Dividends" in sub:
@@ -67939,7 +69538,7 @@ def etf_evaluate(ticker):
         if v is None:
             return None
         try:
-            return round(float(v) * 100, 4)
+            return round(float(v) * 100, 8)
         except (TypeError, ValueError):
             return None
 
@@ -68049,11 +69648,11 @@ def etf_evaluate(ticker):
             years = (close.index[-1] - close.index[0]).days / 365.25
             if not price_history_suspect and years >= 0.5 and len(close) >= 2 and close.iloc[0] > 0:
                 history_years = round(years, 2)
-                price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 4)
+                price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 8)
                 fund_close = close
                 adj = hist["Adj Close"].dropna() if "Adj Close" in hist.columns else None
                 if adj is not None and len(adj) >= 2 and adj.iloc[0] > 0:
-                    total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 4)
+                    total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 8)
                     fund_adj = adj
                 # Risk-adjusted ratios on the total-return (dividend-adjusted)
                 # series so high-distribution funds aren't double-penalized for
@@ -68095,7 +69694,7 @@ def etf_evaluate(ticker):
         "price": info.get("regularMarketPrice") or info.get("previousClose") or history_price,
         "nav": info.get("navPrice"),
         "yield_pct": _safe_pct("yield"),
-        "dividend_yield": round(float(info["dividendYield"]), 4) if info.get("dividendYield") is not None else None,
+        "dividend_yield": round(float(info["dividendYield"]), 8) if info.get("dividendYield") is not None else None,
         "expense_ratio": round(float(info["netExpenseRatio"]), 4) if info.get("netExpenseRatio") is not None else (round(float(info["annualReportExpenseRatio"]), 4) if info.get("annualReportExpenseRatio") is not None else None),
         "three_year_return": _safe_pct("threeYearAverageReturn"),
         "five_year_return": _safe_pct("fiveYearAverageReturn"),
@@ -68428,11 +70027,11 @@ def _scan_history_metrics(tickers):
             years = (close.index[-1] - close.index[0]).days / 365.25
             if years < 0.5:
                 continue
-            price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 4)
+            price_cagr = round(((close.iloc[-1] / close.iloc[0]) ** (1 / years) - 1) * 100, 8)
             adj = sub["Adj Close"].dropna() if "Adj Close" in sub else None
             total_cagr = None
             if adj is not None and len(adj) >= 2 and adj.iloc[0] > 0:
-                total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 4)
+                total_cagr = round(((adj.iloc[-1] / adj.iloc[0]) ** (1 / years) - 1) * 100, 8)
             last_price = float(close.iloc[-1])
             ttm_yield = None
             if "Dividends" in sub:
@@ -68487,7 +70086,7 @@ def _build_scan_fund_row(ticker, info, kind, hist):
         if v is None:
             return None
         try:
-            return round(float(v) * 100, 4)
+            return round(float(v) * 100, 8)
         except (TypeError, ValueError):
             return None
 
@@ -68578,7 +70177,7 @@ def _enrich_cef_scan_row(row, cef_row):
     dist = cef_row.get("distribution_rate_price")
     if dist not in (None, ""):
         try:
-            row["yield_pct"] = round(float(dist), 4)
+            row["yield_pct"] = round(float(dist), 8)
         except (TypeError, ValueError):
             pass
     return row
@@ -69071,14 +70670,19 @@ def growth_2_data():
     ticker_by_yahoo = {yf_t: t for t, yf_t in yahoo_by_ticker.items()}
     yahoo_tickers = list(dict.fromkeys(yahoo_by_ticker.values()))
 
+    payment_policy = _distribution_payment_policy(
+        div_rows,
+        period_range,
+        allowed_tickers=return_scope_tickers,
+    )
+    payment_covered_positions = payment_policy["covered_positions"]
+    payment_fully_covered_positions = payment_policy["fully_covered_positions"]
+    payment_coverage = payment_policy["coverage_by_position"]
+    payment_events = payment_policy["replay_events"]
     try:
-        download_kwargs = {
-            "auto_adjust": False,
-            "actions": True,
-            "progress": False,
-            **period_range["yf_kwargs"],
-        }
-        raw = _chunked_yf_download(" ".join(yahoo_tickers), **download_kwargs)
+        raw, distribution_match_history = _tracker_market_window(
+            _chunked_yf_download, yahoo_tickers, period_range, payment_events,
+        )
         if raw.empty:
             return jsonify({"error": "No price data", "tickers": all_tickers}), 500
     except Exception as e:
@@ -69118,6 +70722,8 @@ def growth_2_data():
     divs_raw = divs_raw.rename(columns=ticker_by_yahoo)
     cap_gains_raw = cap_gains_raw.rename(columns=ticker_by_yahoo)
     splits_raw = splits_raw.rename(columns=ticker_by_yahoo)
+    if distribution_match_history is not None:
+        distribution_match_history = distribution_match_history.rename(columns=ticker_by_yahoo)
     # yfinance (esp. when rate-limited across chunked downloads) can return the
     # same symbol as duplicate columns. That makes close[t] a DataFrame instead
     # of a Series, which later blows up float(series.iloc[-1]) with
@@ -69191,16 +70797,6 @@ def growth_2_data():
         row["position_key"] = (row.get("profile_id", profile_ids[0]), ticker)
         return_holdings.append(row)
 
-    payment_policy = _distribution_payment_policy(
-        div_rows,
-        period_range,
-        allowed_tickers=return_scope_tickers,
-    )
-    payment_covered_positions = payment_policy["covered_positions"]
-    payment_fully_covered_positions = payment_policy["fully_covered_positions"]
-    payment_coverage = payment_policy["coverage_by_position"]
-    payment_events = payment_policy["events"]
-
     portfolio_return_result = _build_transaction_aware_portfolio_series(
         return_close,
         return_adj,
@@ -69212,6 +70808,8 @@ def growth_2_data():
         actual_distribution_events=payment_events,
         actual_distribution_covered_positions=payment_covered_positions,
         actual_distribution_coverage=payment_coverage,
+        distribution_match_history=distribution_match_history,
+        distribution_period=period_range,
     )
     portfolio_return_metrics = _portfolio_period_metrics(portfolio_return_result)
 
@@ -69242,6 +70840,7 @@ def growth_2_data():
             return_transactions,
             return_holdings,
             payment_fully_covered_positions,
+            portfolio_return_result["used_yahoo_in_broker_coverage"],
         )
         portfolio_return_metrics["payment_sources"] = sorted(payment_sources)
 
@@ -70297,7 +71896,7 @@ def closed_cef_fund_total_return(ticker):
                     cum_d = sorted_div_values[idx] if idx >= 0 else 0.0
                     tr = (v - start_nav + cum_d) / start_nav * 100
                     nav_total_return_dates.append(d_str)
-                    nav_total_return.append(round(tr, 4))
+                    nav_total_return.append(round(tr, 8))
 
     return jsonify({
         "ticker": symbol,

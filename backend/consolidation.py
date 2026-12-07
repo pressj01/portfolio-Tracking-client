@@ -118,7 +118,7 @@ def period_total_return(series):
     if len(values) < 2:
         return None
     return {
-        "total_return": round(float((values.iloc[-1] / values.iloc[0] - 1) * 100), 4),
+        "total_return": round(float((values.iloc[-1] / values.iloc[0] - 1) * 100), 8),
         "return_start": values.index[0].strftime("%Y-%m-%d"),
         "return_days": int((values.index[-1] - values.index[0]).days),
     }
@@ -214,7 +214,7 @@ def compare_returns(inputs, first, second):
         drawdown = (adjusted / adjusted.cummax() - 1) * 100
         metrics.update(
             total_return=round(float(total_return.iloc[-1]), 4),
-            volatility=round(std * np.sqrt(252) * 100, 4),
+            volatility=round(std * np.sqrt(252) * 100, 8),
             max_drawdown=round(float(drawdown.min()), 4),
             sharpe=round(float(daily.mean()) / std * np.sqrt(252), 4) if std > 0 else 0.0,
         )

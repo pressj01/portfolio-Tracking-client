@@ -1,5 +1,8 @@
 ﻿import React, { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import GradePeriodHelp from '../components/GradePeriodHelp'
+import YieldCurveExplainer from '../components/YieldCurveExplainer'
+import OrcaHelp from './OrcaHelp'
 import { NOT_FINANCIAL_ADVICE, PRIVACY_NOTE } from '../content/notFinancialAdvice'
 import { fundVerdictBands } from '../utils/gradingPreferences'
 import appPackage from '../../package.json'
@@ -125,6 +128,9 @@ const GROUPS = [
       { id: 'correlation', label: 'Correlation Matrix' },
       { id: 'consolidation', label: 'Consolidation Analysis' },
       { id: 'macro-dashboard', label: 'Macro Regime Dashboard' },
+      { id: 'risk-consensus', label: 'Risk Consensus' },
+      { id: 'macro-pulse', label: 'Macro Pulse' },
+      { id: 'orca', label: 'Orca' },
       { type: 'heading', label: 'Planning & Optimization' },
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
       { id: 'portfolio-builder', label: 'Portfolio Builder' },
@@ -7132,7 +7138,7 @@ function MacroDashboardHelp() {
         The Macro Regime Dashboard shows current macroeconomic conditions, analyzes your portfolio's
         sensitivity to macro factors, illustrates rule-based allocation comparisons, and benchmarks your income allocation.
         Its model labels and percentages are educational scenario outputs, not personalized investment advice or directions to trade.
-        It has six tabs.
+        It has nine tabs.
       </p>
 
       <div style={{ marginBottom: '1.5rem' }}>
@@ -7295,7 +7301,7 @@ function MacroDashboardHelp() {
         <li><strong>Growth</strong> — Average of five Z-scores: Industrial Production, Housing Starts and Nonfarm Payrolls (year-over-year growth now minus 3 months ago), the Unemployment Rate (3-month change, rising counts against growth) and Jobless Claims (13-week change in the 4-week average, rising counts against growth).</li>
         <li><strong>Inflation</strong> — Average of two Z-scores: CPI and Core CPI (year-over-year inflation now minus 3 months ago).</li>
         <li><strong>Leading inflation signals</strong> — 10Y breakevens, Brent crude and retail gasoline (13-week change). These move before measured CPI, so they are shown separately and only tilt the forecast; they do not set the current quadrant.</li>
-        <li><strong>Z-score</strong> — How unusual the recent change is compared with its typical change since 2000, using the median and median absolute deviation so the 2020 spike does not distort the scale. Positive = accelerating (or improving), negative = decelerating (or worsening).</li>
+        <li><strong>Z-score</strong> — The recent change measured from zero (no change), in units of its typical size since 2000. The typical size is the median absolute change, so the 2020 spike does not distort the scale. Positive = accelerating (or improving), negative = decelerating (or worsening), so the sign always matches the indicator card.</li>
         <li>If Growth Z {'>'} 0 and Inflation Z {'<'} 0 → Q1 Goldilocks. Growth Z {'>'} 0 and Inflation Z {'>'} 0 → Q2 Reflation. And so on.</li>
       </ul>
 
@@ -7531,6 +7537,294 @@ function MacroDashboardHelp() {
         historically perform in each quadrant, rated as Best, Good, Neutral, Underperform, or Low fit.
         The current quadrant column is highlighted with a star (★). The labels describe historical relative performance for each asset
         class tilts based on the current regime.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 7: Risk Consensus</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Six readings each vote risk-on, neutral or risk-off every week - a 16-indicator scorecard, a hidden Markov model, a
+        statistical jump model, the market quadrant rule (based on the ORCA rule), hedged high-yield credit (HYG minus 0.45 x IEF)
+        and this dashboard&apos;s Regime Quadrants - and the consensus is their average: +0.33 or above is Risk-on, -0.33 or below
+        is Risk-off, anything between is Neutral. A four-model Blend is shown beside it for comparison, with context rows
+        (S&amp;P 500 participation, stocks vs credit, Fed net liquidity, VIX term structure, valuation) and a 3-year weekly strip.
+        <strong> Which rules have worked</strong> replays every rule with only the data known at the time and scores it against what
+        the S&amp;P 500 did next. See the <strong>Risk Consensus</strong> help page for the full rules.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 8: Macro Pulse</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The monthly growth/inflation regime, trend cards for the S&amp;P 500, gold and bitcoin, a weekly market-priced
+        cross-check, and the US Treasury yield curve with an explanation of curve inversion. See the <strong>Macro Pulse</strong>
+        help page for details.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 9 · Orca</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Compares the fixed Baa-spread rule, the Orca HYG price rule and Hedged HYG. The tab shows raw and confirmed market quads,
+        weekly history, a monthly PMI and core CPI check, and an S&amp;P 500 backtest. <Link to="/help?topic=orca">Read the Orca guide</Link>
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 10 · VIX</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The volatility term structure (VIX9D, VIX, VIX3M, VIX6M) now, at the prior close, a week and a month ago, with 1-year and 10-year
+        percentiles. VIX ÷ VIX3M sets the state: under 0.85 calm, 0.85-0.95 normal, 0.95-1.00 flattening, 1.00 or more inverted. VIX9D 5%+ above
+        VIX flags near-term stress. Lower cards show the volatility premium (VIX minus 21-day realized S&amp;P 500 volatility), the SPX 25-delta
+        put-minus-call skew from the option chain nearest 30 days, the CBOE SKEW index and VVIX. The SPX skew has no free history, so the app
+        logs one reading per trading day in market hours and shows its percentile after 20 days. Use the ? buttons on the tab for details.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 11 · Breadth</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        How many stocks, sectors and markets take part in the move: the share of S&amp;P 500 members above their 50- and 200-day averages,
+        net 52-week highs, each sector&apos;s median member, divergence flags against the index and high-yield credit, CFTC futures positioning
+        and CBOE put/call ratios, 18 country funds and the dollar, sector heat map, ratio gauges (RSP/SPY, IWM/SPY, defensives vs cyclicals) and
+        cross-asset trends. Every trading day the app saves the readings for backtesting - the final row after each close, even when the tab
+        is not open - and the tab&apos;s <strong>Download log (CSV)</strong> button exports them. Rows rebuilt from today&apos;s member list are
+        stored separately and flagged, because they miss stocks that left the index.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 12 · Liquidity</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Tether (USDT) supply&apos;s 60-day change against bitcoin (1, 2, 3 or 10 years), with the date the current expanding or contracting run
+        began; USDT, USDC and total stablecoin supply over 7, 30 and 60 days; bitcoin&apos;s average next-60-day return in each state since 2018;
+        and the Fed&apos;s plumbing - net liquidity (assets minus the Treasury account minus reverse repo), bank reserves and SOFR minus IORB.
+        Sources: DefiLlama, FRED (needs your key) and Yahoo. Use the ▸ notes on each card for how to read them.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 13 · Fundamentals</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        A watchlist of up to 15 US-listed stocks with price, market value, P/E and forward P/E, estimated EPS growth, PEG, revenue growth, net
+        margin, free-cash-flow yield, net debt / EBITDA, dividend yield, payout of earnings and of free cash flow, dividend growth and the
+        52-week range. Click a column to sort and a row for a detail card with analyst estimates and revenue, EPS and dividend bars. Data comes
+        from Yahoo Finance; when Tiingo is enabled in Settings its annual statements are used instead, with Yahoo filling any gaps. Each stock
+        is fetched once a day and saved.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Data health</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The <strong>≡ Data health</strong> button beside the dashboard title opens a check of every source the tabs use: green = current,
+        amber = older than that source normally runs or it had a problem, grey = that tab has not been opened since the app started. It also
+        shows whether Tiingo, Yahoo and FRED are answering, the records the app saves one day at a time for backtesting (breadth log, SPX skew,
+        CBOE put/call, IV rank, fundamentals) and the newest automatic database backup.
+      </p>
+    </div>
+  )
+}
+
+function RiskConsensusHelp() {
+  const h3 = { color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }
+  const h4 = { color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }
+  const ul = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+  const p = { marginBottom: '0.75rem' }
+  const th = { textAlign: 'left', padding: '4px 10px', borderBottom: '1px solid var(--border)' }
+  const td = { padding: '4px 10px', borderBottom: '1px solid var(--border)', verticalAlign: 'top' }
+  return (
+    <div>
+      <h2>Risk Consensus</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        Risk Consensus is a tab on the <strong>Macro Regime Dashboard</strong> (Analysis → Macro Regime Dashboard → Risk Consensus).
+        Six different ways of reading the market each cast a weekly vote - <strong>risk-on</strong>, <strong>neutral</strong> or{' '}
+        <strong>risk-off</strong> - and the tab combines them into one consensus. It then shows what each reading is based on, what
+        sits underneath them, three years of weekly history, and how well every rule would have worked in the past. It describes
+        market conditions only; it is not a recommendation to buy, sell or change anything.
+      </p>
+
+      <h3 style={h3}>The consensus</h3>
+      <p style={p}>
+        Each vote counts as +1 (risk-on), 0 (neutral) or -1 (risk-off). The consensus is their average:
+      </p>
+      <ul style={ul}>
+        <li><strong>Risk-On</strong> - average of +0.33 or higher (for example 4 on, 2 neutral).</li>
+        <li><strong>Risk-Off</strong> - average of -0.33 or lower (for example 3 off, 3 neutral).</li>
+        <li><strong>Neutral</strong> - anything in between, including a split such as 3 on and 3 off. &quot;Transitional / caution&quot; readings count as neutral.</li>
+      </ul>
+      <p style={p}>
+        A reading with no data (for example the economic-data vote without a FRED key) does not vote, and the average is taken over
+        the rest. The headline shows the result, how many readings agree, the score, the date it began, and whether it changed from
+        last week.
+      </p>
+
+      <h3 style={h3}>The six votes</h3>
+      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
+        <thead><tr><th style={th}>Vote</th><th style={th}>What it reads</th><th style={th}>Rule</th></tr></thead>
+        <tbody>
+          <tr><td style={td}><strong>Scorecard</strong></td><td style={td}>16 indicators in five pillars - policy &amp; liquidity, credit &amp; stress, volatility, market structure, growth - each as a percentile of its last 15 years, sign-aligned so 100 = most risk-on</td><td style={td}>On at 60 or more, off at 40 or less</td></tr>
+          <tr><td style={td}><strong>Hidden Markov model</strong></td><td style={td}>Weekly S&amp;P 500 return, 10-year yield change, gold return and S&amp;P realized volatility; finds Calm-Bull, Transitional and Crisis states (number of states chosen by BIC)</td><td style={td}>Calm-Bull = on, Transitional = neutral, Crisis = off; the tripwire makes an on vote neutral when the chance of being off calm is above 10% two weeks running</td></tr>
+          <tr><td style={td}><strong>Jump model</strong></td><td style={td}>S&amp;P 500 return, volatility and downside-volatility features; splits history into Bull and Bear stretches with a penalty on every switch</td><td style={td}>Bear = off, Bull = on</td></tr>
+          <tr><td style={td}><strong>Market quadrant rule</strong></td><td style={td}>The market-priced growth/inflation quadrant from the Regime Quadrants tab (SPY + XLI momentum vs TIP / IEF). Based on the ORCA rule (Vukovic), whose exact inputs are not public</td><td style={td}>Growth-up quadrants on, growth-down off, once held two weeks</td></tr>
+          <tr><td style={td}><strong>Hedged HYG</strong></td><td style={td}>High-yield bonds with the interest-rate part hedged out (HYG minus 0.45 x IEF), so only credit risk is left</td><td style={td}>Off when its 13-week return is below -2% two weeks running; on otherwise</td></tr>
+          <tr><td style={td}><strong>App regime</strong></td><td style={td}>The Regime Quadrants tab: its economic-data quadrant checked against its market-priced quadrant</td><td style={td}>Both growth-up = on, both growth-down = off, disagreement = neutral (the tab&apos;s &quot;Hold&quot;)</td></tr>
+        </tbody>
+      </table>
+      <p style={p}>
+        The market quadrant rule and the app regime both use the market-priced quadrant, so they are not fully independent. The
+        Scorecard and App regime are marked <em>yours</em> on the tab: they are the two votes this app adds to the four-model Blend below.
+      </p>
+
+      <h3 style={h3}>His 4-model Blend</h3>
+      <p style={p}>
+        Under the headline, the tab also shows a four-model Blend that uses only the HMM, the jump model, the market quadrant rule and
+        Hedged HYG, combined in layers rather than averaged:
+      </p>
+      <ul style={ul}>
+        <li><strong>Risk-off</strong> when Hedged HYG or the jump model says risk-off.</li>
+        <li><strong>Caution (neutral)</strong> when the market quadrant rule says risk-off or the HMM is off calm.</li>
+        <li><strong>Risk-on</strong> otherwise.</li>
+      </ul>
+      <p style={p}>
+        It is there for comparison and does not change your consensus. The line under the headline shows its reading, which inputs
+        are firing, and how often it has matched your consensus over the last three years.
+      </p>
+
+      <h3 style={h3}>Reading the rest of the tab</h3>
+      <h4 style={h4}>Strip across the top</h4>
+      <ul style={ul}>
+        <li><strong>Volatility</strong> - VIX and 3-month VIX.</li>
+        <li><strong>Participation</strong> - share of today&apos;s S&amp;P 500 members above their 200-day average (the 11 sector ETFs stand in if the member list cannot be fetched), and whether equal-weight is gaining on the index.</li>
+        <li><strong>Fed net liquidity</strong> - Fed assets minus the Treasury&apos;s account minus reverse repo, its 13-week change, and SOFR minus the interest on reserves rate.</li>
+      </ul>
+      <h4 style={h4}>All models together</h4>
+      <p style={p}>One row per vote: what it uses, today&apos;s reading, since when it has voted that way, and the vote.</p>
+      <h4 style={h4}>Scorecard, Hidden Markov model and Jump model cards</h4>
+      <p style={p}>
+        Each card has a <strong>Details</strong> link. The Scorecard details list every indicator with its latest value, date and
+        15- and 25-year percentile. The HMM details show the state-count test (BIC, with fits refused when a state covers under 3% of
+        weeks), each state&apos;s profile, the transition matrix, and real-time vs full-sample readings. The jump model details show how
+        the switch penalty was chosen (the smallest penalty giving a median run of 26 weeks or more), each state&apos;s profile, a
+        comparison with an HMM on the same features, and recent weeks.
+      </p>
+      <h4 style={h4}>Context - what&apos;s underneath the models</h4>
+      <p style={p}>
+        Stock participation, stocks vs credit (S&amp;P 500 change against the high-yield spread), the market-priced quadrant, Fed net
+        liquidity and the VIX term structure, each with which way it leans, plus a valuation backdrop (US corporate equities against
+        GDP). None of these vote.
+      </p>
+      <h4 style={h4}>Last 3 years, week by week</h4>
+      <p style={p}>
+        One coloured block per week: green risk-on, purple neutral, red risk-off, grey no reading. The top rows are the four models in
+        the Blend (HMM and jump model shown full-sample, as in the reference layout), then Scorecard and App regime, then the Blend and
+        your Consensus. Below the second line are context rows that do not vote: % of S&amp;P 500 members above their 200-day (green
+        60%+, purple 40-60%, red under 40%), the weekly market quadrant, SPX dealer gamma (not collected - it needs options open-interest
+        history), and the real-time HMM and jump model readings the votes actually use. Hover a block for its week.
+      </p>
+
+      <h3 style={h3}>Which rules have worked</h3>
+      <p style={p}>
+        This section replays every rule - plus the Blend, your Consensus and the Regime Quadrants headline on its own - through history
+        using only data known at the time, and scores it against what the S&amp;P 500 did next.
+      </p>
+      <ul style={ul}>
+        <li><strong>No hindsight:</strong> the HMM and jump model are refit every quarter on the data up to that date; the Scorecard is read a week late because its FRED inputs publish after the week they cover; economic-data quadrants are used two months after the month they describe. The HMM&apos;s state count and the jump model&apos;s penalty are this week&apos;s choices, a small piece of hindsight.</li>
+        <li><strong>Average return after each vote</strong> - the S&amp;P 500&apos;s average return over the next 13 weeks after risk-on, neutral and risk-off weeks.</li>
+        <li><strong>On minus off</strong> - the gap between those, with a 90% range from resampling whole 13-week blocks of history. If the range includes zero, the gap could be luck.</li>
+        <li><strong>Sell-offs of 10%+</strong> - for each fall of 10% or more: <em>Early</em> (risk-off before the index was down 10%), <em>Late</em> (risk-off only after), <em>Cautious</em> (neutral but never risk-off) or <em>Missed</em>, with the weeks of warning.</li>
+        <li><strong>False alarms</strong> - risk-off stretches after which the S&amp;P 500 never fell 5% within 13 weeks.</li>
+        <li><strong>Timing test</strong> - this week&apos;s vote sets next week&apos;s exposure: 100% S&amp;P 500 when on, 50% when neutral, 3-month T-bills when off, with no costs or taxes. Compared with buy-and-hold over the span every rule covers: growth, Sharpe ratio, worst drawdown, and the share of resamples in which the rule beat buy-and-hold.</li>
+        <li><strong>Not clearly different / clearly behind</strong> - whether the best rule&apos;s Sharpe ratio beat this one in at least 95% of resamples.</li>
+        <li><strong>Tuned on this data</strong> - the Hedged HYG -2% cut-off, the Scorecard 60/40 bands and the consensus ±0.33 bands were chosen while looking at this history, so their past results flatter them.</li>
+        <li><strong>Live record</strong> - each completed week&apos;s votes are saved as the tab is used. Once a week is 4 weeks old it can be scored; this is the only record none of the rules were designed on.</li>
+      </ul>
+      <p style={p}>
+        With only about a dozen sell-offs of 10% or more since 1990, differences between rules are hard to prove. The main thing the
+        history shows is how much each rule cut drawdowns, not whether it raised returns.
+      </p>
+
+      <h3 style={h3}>Data, speed and setup</h3>
+      <ul style={ul}>
+        <li><strong>Market data (Yahoo Finance):</strong> S&amp;P 500, 10-year yield, gold, copper, VIX and 3-month VIX, SPY, HYG, IEF, RSP, IWM, the sector ETFs, 3-month T-bill yield and today&apos;s S&amp;P 500 members (list from Wikipedia).</li>
+        <li><strong>Economic data (FRED):</strong> real yield, curve, financial conditions, Fed balance sheet, corporate spreads, stress index, jobless claims, payrolls, high-yield spread, Treasury account, reverse repo, SOFR, IORB, and the equities-to-GDP series. Needs your FRED API key (Settings → FRED Economic Data); without it the FRED indicators, liquidity and the App regime vote are left out.</li>
+        <li><strong>Speed:</strong> the models are fitted once per completed week (about 20 seconds the first time) and reused until the next week closes; the tab is cached for an hour. <strong>Refresh &amp; refit</strong> downloads everything again and refits. The accuracy section runs once a week (about 10 seconds).</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-dim)' }}>
+        This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
+      </p>
+    </div>
+  )
+}
+
+function MacroPulseHelp() {
+  const h3 = { color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }
+  const ul = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+  return (
+    <div>
+      <h2>Macro Pulse</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        Macro Pulse is a tab on the <strong>Macro Regime Dashboard</strong> (Analysis → Macro Regime Dashboard → Macro Pulse).
+        It puts four views of the economy and markets on one page: the monthly growth/inflation regime, trend cards for stocks,
+        gold and bitcoin, a weekly read of what markets are pricing, and the US Treasury yield curve. It is built only from public
+        data - FRED (Federal Reserve Economic Data) and Yahoo Finance - and is refreshed at most once an hour. Everything on it is
+        context: none of it votes in the Risk Consensus, and none of it is a recommendation to trade.
+      </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        <strong>FRED key:</strong> the regime panel, the jobless-claims and inflation inputs of the weekly cross-check, and the whole
+        rates section need your FRED API key (Settings → FRED Economic Data). Without it the asset cards and the market-price
+        inputs still work.
+      </p>
+
+      <h3 style={h3}>Growth / inflation regime (monthly)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The 2×2 grid shows which quadrant the economic data is in this month, using the same FRED indicators as the Regime
+        Quadrants tab, so the two tabs always agree. Both axes measure <em>direction</em>: is growth speeding up or slowing down,
+        is inflation speeding up or slowing down.
+      </p>
+      <ul style={ul}>
+        <li><strong>Goldilocks</strong> - growth accelerating, inflation decelerating.</li>
+        <li><strong>Reflation</strong> - growth and inflation both accelerating.</li>
+        <li><strong>Stagflation</strong> - growth decelerating, inflation accelerating.</li>
+        <li><strong>Deflation</strong> - growth and inflation both decelerating.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Below the grid: how many growth and inflation indicators are accelerating, each axis&apos;s score, whether the quadrant
+        changed from last month, and a strip of the last 24 months coloured by quadrant (hover a block for its month). The date
+        in the corner is the month the latest inflation data covers - economic data arrives about a month late.
+      </p>
+
+      <h3 style={h3}>Asset trend cards</h3>
+      <ul style={ul}>
+        <li><strong>Bullish</strong> - price above its 50-day average, and the 50-day above the 200-day.</li>
+        <li><strong>Bearish</strong> - price below its 50-day average, and the 50-day below the 200-day.</li>
+        <li><strong>Neutral</strong> - the two disagree (for example a dip below the 50-day inside a longer uptrend).</li>
+        <li><strong>1 mo / 3 mo</strong> - price change over one and three calendar months.</li>
+        <li><strong>Volatility (21-day)</strong> - annualized swing of daily prices over the last 21 trading days, and where that sits among the last year&apos;s readings (97th percentile = more volatile than 97% of the past year).</li>
+      </ul>
+
+      <h3 style={h3}>Market-priced cross-check (weekly)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Economic data is monthly and late. Markets reprice growth and inflation every day, so this section asks the same two
+        questions of market prices each week. Each input&apos;s change over the last 13 weeks is compared with its own last 10
+        years and expressed in standard deviations (σ): +1σ means a rise about one typical 13-week move larger than usual.
+        Each axis averages its three inputs.
+      </p>
+      <ul style={ul}>
+        <li><strong>Growth:</strong> initial jobless claims (4-week average, inverted - falling claims count as stronger growth), copper vs gold, consumer discretionary vs staples stocks (XLY / XLP).</li>
+        <li><strong>Inflation:</strong> 10-year breakeven inflation, 5-year/5-year forward inflation expectations, and broad commodities (DBC).</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The small map plots the last 26 weeks (newest dot in blue). The text says which quadrant markets are pricing, how many
+        weeks it has held, whether it agrees with the monthly regime, and warns when an axis is near zero - then the quadrant
+        call on that axis could flip on a small move. Markets often move before the monthly data confirms them, and sometimes
+        reverse if it doesn&apos;t. Breakevens and DBC are oil-heavy, and breakevens drop in a liquidity scramble, so check the
+        inputs, not just the dot.
+      </p>
+
+      <h3 style={h3}>Rates and the yield curve</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The one-line summary at the top combines the 2s10s slope, the type of curve move over 13 weeks, the 10-year real yield
+        and Treasury volatility. The tables give each Treasury yield now, its change over 1 and 13 weeks in basis points
+        (100 bp = 1 percentage point) and its percentile of the last 10 years; the two curve slopes with their state and
+        percentile since 2006; and three readings under the surface. The same explanation of the charts is in the tab itself
+        under <strong>What these curves mean, and why an inverted curve matters</strong>.
+      </p>
+      <YieldCurveExplainer />
+
+      <h3 style={h3}>Data and timing</h3>
+      <ul style={ul}>
+        <li><strong>FRED:</strong> DGS3MO, DGS2, DGS5, DGS10, DGS30 (Treasury yields), DFII10 (10-year TIPS real yield), THREEFYTP10 (Kim-Wright 10-year term premium), T10YIE (10-year breakeven), T5YIFR (5y5y forward inflation), ICSA (initial jobless claims). Treasury yields are published one business day late.</li>
+        <li><strong>Yahoo Finance:</strong> SPY, GLD, BTC-USD, copper and gold futures (HG=F, GC=F), XLY, XLP, DBC and the MOVE index.</li>
+        <li><strong>Curve slopes</strong> are the 10-year yield minus the 2-year or 3-month yield on the same day, so they always match the yields table.</li>
+        <li>The tab is cached for an hour; <strong>Refresh</strong> fetches everything again.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-dim)' }}>
+        This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
       </p>
     </div>
   )
@@ -7983,6 +8277,13 @@ function CashFlowHelp() {
         <strong> Save off</strong> keeps the bill in history but removes it from active monthly totals until you restore it.
       </p>
 
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Sorting and arranging rows</strong> - click a column heading to sort (again for descending, a third time to return to your own order). Drag the ⠿ handle to put rows in any order you like. Both are remembered for each plan on this computer; <strong>Reset order</strong> clears them.</li>
+        <li><strong>Per month</strong> - what each bill costs in an average month (an annual bill is divided by 12, a weekly bill multiplied by 52 ÷ 12). The <strong>Total</strong> row adds these up, with the essential share shown separately. One-time bills are left out of both.</li>
+        <li><strong>Essential</strong> - a check means the bill is marked <strong>Essential expense</strong> in its details. Use <strong>Edit</strong> to change it.</li>
+        <li><strong>Missed payments and History</strong> - once you have checked off at least one payment for a bill, any later due date in the last 90 days that passed without a check shows as <strong>missed</strong>. <strong>History</strong> lists the missed dates (with <strong>Mark paid</strong>) and recent payments. When any bill has a missed payment, a bar above the table lets you show only those bills.</li>
+      </ul>
+
       <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
         <strong>Why pay dates matter:</strong> some bills are due at the beginning of a month but get paid near the end of the prior month.
         The separate <strong>Due date</strong> and <strong>Pay by</strong> fields are there so you can track both the real bill deadline and
@@ -7993,8 +8294,17 @@ function CashFlowHelp() {
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
         <li><strong>Add income</strong> - save outside income sources like Social Security, pension, salary, or rent.</li>
         <li><strong>Tax %</strong> - each income item can carry its own tax treatment, separate from the portfolio-income tax assumption.</li>
+        <li><strong>Annual change %</strong> - how much the income grows each year. Blank means it stays flat. Social Security normally gets a yearly cost-of-living increase, so the screen reminds you when a Social Security entry has none set and offers a 2.5% starting point.</li>
         <li><strong>Move</strong> - transfers the saved income source to another account or aggregate when you want that income tied somewhere else.</li>
         <li><strong>Save off</strong> - archives the income source without deleting it so it can be restored later.</li>
+      </ul>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Essentials only, the 12-month look-ahead, and runway</h3>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>All expenses / Essentials only</strong> - the switch above the totals. <strong>Essentials only</strong> counts just the bills marked essential, in the totals, the yes/not-yet answer, the look-ahead, and the sustainability test, so you can see whether the plan holds up if every optional bill were cut.</li>
+        <li><strong>Next 12 months</strong> - a month-by-month chart of expenses (essential and other) against income after tax, starting at the viewed month. Months where expenses exceed income are listed under the chart. It uses today&apos;s portfolio income.</li>
+        <li><strong>Where the money goes</strong> - average monthly spending by category over the same 12 months, with the essential share of each.</li>
+        <li><strong>Runway if distributions stopped</strong> - portfolio value plus your starting cash reserve, divided by the typical month&apos;s gap between expenses and other take-home income. It is a blunt worst-case number: it ignores market growth and taxes on sales.</li>
       </ul>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Backing up and restoring your plan</h3>
@@ -13954,6 +14264,9 @@ const CONTENT_MAP = {
   'dist-compare': DistCompareHelp,
   consolidation: ConsolidationHelp,
   'macro-dashboard': MacroDashboardHelp,
+  'macro-pulse': MacroPulseHelp,
+  'risk-consensus': RiskConsensusHelp,
+  orca: OrcaHelp,
   'income-growth': IncomeGrowthHelp,
   'growth-income-freedom': GrowthIncomeFreedomHelp,
   'retirement-readiness': RetirementReadinessHelp,
@@ -13961,8 +14274,15 @@ const CONTENT_MAP = {
 }
 
 export default function Help() {
-  const [activeGroup, setActiveGroup] = useState('overview')
-  const [activeSection, setActiveSection] = useState('overview')
+  const [params] = useSearchParams()
+  const topic = params.get('topic')
+  return <HelpContents key={topic} topic={topic} />
+}
+
+function HelpContents({ topic }) {
+  const linkedGroup = GROUPS.find(group => group.sections.some(section => section.id === topic))
+  const [activeGroup, setActiveGroup] = useState(linkedGroup?.id ?? 'overview')
+  const [activeSection, setActiveSection] = useState(linkedGroup ? topic : 'overview')
 
   const firstContentSection = (group) => group.sections.find(section => section.type !== 'heading')
 

@@ -550,6 +550,23 @@ def cents_to_money(value):
     return round(int(value or 0) / 100.0, 2)
 
 
+def income_after_tax_cents(amount_cents, tax_rate_pct):
+    tax_rate = float(tax_rate_pct or 0)
+    return int(round(amount_cents * (1.0 - tax_rate / 100.0)))
+
+
+def income_payment_cents(amount_cents, tax_rate_pct, medicare_cents):
+    """Return (after_tax_cents, net_cents) for an income payment.
+
+    Medicare comes out of the gross before withholding, so tax is figured on
+    gross - Medicare. after_tax is that taxed amount, so once Medicare has
+    been taken out it equals net.
+    """
+    medicare_cents = int(medicare_cents or 0)
+    net_cents = income_after_tax_cents(amount_cents - medicare_cents, tax_rate_pct)
+    return net_cents, net_cents
+
+
 OWNER_PROFILE_ID = 1
 
 
@@ -711,8 +728,8 @@ def resolve_source_plan_id(conn, plan_id):
 # because an entry and its copies are always the same kind.
 CARRY_CHANGE_FIELDS = (
     "name", "category", "amount_cents", "frequency", "start_date", "end_date",
-    "due_date", "pay_date", "essential", "tax_rate_pct", "annual_change_pct",
-    "notes", "active",
+    "due_date", "pay_date", "essential", "tax_rate_pct", "medicare_deduction_cents",
+    "annual_change_pct", "notes", "active",
 )
 
 
@@ -848,7 +865,7 @@ def serialize_plan(row, conn=None):
 
 
 def serialize_item(row):
-    return {
+    item = {
         "id": row["id"],
         "plan_id": row["plan_id"],
         "kind": row["kind"],
@@ -868,6 +885,15 @@ def serialize_item(row):
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
+    if item["kind"] == "income":
+        medicare_cents = row["medicare_deduction_cents"]
+        after_tax_cents, net_cents = income_payment_cents(
+            row["amount_cents"], item["tax_rate_pct"], medicare_cents
+        )
+        item["medicare_deduction"] = cents_to_money(medicare_cents)
+        item["after_tax_amount"] = cents_to_money(after_tax_cents)
+        item["net_amount"] = cents_to_money(net_cents)
+    return item
 
 
 def validate_item_payload(data, today=None):
@@ -949,6 +975,10 @@ def validate_item_payload(data, today=None):
         "pay_date": pay_date.isoformat() if pay_date else None,
         "essential": 1 if data.get("essential") and kind == "expense" else 0,
         "tax_rate_pct": tax_rate if kind == "income" else None,
+        "medicare_deduction_cents": (
+            money_to_cents(data.get("medicare_deduction") or 0, "Medicare deduction")
+            if kind == "income" else 0
+        ),
         "annual_change_pct": annual_change,
         "notes": notes or None,
         "active": 0 if data.get("active") is False else 1,
@@ -1005,6 +1035,7 @@ CSV_COLUMNS = [
     "Type", "Name", "Category", "Amount", "Frequency", "Start date",
     "End date", "Due date (recurring)", "Pay by (recurring)", "Next due",
     "Essential", "Tax %", "Annual change %", "Notes", "Status",
+    "Medicare deduction per payment",
 ]
 
 # Header spellings accepted on import, compared with punctuation and spaces
@@ -1030,6 +1061,8 @@ CSV_FIELD_ALIASES = {
     "essential": "essential", "required": "essential",
     "tax": "tax_rate_pct", "taxrate": "tax_rate_pct",
     "taxratepct": "tax_rate_pct", "estimatedtax": "tax_rate_pct",
+    "medicarededuction": "medicare_deduction",
+    "medicaredeductionperpayment": "medicare_deduction",
     "annualchange": "annual_change_pct",
     "annualchangepct": "annual_change_pct", "inflation": "annual_change_pct",
     "notes": "notes", "note": "notes", "memo": "notes",
@@ -1185,7 +1218,7 @@ def build_plan_export(conn, plan_id, *, scope_label=None):
     items = []
     for row in rows:
         item = serialize_item(row)
-        for field in ("id", "plan_id", "created_at", "updated_at"):
+        for field in ("id", "plan_id", "created_at", "updated_at", "after_tax_amount", "net_amount"):
             item.pop(field, None)
         item["month_overrides"] = _month_overrides_for_item(conn, row["id"])
         item["payments"] = _payments_for_item(conn, row["id"])
@@ -1250,6 +1283,11 @@ def items_to_csv(items, today=None):
                 ),
                 item.get("notes") or "",
                 "Active" if item.get("active", True) else "Saved off",
+                (
+                    f"{float(item['medicare_deduction']):.2f}"
+                    if kind == "income" and item.get("medicare_deduction")
+                    else ""
+                ),
             ]
         )
     return buffer.getvalue()
@@ -1288,6 +1326,10 @@ def _row_to_entry(raw_row, label):
             else kind == "expense"
         ),
         "tax_rate_pct": _parse_number_cell(values.get("tax_rate_pct"), "Tax %"),
+        "medicare_deduction": (
+            _parse_amount_cell(values["medicare_deduction"])
+            if _clean_text(values.get("medicare_deduction")) else None
+        ),
         "annual_change_pct": _parse_number_cell(
             values.get("annual_change_pct"), "Annual change %"
         ),
@@ -1637,6 +1679,30 @@ def next_bill_schedule(item, today=None):
     }
 
 
+OVERDUE_LOOKBACK_DAYS = 90
+
+
+def past_due_dates(item, today=None, lookback_days=OVERDUE_LOOKBACK_DAYS):
+    """Scheduled expense due dates in the lookback window that are already past.
+
+    The current-bill checklist rolls forward the day after a due date, so a
+    bill that was never checked off would otherwise vanish without a trace.
+    """
+    if _item_value(item, "kind") != "expense":
+        return []
+    today = today or datetime.date.today()
+    window_start = today - datetime.timedelta(days=int(lookback_days))
+    month = window_start.replace(day=1)
+    last_month = today.replace(day=1)
+    dates = []
+    while month <= last_month:
+        for value in occurrence_dates(item, month):
+            if window_start <= value < today:
+                dates.append(value)
+        month = add_months(month, 1)
+    return dates
+
+
 def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
     """Expand saved cash-flow rules into exact monthly totals.
 
@@ -1674,6 +1740,7 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
         month = add_months(start, offset)
         month_key = month.strftime("%Y-%m")
         expense_cents = 0
+        essential_cents = 0
         income_gross_cents = 0
         income_net_cents = 0
         detail = []
@@ -1709,11 +1776,14 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
 
             if row["kind"] == "expense":
                 expense_cents += amount_cents
+                if row["essential"]:
+                    essential_cents += amount_cents
                 net_cents = amount_cents
             else:
                 income_gross_cents += amount_cents
-                tax_rate = float(row["tax_rate_pct"] or 0)
-                net_cents = int(round(amount_cents * (1.0 - tax_rate / 100.0)))
+                _, net_cents = income_payment_cents(
+                    amount_cents, row["tax_rate_pct"], count * (row["medicare_deduction_cents"] or 0)
+                )
                 income_net_cents += net_cents
 
             detail.append(
@@ -1722,6 +1792,7 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
                     "kind": row["kind"],
                     "name": row["name"],
                     "category": row["category"] or "",
+                    "essential": bool(row["essential"]) if row["kind"] == "expense" else False,
                     "amount": cents_to_money(amount_cents),
                     "net_amount": cents_to_money(net_cents),
                     "paid": bool(override["paid"]) if override else False,
@@ -1739,10 +1810,14 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
             {
                 "month": month_key,
                 "expenses": cents_to_money(expense_cents),
+                "essential_expenses": cents_to_money(essential_cents),
                 "additional_income_gross": cents_to_money(income_gross_cents),
                 "additional_income_net": cents_to_money(income_net_cents),
                 "portfolio_required": cents_to_money(
                     max(0, expense_cents - income_net_cents)
+                ),
+                "essential_portfolio_required": cents_to_money(
+                    max(0, essential_cents - income_net_cents)
                 ),
                 "items": detail,
             }
@@ -1761,8 +1836,13 @@ def simulate_sustainability(
     surplus_mode="reinvest",
     scenario="neutral",
     include_additional_income=True,
+    essentials_only=False,
 ):
-    """Run one deterministic, holding-aware monthly sustainability path."""
+    """Run one deterministic, holding-aware monthly sustainability path.
+
+    ``essentials_only`` charges only the expenses marked essential, answering
+    "could the plan get by if everything optional were cut".
+    """
     base_value = max(0.0, float(portfolio_value or 0))
     base_annual_income = max(0.0, float(annual_portfolio_income or 0))
     holdings = []
@@ -1843,7 +1923,11 @@ def simulate_sustainability(
             if include_additional_income
             else 0.0
         )
-        expenses = float(cash_flow["expenses"])
+        expenses = float(
+            cash_flow.get("essential_expenses", cash_flow["expenses"])
+            if essentials_only
+            else cash_flow["expenses"]
+        )
         net = portfolio_income + outside_income - expenses
         unfunded = 0.0
 
@@ -1895,6 +1979,7 @@ def simulate_sustainability(
     return {
         "scenario": scenario,
         "include_additional_income": bool(include_additional_income),
+        "essentials_only": bool(essentials_only),
         "status": status,
         "ending_portfolio": round(ending_portfolio, 2),
         "ending_cash": round(ending_cash, 2),

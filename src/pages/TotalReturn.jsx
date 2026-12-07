@@ -132,12 +132,15 @@ export default function TotalReturn() {
     const ticker = row?.ticker
     setDistDetail({ ticker, loading: true })
     try {
-      const params = new URLSearchParams({ period: dashboardPeriod })
-      addCustomRangeParams(params, dashboardPeriod, customStart, customEnd)
+      const params = trackerChartsSearchParams({
+        period: dashboardPeriod, start: customStart, end: customEnd, categories, subcategories,
+      })
       // The open-positions row counts the accounts that still hold the ticker,
       // so its itemization has to leave out the same payments the row does.
       if (positionView === 'unrealized') params.set('view', 'open')
-      if (Number.isFinite(Number(rowTotal)) && row?.distribution_source) {
+      const realizedOnly = positionView === 'realized' || (positionView === 'combined' && !row.isOpen)
+      if (realizedOnly) params.set('view', 'realized')
+      if (realizedOnly && Number.isFinite(Number(rowTotal)) && row?.distribution_source) {
         params.set('row_total', String(Number(rowTotal)))
         params.set('row_source', row.distribution_source)
       }
@@ -1178,7 +1181,7 @@ export default function TotalReturn() {
               <li><strong>Account Value:</strong> End Value plus your recorded cash and any open option contracts — the figure that lines up with a broker's net liquidating value. Shown on every period, not just Life, as long as the range runs through today and no ticker filter is active — it drops away only for a Custom range that ends in the past, a ticker filter, or an account with neither cash nor an open option. The cash in it is a <strong>dated snapshot</strong>, not a live balance: a broker import writes it and it stands until something writes it again, so the card names the day it came from. When this card lags your broker, that date is usually why — set the balance on the Portfolios page, or re-import.</li>
               <li><strong>Tracker Price Return:</strong> the dollar change from market price alone over the range for the full portfolio history, including positions fully closed during the range.</li>
               <li><strong>Open Lots Price Return:</strong> the same selected-period price calculation restricted to positions still held now. Fully closed positions are excluded. Choose <strong>Open G/L</strong> instead when comparing current value with the cost basis of shares still held.</li>
-              <li><strong>Distributions:</strong> dividends and other distributions actually paid during the range, from broker payment history where available.</li>
+              <li><strong>Distributions:</strong> dividends and other distributions earned during the range. Performance uses the ex-date when available, with broker amounts where recorded and Yahoo amounts for distributions awaiting payment.</li>
               <li><strong>Realized Profit &amp; Loss (Life only):</strong> profit or loss locked in by sales that trimmed a position you still own. Fully closed positions remain available on Gains &amp; Losses.</li>
               <li><strong>Lifetime Total G/L:</strong> Open Position G/L plus lifetime Distributions plus Realized Profit &amp; Loss. A realized loss is negative, so it reduces the total. This is broader than the broker&apos;s open-position unrealized G/L.</li>
               <li><strong>SPY:</strong> the S&amp;P 500's own return over this portfolio's actual market-observation dates, for comparison.</li>
@@ -1298,7 +1301,7 @@ export default function TotalReturn() {
                   : ''}
                 {formatAccountingCoverage(t) ? ` ${formatAccountingCoverage(t)}` : ''}
                 {hasReconciliationDetail ? ' Position-level details are available below.' : ''}
-                {t.distribution_source ? ` Distribution dollars use ${t.distribution_source.toLowerCase()} — the broker's own payment records where they exist, Yahoo's dividend history only for tickers the broker never reported. Normal coverage, not an error.` : ''}
+                {t.distribution_source ? ` Distribution dollars use ${t.distribution_source.toLowerCase()}.` : ''}
                 {' '}Return % here is time-weighted, so it deliberately ignores money you added or withdrew; dollar return divided by Start Value is money-weighted and will not match it in a range where capital moved. Neither is wrong — for the money-weighted answer, see the Dashboard&apos;s Portfolio IRR.
               </>
             )}
@@ -1597,7 +1600,7 @@ export default function TotalReturn() {
               {coverageIsSevere && (
                 <div className="summary-sub">{fmtInt(t.distribution_dollar)} on the positions that priced</div>
               )}
-              <div className="summary-sub">{lifetimeView ? 'Lifetime dividends included in this result' : 'Dividends paid during the range'}</div>
+              <div className="summary-sub">{lifetimeView ? 'Lifetime dividends included in this result' : 'Distributions earned during the range'}</div>
             </MetricCard>
             {lifetimeView && (
               <MetricCard label="Realized Profit & Loss" value={partialValue(

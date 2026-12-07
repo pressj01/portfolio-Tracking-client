@@ -21,6 +21,7 @@ from app import (
     _stock_split_history_for_period,
     _total_return_market_download,
     _TOTAL_RETURN_MARKET_SNAPSHOT_CACHE,
+    _transactions_aligned_to_current_lots,
     _transactions_for_current_positions,
     _market_coverage_shortfall,
     _money_market_symbols,
@@ -515,6 +516,35 @@ class TotalReturnComparisonTest(unittest.TestCase):
         self.assertEqual(data["price"]["NEW"], [None, 100.0, 110.0])
         self.assertEqual(data["pricediv"]["NEW"], [None, 100.0, 110.0])
         self.assertEqual(data["total"]["NEW"], [None, 100.0, 110.0])
+
+    def test_benchmark_price_plus_divs_ignores_cash_paid_on_the_base_close(self):
+        # HCOW 7D on Sat Dec 5, 2026 anchors on the Nov 27 close, its ex-date.
+        # That payment belongs to the session before the window, so Price +
+        # Divs matches Price until a later payment (Dec 3 here) arrives.
+        dates = pd.to_datetime(["2026-11-27", "2026-11-30", "2026-12-03", "2026-12-04"])
+        close = pd.DataFrame({"HCOW": [25.533, 25.477, 25.655, 25.791], "NEW": [None, 10.0, 10.0, 10.5]}, index=dates)
+        dividends = pd.DataFrame({"HCOW": [0.209, 0.0, 0.1, 0.0], "NEW": [0.0, 0.3, 0.0, 0.0]}, index=dates)
+        zeros = pd.DataFrame(0.0, index=dates, columns=close.columns)
+        market_data = pd.concat({
+            "Close": close,
+            "Adj Close": close,
+            "Dividends": dividends,
+            "Capital Gains": zeros,
+        }, axis=1)
+
+        with patch("app._chunked_yf_download", return_value=market_data):
+            response = app.test_client().get(
+                "/api/total-return/compare?extra=HCOW,NEW&period=max"
+            )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        data = response.get_json()
+        hcow = data["pricediv"]["HCOW"]
+        self.assertEqual(hcow[0], 100.0)
+        self.assertEqual(hcow[1], data["price"]["HCOW"][1])
+        self.assertEqual(hcow[3], round((25.791 + 0.1) / 25.533 * 100, 2))
+        # A newer series' base is its first valid close, not the shared row 0.
+        self.assertEqual(data["pricediv"]["NEW"], [None, 100.0, 100.0, 105.0])
 
     def test_endpoint_can_return_entire_portfolio_without_individual_tickers(self):
         dates = pd.to_datetime(["2025-12-31", "2026-01-02", "2026-01-05"])
@@ -1607,6 +1637,40 @@ class PortfolioReturnSeriesTest(unittest.TestCase):
         self.assertLess(metrics["total_return_pct"], 10)
         self.assertGreater(metrics["end_value"], 10_000)
 
+    def test_trimmed_position_keeps_history_before_purchase_date(self):
+        """A partial sale that moves purchase_date forward is not a closed cycle.
+
+        FIFO sells used up the 2021 lot, so the saved purchase_date is the 2024
+        buy, but the ledger never reached zero. The replay must still start at
+        the 2021 buy instead of dropping it and inventing an opening lot.
+        """
+        dates = pd.to_datetime([
+            "2021-06-16", "2022-06-15", "2024-03-04", "2025-07-24", "2026-12-04",
+        ])
+        close = pd.DataFrame({"WPC": [76.0, 70.0, 57.0, 64.0, 66.0]}, index=dates)
+        zeros = pd.DataFrame(0.0, index=dates, columns=close.columns)
+        position = {"ticker": "WPC", "market_symbol": "WPC", "position_key": (7, "WPC")}
+        transactions = [
+            {**position, "transaction_type": "BUY", "transaction_date": "2021-06-16",
+             "shares": 50},
+            {**position, "transaction_type": "BUY", "transaction_date": "2024-03-04",
+             "shares": 110},
+            {**position, "transaction_type": "SELL", "transaction_date": "2025-07-24",
+             "shares": 80},
+        ]
+        holdings = [{**position, "quantity": 80, "purchase_date": "2024-03-04"}]
+
+        aligned = _transactions_aligned_to_current_lots(transactions, holdings)
+        self.assertEqual(len(aligned), 3)
+
+        result = _build_transaction_aware_portfolio_series(
+            close, close, zeros, zeros, transactions, holdings,
+        )
+        metrics = _portfolio_period_metrics(result)
+        self.assertEqual(metrics["actual_start_date"], "2021-06-16")
+        self.assertEqual(result["inferred_opening_positions"], 0)
+        self.assertAlmostEqual(result["market_value"][-1], 80 * 66.0, places=4)
+
     def test_closed_buy_lots_report_no_unrealized_gain(self):
         rows = [
             {"id": 1, "transaction_type": "BUY", "shares": 152,
@@ -1977,6 +2041,33 @@ class WeekendStartAnchorTest(unittest.TestCase):
                     kwargs["start"], result["start_date"],
                     "the download has to reach past the closure to find a baseline",
                 )
+
+    def test_presets_count_back_from_the_last_session(self):
+        # Saturday Dec 5, 2026: windows run back from Friday Dec 4, as the
+        # comparers do, so COWS 1Y covers Dec 4, 2025 -> Dec 4, 2026 on both.
+        saturday = datetime.date(2026, 12, 5)
+        expected = {
+            "7d": "2026-11-27", "1m": "2026-11-04", "3m": "2026-09-04",
+            "6m": "2026-06-04", "ytd": "2026-01-01", "1y": "2025-12-04",
+            "3y": "2023-12-04",
+        }
+        for period, start in expected.items():
+            with self.subTest(period=period):
+                result = _resolve_total_return_period(period, today=saturday)
+                self.assertEqual(result["start_date"], start)
+                self.assertEqual(result["yf_kwargs"]["anchor_on_or_before"], start)
+                # The end stays on today so weekend-dated cash still counts.
+                self.assertEqual(result["end_date"], "2026-12-05")
+
+    def test_presets_count_back_from_the_session_before_a_holiday(self):
+        # Thanksgiving, Thursday Nov 26, 2026: the last session is Wed Nov 25.
+        result = _resolve_total_return_period("1m", today=datetime.date(2026, 11, 26))
+        self.assertEqual(result["start_date"], "2026-10-25")
+
+    def test_trading_day_presets_are_unchanged(self):
+        result = _resolve_total_return_period("1y", today=datetime.date(2026, 12, 4))
+        self.assertEqual(result["start_date"], "2025-12-04")
+        self.assertEqual(result["end_date"], "2026-12-04")
 
     def test_the_anchor_reaches_past_a_long_holiday_closure(self):
         # Independence Day 2026 falls on a Saturday and is observed Friday the

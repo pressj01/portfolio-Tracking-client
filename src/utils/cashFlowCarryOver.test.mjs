@@ -5,7 +5,9 @@ import {
   carryOverNote,
   copyChangeNote,
   readCarrySelection,
+  readExcludedCarryTargets,
   rememberCarrySelection,
+  rememberExcludedCarryTargets,
   seedCarrySelections,
 } from './cashFlowCarryOver.js'
 
@@ -54,6 +56,35 @@ test('seeding never overrides a choice already made, including none', () => {
   const targets = [target(1), target(2), target(3), target(4)]
   assert.deepEqual(readCarrySelection(2, targets), [])
   assert.deepEqual(readCarrySelection(3, targets), [4])
+})
+
+test('removing a target clears its checks in every plan and restoring leaves it unchecked', () => {
+  useFakeStorage()
+  const targets = [target(3), target(4)]
+  rememberCarrySelection(1, [3, 4])
+  rememberCarrySelection(2, [3])
+
+  rememberExcludedCarryTargets([3])
+  assert.deepEqual(readExcludedCarryTargets(), [3])
+  assert.deepEqual(readCarrySelection(1, targets), [4])
+  assert.deepEqual(readCarrySelection(2, targets), [])
+  rememberCarrySelection(5, [3, 4])
+
+  rememberExcludedCarryTargets([])
+  assert.deepEqual(readExcludedCarryTargets(), [])
+  assert.deepEqual(readCarrySelection(1, targets), [4])
+  assert.deepEqual(readCarrySelection(5, targets), [4])
+})
+
+test('expense copies never seed checks for removed portfolios', () => {
+  useFakeStorage()
+  rememberExcludedCarryTargets([1, 3])
+  seedCarrySelections(1, [2, 3, 4])
+
+  rememberExcludedCarryTargets([])
+  assert.deepEqual(readCarrySelection(2, [target(1), target(3), target(4)]), [4])
+  assert.deepEqual(readCarrySelection(3, [target(1), target(2), target(4)]), [])
+  assert.deepEqual(readCarrySelection(4, [target(1), target(2), target(3)]), [2])
 })
 
 test('unreadable or blocked storage just means nothing is ticked', () => {

@@ -1592,7 +1592,7 @@ def _fetch_yahoo_holdings(ticker, limit=None):
             continue
         # Yahoo reports fractions (0.0705) rather than percentages.
         if abs(weight) <= 1:
-            weight = round(weight * 100, 4)
+            weight = round(weight * 100, 8)
         name = row.get("Name") if hasattr(row, "get") else None
         rows.append(_row(symbol, name or symbol, weight))
         if limit and len(rows) >= limit:
@@ -3170,7 +3170,7 @@ def build_diversification(conn, profile_ids=None, xray=True, mode="economic",
         out.append({
             "key": b["key"], "symbol": b["symbol"], "name": name,
             "value": round(b["value"], 2),
-            "weight_pct": round(100.0 * b["value"] / total, 4) if total else 0.0,
+            "weight_pct": round(100.0 * b["value"] / total, 8) if total else 0.0,
             "kind": b["kind"],
             "listings": [b["symbol"]] + others if others else [],
             "contributor_count": len(b["contributions"]),

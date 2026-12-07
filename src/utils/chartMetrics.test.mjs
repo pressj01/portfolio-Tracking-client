@@ -94,6 +94,27 @@ test('dividend growth starts at 0% on the first visible date', () => {
   assert.deepEqual(growth, [0, 6.25])
 })
 
+test('dividend growth of a young fund waits for its first full year of payments', () => {
+  // Monthly payer launched in October: on 2023-12-04 its TTM holds two
+  // payments, so growth from there would read a partial year as a base.
+  const rows = []
+  for (let i = 0; i < 24; i += 1) {
+    const month = new Date(Date.UTC(2023, 9 + i, 27)).toISOString().slice(0, 10)
+    rows.push([month, i < 12 ? 0.05 : 0.06])
+  }
+  const events = dividendEvents(history(rows))
+  const dates = ['2023-12-04', '2024-08-30', '2024-09-30', '2025-09-30']
+  const growth = dividendGrowthSeries(dates, events, '2023-12-04')
+  // The 12th payment lands 2024-09-27: the line starts at 0% there.
+  assert.deepEqual(growth, [null, null, 0, 20])
+})
+
+test('a lone payment counts as a full year only once it is nearly a year old', () => {
+  const events = dividendEvents(history([['2024-01-10', 1], ['2025-01-10', 1.1]]))
+  const growth = dividendGrowthSeries(['2024-02-01', '2024-12-15', '2025-02-01'], events, '2024-02-01')
+  assert.deepEqual(growth, [null, 0, 10])
+})
+
 test('YoY dividend growth waits for a full prior year', () => {
   const rows = []
   for (let year = 2022; year <= 2025; year += 1) {

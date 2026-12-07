@@ -543,6 +543,106 @@ class TrackerReturnAlignmentTest(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.get_json())
         return charts.get_json(), growth.get_json(), dollars.get_json()
 
+    def test_market_ex_date_counts_before_broker_payment_and_reconciles_after_import(self):
+        self._market(
+            ["2024-01-02", "2024-11-20", "2024-11-29", "2024-12-03",
+             "2024-12-04", "2024-12-11", "2024-12-23", "2025-01-02", "2025-01-13"],
+            [10.0, 10.0, 10.0, 10.0, 7.638, 7.638, 7.638, 7.638, 7.638],
+        )
+        for day, amount in [("2024-11-20", 0.25), ("2024-12-04", 2.362), ("2024-12-11", 0.25)]:
+            self.market_data.loc[pd.Timestamp(day), ("Dividends", "AAA")] = amount
+
+        with self._get_connection() as conn:
+            conn.executescript(
+                """
+                ALTER TABLE dividend_payments ADD COLUMN ex_date TEXT;
+                ALTER TABLE dividend_payments ADD COLUMN coverage_start_date TEXT;
+                ALTER TABLE dividend_payments ADD COLUMN coverage_end_date TEXT;
+                INSERT INTO dividend_payments VALUES (
+                    'AAA', 6, '2024-11-29', 0.50, 'schwab', NULL, '2024-01-02', '2024-12-04'
+                );
+                UPDATE all_account_info SET quantity = 3 WHERE ticker = 'AAA';
+                INSERT INTO transactions VALUES (2, 'AAA', 6, 'BUY', '2024-12-04', 1, 7.638, 0, 0, '');
+                """
+            )
+        conn.close()
+
+        def download(_symbols, start, end, anchor_on_or_before=None, **kwargs):
+            market = self.market_data.loc[start:]
+            market = market.loc[market.index < pd.Timestamp(end)]
+            return app_module._anchor_from_prior_close(market, anchor_on_or_before)
+
+        def request(endpoint, end_date, start_date="2024-12-03", extra=""):
+            app_module._TOTAL_RETURN_DASHBOARD_CACHE.clear()
+            with patch("app._chunked_yf_download", side_effect=download):
+                response = self.client.get(
+                    f"/api/{endpoint}?profile_id=6&period=custom"
+                    f"&start_date={start_date}&end_date={end_date}{extra}"
+                )
+            self.assertEqual(response.status_code, 200, response.get_json())
+            return response.get_json()
+
+        pending = request("total-return/charts", "2024-12-04")
+        for metrics in (pending["performance_rows"][0], pending["portfolio_metrics"], pending["open_position_metrics"]):
+            self.assertEqual(metrics["distribution_dollar"], 4.724)
+            self.assertEqual(metrics["price_return_dollar"], -4.724)
+            self.assertEqual(metrics["total_return_pct"], 0.0)
+            self.assertIn("Yahoo", metrics["distribution_source"])
+        self.assertEqual(pending["portfolio_series"]["total"][-1], 100.0)
+        pending_detail = request("total-return/distributions/AAA", "2024-12-04", extra="&view=open")
+        self.assertEqual(pending_detail["counted_total"], 4.724)
+        self.assertEqual(pending_detail["estimated_total"], 4.724)
+        self.assertEqual(
+            [item["ex_date"] for item in pending_detail["payments"] if item["counted"]],
+            ["2024-12-04"],
+        )
+
+        with self._get_connection() as conn:
+            conn.executescript(
+                """
+                INSERT INTO dividend_payments VALUES (
+                    'AAA', 6, '2024-12-23', 0.75, 'schwab', NULL, '2024-12-05', '2025-01-13'
+                );
+                INSERT INTO dividend_payments VALUES (
+                    'AAA', 6, '2025-01-13', 4.72, 'schwab', NULL, '2024-12-05', '2025-01-13'
+                );
+                """
+            )
+        conn.close()
+
+        confirmed = request("total-return/charts", "2024-12-04")
+        self.assertEqual(confirmed["portfolio_metrics"]["distribution_dollar"], 4.72)
+        confirmed_detail = request("total-return/distributions/AAA", "2024-12-04", extra="&view=open")
+        self.assertEqual(confirmed_detail["recorded_counted_total"], 4.72)
+        self.assertEqual(confirmed_detail["estimated_total"], 0.0)
+        payment, = [item for item in confirmed_detail["payments"] if item["counted"]]
+        self.assertEqual((payment["performance_date"], payment["payment_date"]), ("2024-12-04", "2025-01-13"))
+
+        december = request("total-return/charts", "2024-12-31")
+        january = request("total-return/charts", "2025-01-13", start_date="2025-01-02")
+        paid = request("total-return/charts", "2025-01-13")
+        self.assertEqual(december["portfolio_metrics"]["distribution_dollar"], 5.47)
+        self.assertEqual(january["portfolio_metrics"]["distribution_dollar"], 0.0)
+        self.assertEqual(january["portfolio_metrics"]["actual_start_date"], "2025-01-02")
+        self.assertEqual(paid["portfolio_metrics"]["distribution_dollar"], 5.47)
+        self.assertEqual(paid["portfolio_metrics"]["price_return_dollar"], -4.724)
+        self.assertEqual(paid["portfolio_series"]["total"][-1], paid["portfolio_series"]["total"][-2])
+
+        january_detail = request(
+            "total-return/distributions/AAA", "2025-01-13", start_date="2025-01-02", extra="&view=open",
+        )
+        self.assertEqual(january_detail["counted_total"], 0.0)
+        january_payment, = [item for item in january_detail["payments"] if item["payment_date"] == "2025-01-13"]
+        self.assertEqual(january_payment["performance_date"], "2024-12-04")
+        self.assertFalse(january_payment["counted"])
+
+        for endpoint, block, key in (
+            ("growth/data", "portfolio_metrics", "distribution_dollar"),
+            ("growth-2/data", "summary", "distribution_amount"),
+        ):
+            january_growth = request(endpoint, "2025-01-13", start_date="2025-01-02", extra="&benchmark=SPY")
+            self.assertEqual(january_growth[block][key], 0.0)
+
     def test_cash_paid_before_a_rebuy_stays_on_the_row_and_in_its_itemization(self):
         # AAA was sold in March and bought back in June. The replay follows the
         # lot held now, so on the day the first cycle's $3 posted it held
