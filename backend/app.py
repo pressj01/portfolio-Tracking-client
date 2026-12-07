@@ -39385,21 +39385,30 @@ _DIVIDEND_ANALYSIS_SUMMED = (
 def _combine_dividend_analysis_rows(rows):
     """One Dividend Analysis row per ticker across an aggregate's accounts.
 
-    Money and shares are summed. Yield on cost and paid-for-itself are
-    recomputed from the summed income and cost, so they weight each account
-    by what was paid rather than averaging percentages. Everything else
-    (description, schedule, DRIP flag, per-share dividend, price, current
-    yield) comes from the account holding the most of the ticker.
+    Money and shares are summed. A sum stays empty when no account has a
+    value for it, as a single account's row would be (a holding that has
+    never paid has no dividends received, not $0). Yield on cost and
+    paid-for-itself are recomputed from the summed income and cost, so they
+    weight each account by what was paid rather than averaging percentages.
+    Everything else (description, schedule, DRIP flag, per-share dividend,
+    price, current yield) comes from the account holding the most of the
+    ticker.
     """
     def num(value):
         try:
             number = float(value)
         except (TypeError, ValueError):
-            return 0.0
-        return number if math.isfinite(number) else 0.0
+            return None
+        return number if math.isfinite(number) else None
+
+    def add(total, value):
+        value = num(value)
+        if value is None:
+            return total
+        return value if total is None else total + value
 
     combined = {}
-    for row in sorted(rows, key=lambda r: num(r.get("current_value")), reverse=True):
+    for row in sorted(rows, key=lambda r: num(r.get("current_value")) or 0.0, reverse=True):
         ticker = row.get("ticker")
         merged = combined.get(ticker)
         if merged is None:
@@ -39408,17 +39417,18 @@ def _combine_dividend_analysis_rows(rows):
                 merged[key] = num(row.get(key))
             continue
         for key in _DIVIDEND_ANALYSIS_SUMMED:
-            merged[key] += num(row.get(key))
+            merged[key] = add(merged[key], row.get(key))
         for key, value in row.items():
             if key not in _DIVIDEND_ANALYSIS_SUMMED and merged.get(key) in (None, "") and value not in (None, ""):
                 merged[key] = value
 
     for merged in combined.values():
-        cost = merged["purchase_value"]
-        merged["annual_yield_on_cost"] = merged["estim_payment_per_year"] / cost if cost > 0 else 0
-        merged["paid_for_itself"] = merged["total_divs_received"] / cost if cost > 0 else 0
+        cost = merged["purchase_value"] or 0.0
+        merged["annual_yield_on_cost"] = (merged["estim_payment_per_year"] or 0.0) / cost if cost > 0 else 0
+        merged["paid_for_itself"] = (merged["total_divs_received"] or 0.0) / cost if cost > 0 else 0
 
-    return sorted(combined.values(), key=lambda r: (-r["total_divs_received"], str(r.get("ticker") or "")))
+    return sorted(combined.values(),
+                  key=lambda r: (-(r["total_divs_received"] or 0.0), str(r.get("ticker") or "")))
 
 
 def _combined_subcategory_ticker_set(subs_by_category, assignments, sub_ids):
