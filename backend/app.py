@@ -123,6 +123,7 @@ from transaction_import import (
     TICKER_RE as _IMPORT_TICKER_RE,
     clean_security_description,
     fidelity_401k_investment_key,
+    is_cusip as _is_bond_cusip,
     is_schwab_dividend_action,
     normalize_parsed_tickers,
 )
@@ -867,6 +868,11 @@ def _chunked_yf_download(tickers, chunk_size=25, provider_override=None, **kwarg
         tickers = tickers.split()
     if isinstance(tickers, (list, tuple)):
         tickers = [t.strip() for t in tickers if t.strip()]
+    # Bonds held under a CUSIP have no Yahoo listing; they are valued from
+    # broker prices instead. Asking for them only costs a request and comes
+    # back empty, so they are left out and every caller sees them as unpriced,
+    # which keeps the holding's saved broker price.
+    tickers = [t for t in tickers or [] if not _is_bond_cusip(t)]
 
     if not tickers:
         return pd.DataFrame()
@@ -1646,6 +1652,56 @@ def _money_market_symbols(symbols, current_holdings):
     return cash_symbols
 
 
+def _bond_broker_price_series(symbol, index, transactions, current_holdings):
+    """Step price series for a bond from broker prices, or None.
+
+    Yahoo has no history for a CUSIP. Each trade's price holds from its date
+    until the next one, the holding's saved price (from the latest positions
+    file or trade) closes the window, and the first known price carries back
+    to the start, so the bond counts at its broker value instead of dropping
+    out of the portfolio's history.
+    """
+    points = []
+    for txn in transactions or []:
+        if not isinstance(txn, dict):
+            continue
+        sym = str(txn.get("market_symbol") or txn.get("ticker") or "").strip().upper()
+        if sym != symbol:
+            continue
+        if str(txn.get("transaction_type") or "").strip().upper() not in {"BUY", "SELL"}:
+            continue
+        event_date = _portfolio_event_date(txn.get("transaction_date"))
+        price = _safe_float_or_none(txn.get("price_per_share"))
+        if event_date is not None and price and price > 0:
+            points.append((pd.Timestamp(event_date), price))
+    current = None
+    for row in current_holdings or []:
+        if not isinstance(row, dict):
+            continue
+        sym = str(row.get("market_symbol") or row.get("ticker") or "").strip().upper()
+        price = _safe_float_or_none(row.get("current_price"))
+        if sym == symbol and price and price > 0:
+            current = price
+    if not points and current is None:
+        return None
+    series = pd.Series(float("nan"), index=index, dtype=float)
+    for event_date, price in sorted(points):
+        later = series.index[series.index >= event_date]
+        if len(later):
+            series.loc[later[0]] = price
+    if current is not None and len(series):
+        series.iloc[-1] = current
+    return series.ffill().bfill()
+
+
+def _safe_float_or_none(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if pd.isna(number) else number
+
+
 def _market_coverage_shortfall(
     missing_symbols,
     current_holdings,
@@ -2422,6 +2478,21 @@ def _build_transaction_aware_portfolio_series(
             prices[symbol] = 1.0
         synthetic_cash_equivalent_symbols.add(symbol)
 
+    # Bonds held under a CUSIP: Yahoo never has them, so they are valued from
+    # broker trade and position prices rather than dropped from the history.
+    bond_symbols = set()
+    for symbol in requested_market_symbols:
+        if not _is_bond_cusip(symbol):
+            continue
+        series = _bond_broker_price_series(
+            symbol, prices.index, raw_transactions, current_holdings,
+        )
+        if series is None:
+            continue
+        prices[symbol] = series
+        bond_symbols.add(symbol)
+        synthetic_cash_equivalent_symbols.add(symbol)
+
     valid_price_columns = [
         column for column in prices.columns
         if _has_return_coverage(column)
@@ -2464,6 +2535,9 @@ def _build_transaction_aware_portfolio_series(
         return result.fillna(fill_value) if fill_value is not None else result.ffill()
 
     adjusted = aligned_frame(adjusted_close)
+    for symbol in bond_symbols:
+        if symbol in adjusted.columns and symbol in prices.columns:
+            adjusted[symbol] = adjusted[symbol].fillna(prices[symbol])
     distributions = aligned_frame(dividends, 0).add(
         aligned_frame(capital_gains, 0),
         fill_value=0,
@@ -27210,6 +27284,19 @@ def _apply_broker_holding_baseline(conn, ticker, profile_id, baseline, ledger_qu
     )
 
 
+def _latest_trade_price(rows):
+    """Price of the last BUY/SELL in `rows` (already in ledger order), or None."""
+    for row in reversed(list(rows or [])):
+        txn_type = str(row["transaction_type"] or "").upper()
+        try:
+            price = float(row["price_per_share"] or 0)
+        except (TypeError, ValueError):
+            price = 0.0
+        if txn_type in {"BUY", "SELL"} and price > 0:
+            return price
+    return None
+
+
 def _rollup_transactions(ticker, profile_id, conn, reset_seed_premium=False, broker_baseline=None):
     """Recalculate all_account_info from transactions.
 
@@ -27351,6 +27438,15 @@ def _rollup_transactions(ticker, profile_id, conn, reset_seed_premium=False, bro
                 (ticker, profile_id, _date.today().isoformat()),
             )
         cp = (cp_row["current_price"] if isinstance(cp_row, dict) else cp_row[0]) if cp_row else None
+        if not cp and _is_bond_cusip(ticker):
+            # Yahoo has no price for a bond, so until a positions file reports
+            # one, value it at its most recent trade price from the broker.
+            cp = _latest_trade_price(rows)
+            if cp:
+                conn.execute(
+                    "UPDATE all_account_info SET current_price = ? WHERE ticker = ? AND profile_id = ?",
+                    (cp, ticker, profile_id),
+                )
         cur_val = round(total_shares * cp, 2) if cp else None
         gl = round(cur_val - total_cost, 2) if cur_val is not None else None
         gl_pct = round(gl / total_cost, 6) if gl is not None and total_cost > 0 else None
@@ -32171,7 +32267,8 @@ def _all_held_tickers(conn):
            WHERE COALESCE(quantity, 0) > 0 AND ticker IS NOT NULL AND ticker != ''
            ORDER BY 1"""
     ).fetchall()
-    return [r["ticker"] for r in rows]
+    # A bond's CUSIP is not a symbol to map: it is priced from broker files.
+    return [r["ticker"] for r in rows if not _is_bond_cusip(r["ticker"])]
 
 
 def _unpriceable_held_tickers(conn):

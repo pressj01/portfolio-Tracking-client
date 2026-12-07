@@ -195,6 +195,30 @@ class BrokerFilePositionSettleTest(unittest.TestCase):
     def _import_transactions(self, rows):
         return self._post(etrade_transactions(rows), "etrade_transactions", "DownloadTxnHistory.csv")
 
+    def test_bond_trade_imports_under_cusip_at_its_broker_price(self):
+        # A transactions-only account: holdings are built from the trades.
+        conn = self._get_connection()
+        conn.execute(
+            "INSERT INTO profiles (id, name, broker_source, include_in_owner, display_order, "
+            "positions_managed) VALUES (9, 'E*TRADE Bonds', 'etrade', 1, 4, 0)"
+        )
+        conn.commit()
+        conn.close()
+        day = TODAY - datetime.timedelta(days=3)
+        self._post(
+            etrade_transactions([
+                f"{_us(day)},{_us(day)},,Bought,APPLE INC 2.45% 08/04/26,--,037833DX5,"
+                "10,99.5,-9951.00,1.00,--,--",
+            ]),
+            "etrade_transactions", "DownloadTxnHistory.csv", profile_id=9,
+        )
+        bond = self._holding("037833DX5", profile_id=9)
+        self.assertIsNotNone(bond)
+        self.assertEqual(bond["quantity"], 10)
+        self.assertAlmostEqual(bond["price_paid"], 995.1)  # commission included
+        self.assertAlmostEqual(bond["current_price"], 995.0)
+        self.assertAlmostEqual(bond["current_value"], 9950.0)
+
     def test_sale_imported_after_the_positions_file_takes_the_files_count(self):
         positions = self._import_positions()
         self.assertEqual([item["ticker"] for item in positions["preserved_quantity"]], ["GIAX"])

@@ -42,6 +42,11 @@ from snowball_assign import parse_snowball_category_label
 # Accepts a slash so share classes such as Schwab's BRK/B are read rather than
 # dropped; normalize_parsed_tickers then stores them as BRKB.
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-/]{0,10}$")
+# A CUSIP: eight letters/digits and a check digit. Brokers put one in the
+# symbol column (or a separate Cusip column) for bonds, CDs and other
+# securities that have no exchange ticker.
+CUSIP_RE = re.compile(r"^[0-9A-Z*@#]{8}[0-9]$")
+_BOND_REDEMPTION_MARKERS = ("redemption", "redeemed", "matur", "called", "bond call")
 ADJUSTMENT_NOTE = "Automatically generated transaction to adjust"
 
 _PARSED_TICKER_KEYS = frozenset({"ticker", "suggested_ticker"})
@@ -79,6 +84,76 @@ def normalize_parsed_tickers(parsed):
 
     walk(parsed)
     return parsed
+
+
+def is_cusip(value):
+    """True when `value` is a CUSIP whose check digit is correct.
+
+    The check digit keeps ordinary symbols out: a nine-character ticker or
+    fund code that merely looks like a CUSIP almost never passes it.
+    """
+    text = str(value or "").strip().upper()
+    if not CUSIP_RE.match(text) or not any(ch.isdigit() for ch in text[:8]):
+        return False
+    total = 0
+    for idx, ch in enumerate(text[:8]):
+        if ch.isdigit():
+            num = int(ch)
+        elif ch.isalpha():
+            num = ord(ch) - ord("A") + 10
+        else:
+            num = {"*": 36, "@": 37, "#": 38}[ch]
+        if idx % 2 == 1:
+            num *= 2
+        total += num // 10 + num % 10
+    return (10 - total % 10) % 10 == int(text[8])
+
+
+def _resolve_security(symbol, cusip=None):
+    """Pick the identifier a trade row is stored under.
+
+    Returns (identifier, is_bond). A real ticker wins. Otherwise the row's
+    CUSIP is used, read from the symbol column itself (Schwab, Fidelity,
+    Shear Group) or from a separate Cusip column (E*TRADE), so bond, CD and
+    other ticker-less trades are imported rather than dropped.
+    """
+    text = str(symbol or "").strip().upper()
+    if text and is_cusip(text):
+        return text, True
+    if text and TICKER_RE.match(text):
+        return text, False
+    cusip_text = str(cusip or "").strip().upper()
+    if cusip_text and is_cusip(cusip_text):
+        return cusip_text, True
+    return text, False
+
+
+def _is_bond_redemption(*texts):
+    joined = " ".join(str(t or "") for t in texts).lower()
+    # "Full Redemption Adj" corrects an earlier row; it does not close the bond.
+    if re.search(r"\badj(?:ustment)?\b", joined):
+        return False
+    return any(marker in joined for marker in _BOND_REDEMPTION_MARKERS)
+
+
+def _bond_unit_price(amount, quantity, fees, quoted_price, side):
+    """Per-unit price for a bond trade that reproduces its cash amount.
+
+    Brokers quote bonds as a percentage of par (99.50) while the quantity is
+    face value or a bond count, so quantity x quoted price is not what was
+    paid. Dividing the settled amount by the quantity gives a unit price the
+    app's quantity x price math can use. Falls back to the quoted price when
+    the row has no amount.
+    """
+    qty = abs(_safe_float(quantity) or 0.0)
+    cash = _safe_float(amount)
+    if not qty or cash is None or cash == 0:
+        return quoted_price
+    fee_total = abs(_safe_float(fees) or 0.0)
+    principal = abs(cash) - fee_total if side == "BUY" else abs(cash) + fee_total
+    if principal <= 0:
+        return quoted_price
+    return round(principal / qty, 6)
 
 
 def _activity_words(value):
@@ -326,7 +401,7 @@ def _account_activity_row(
     if not has_value:
         return None
     normalized_ticker = str(ticker or "").strip().upper() or None
-    if normalized_ticker and not TICKER_RE.match(normalized_ticker):
+    if normalized_ticker and not (TICKER_RE.match(normalized_ticker) or is_cusip(normalized_ticker)):
         normalized_ticker = None
     activity_type, direction, treatment = _classify_account_activity(
         raw_type,
@@ -1060,7 +1135,8 @@ def _schwab_positions_from_records(records):
             continue
 
         ticker = sym.upper()
-        if not TICKER_RE.match(ticker):
+        is_bond = is_cusip(ticker)
+        if not is_bond and not TICKER_RE.match(ticker):
             filtered_count += 1
             continue
 
@@ -1069,6 +1145,9 @@ def _schwab_positions_from_records(records):
         cost_per_share = _safe_float(row.get("Cost/Share"))
         price = _safe_float(row.get("Price"))
         mkt_val = _safe_float(row.get("Mkt Val (Market Value)"))
+        if is_bond and qty and mkt_val:
+            # Schwab quotes bonds as % of par; store the per-unit value.
+            price = mkt_val / qty
         gain = _safe_float(row.get("Gain $ (Gain/Loss $)"))
         div_yield = str(row.get("Div Yld (Dividend Yield)") or "").replace("%", "").strip()
         div_yield = _safe_float(div_yield)
@@ -1406,6 +1485,7 @@ def parse_schwab_all_accounts_csv(file_path, filename):
 
 _ETRADE_POSITION_ALIASES = {
     "Symbol": ["Ticker"],
+    "Cusip": ["CUSIP", "CUSIP #", "Cusip #"],
     "Description": ["Security Description", "Security Name", "Name"],
     "Qty #": ["Qty", "Quantity", "Shares", "Quantity #", "Qty (Quantity)"],
     "Price Paid $": ["Price Paid", "Cost/Share", "Average Cost", "Average Cost Basis", "Cost Basis/Share"],
@@ -1473,6 +1553,8 @@ def parse_etrade_csv(file_path, filename):
         record = _row_record(header, row)
 
         ticker = str(record.get("Symbol") or "").strip().upper()
+        if (not ticker or ticker == "--") and is_cusip(record.get("Cusip")):
+            ticker = str(record.get("Cusip")).strip().upper()
         if not ticker or ticker in {"CASH", "TOTAL"}:
             filtered_count += 1
             if ticker == "CASH":
@@ -1481,7 +1563,8 @@ def parse_etrade_csv(file_path, filename):
                 account_value = _safe_float(record.get("Value $")) or account_value
             continue
 
-        if not TICKER_RE.match(ticker):
+        ticker, is_bond = _resolve_security(ticker, record.get("Cusip"))
+        if not is_bond and not TICKER_RE.match(ticker):
             filtered_count += 1
             continue
 
@@ -1495,6 +1578,14 @@ def parse_etrade_csv(file_path, filename):
         if qty is None or qty <= 0:
             filtered_count += 1
             continue
+
+        if is_bond:
+            # Bonds are quoted as % of par; store per-unit figures so the
+            # app's quantity x price equals the dollar value.
+            if current_value:
+                current_price = current_value / qty
+            if purchase_value:
+                cost_per_share = purchase_value / qty
 
         purchase_value = purchase_value if purchase_value is not None else qty * (cost_per_share or 0)
         current_value = current_value if current_value is not None else qty * (current_price or 0)
@@ -1579,7 +1670,7 @@ def _fidelity_clean_position_rows(rows, header_idx, header):
         is_cash = holding_type == "cash" or ticker.endswith("**")
         is_position = bool(
             ticker
-            and TICKER_RE.match(ticker)
+            and (TICKER_RE.match(ticker) or is_cusip(ticker))
             and quantity is not None
             and quantity > 0
         )
@@ -1731,7 +1822,9 @@ def parse_generic_transactions(file_path, filename):
         fees = abs(_safe_float(record.get("Fees")) or 0.0)
         dividend_amount = _safe_float(record.get("Dividend Amount"))
         notes = str(record.get("Notes") or "").strip()
-        valid_ticker = bool(ticker and TICKER_RE.match(ticker))
+        # A bond's CUSIP is accepted as its ticker; the template's price
+        # column is already the per-unit price the app stores.
+        valid_ticker = bool(ticker and (TICKER_RE.match(ticker) or is_cusip(ticker)))
 
         if date_str and action_key in cash_activity_signs:
             sign = cash_activity_signs[action_key]
@@ -1900,6 +1993,13 @@ def _fidelity_positions_from_records(records, lists_cash=True):
             current_value = quantity * current_price if quantity is not None else 0.0
         purchase_value = _safe_float(record.get("Cost basis total"))
         cost_per_share = _safe_float(record.get("Average cost basis"))
+        if is_cusip(ticker) and quantity:
+            # Fidelity quotes bonds as % of par against a face-value quantity;
+            # store per-unit figures so quantity x price is the dollar value.
+            if current_value:
+                current_price = current_value / quantity
+            if purchase_value:
+                cost_per_share = purchase_value / quantity
         gain_or_loss = _safe_float(record.get("Total gain/loss $"))
         purchase_value = purchase_value if purchase_value is not None else quantity * (cost_per_share or 0.0)
         gain_or_loss = gain_or_loss if gain_or_loss is not None else current_value - purchase_value
@@ -2470,7 +2570,8 @@ def parse_fidelity_transactions_xlsx(file_path, filename):
         record = _fidelity_row_record(header, row)
         action = (str(record.get("Action") or "")).strip()
         symbol = (str(record.get("Symbol") or "")).strip().upper()
-        valid_symbol = bool(symbol and TICKER_RE.match(symbol))
+        symbol, is_bond = _resolve_security(symbol, record.get("CUSIP") or record.get("Cusip"))
+        valid_symbol = bool(symbol and (is_bond or TICKER_RE.match(symbol)))
         account_tag = _fidelity_activity_account_tag(
             record.get("Account"), record.get("Account Number"),
         )
@@ -2487,6 +2588,16 @@ def parse_fidelity_transactions_xlsx(file_path, filename):
         fees = _safe_float(record.get("Fees ($)") or record.get("Fees") or record.get("Fee")) or 0.0
         total_fees = round(abs(commission) + abs(fees), 2)
         action_upper = action.upper()
+        if is_bond:
+            if "YOU BOUGHT" in action_upper or action_upper in {"BUY", "BOUGHT"}:
+                price_val = _bond_unit_price(amount_val, qty_val, total_fees, price_val, "BUY")
+            elif "YOU SOLD" in action_upper or action_upper in {"SELL", "SOLD"} or (
+                _is_bond_redemption(action, record.get("Description"))
+                and qty_val and amount_val and amount_val > 0
+            ):
+                # Fidelity's "REDEMPTION PAYOUT" closes a matured or called bond.
+                action_upper = "SELL"
+                price_val = _bond_unit_price(amount_val, qty_val, total_fees, price_val, "SELL")
 
         # Share buys from a reinvested distribution — handled before the
         # cash-distribution check so "… CAP GAIN REINVESTMENT" stays a BUY.
@@ -2722,7 +2833,17 @@ def parse_schwab_transactions_csv(file_path, filename):
         qty = _safe_float(raw_qty)
         price = _safe_float(raw_price)
         fees = _safe_float(raw_fees) or 0.0
-        valid_symbol = bool(symbol and TICKER_RE.match(symbol))
+        symbol, is_bond = _resolve_security(symbol, row.get("CUSIP"))
+        valid_symbol = bool(symbol and (is_bond or TICKER_RE.match(symbol)))
+        if is_bond:
+            if action_key in {"buy", "bought", "you bought"}:
+                price = _bond_unit_price(amount, qty, fees, price, "BUY")
+            elif action_key in {"sell", "sold", "you sold"} or (
+                _is_bond_redemption(action, row.get("Description")) and qty and amount and amount > 0
+            ):
+                # Schwab's "Full Redemption" / maturity rows close the bond.
+                action_key = "sell"
+                price = _bond_unit_price(amount, qty, fees, price, "SELL")
 
         # â”€â”€ Dividend / distribution â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         if action_key in _SCHWAB_DIVIDEND_ACTION_KEYS:
@@ -2863,6 +2984,7 @@ _ETRADE_TRANSACTION_ALIASES = {
     "Activity/Trade Date": ["Date", "Trade Date", "Activity Date", "Run Date"],
     "Activity Type": ["Action", "Transaction Type", "Type"],
     "Symbol": ["Ticker"],
+    "Cusip": ["CUSIP", "CUSIP #", "Cusip #"],
     "Description": ["Security Description", "Name"],
     "Quantity #": ["Quantity", "Qty", "Shares", "Qty #"],
     "Price $": ["Price", "Price ($)", "Share Price"],
@@ -3385,7 +3507,10 @@ def parse_shear_group_positions(file_path, filename):
             filtered_count += 1
             continue
 
-        if not ticker or not TICKER_RE.match(ticker) or quantity is None or quantity <= 0:
+        # All-digit symbols are this export's cash sweep lines, so only a CUSIP
+        # with a letter in it is read as a bond.
+        is_bond = bool(ticker) and not ticker.isdigit() and is_cusip(ticker)
+        if not ticker or not (is_bond or TICKER_RE.match(ticker)) or quantity is None or quantity <= 0:
             cash_value += current_value if ticker and ticker.isdigit() else 0.0
             if account_label and ticker and ticker.isdigit():
                 cash_by_account[account_label] = cash_by_account.get(account_label, 0.0) + current_value
@@ -3395,6 +3520,9 @@ def parse_shear_group_positions(file_path, filename):
         current_price = _safe_float(record.get("Price ($)")) or 0.0
         cost_per_share = _safe_float(record.get("Unit Cost"))
         purchase_value = _safe_float(record.get("Cost Basis ($)"))
+        if is_bond and current_value:
+            # Bonds are quoted as % of par; store the per-unit value.
+            current_price = current_value / quantity
         current_value = current_value or (quantity * current_price)
         purchase_value = purchase_value if purchase_value is not None else quantity * (cost_per_share or 0.0)
         if quantity and purchase_value:
@@ -3574,7 +3702,11 @@ def parse_shear_group_activity(file_path, filename):
         activity = str(row.get("Activity") or "").strip()
         activity_key = activity.lower()
         ticker = str(row.get("Symbol") or "").strip().upper()
-        valid_ticker = bool(ticker and TICKER_RE.match(ticker))
+        ticker, is_bond = _resolve_security(ticker, row.get("CUSIP"))
+        if is_bond and ticker.isdigit():
+            # All-digit symbols are Shear Group's cash sweep lines, not bonds.
+            is_bond = False
+        valid_ticker = bool(ticker and (is_bond or TICKER_RE.match(ticker)))
 
         date_str = _parse_date_str(row.get("Date"))
         if not date_str:
@@ -3584,6 +3716,11 @@ def parse_shear_group_activity(file_path, filename):
         quantity = _safe_float(row.get("Quantity"))
         amount = _safe_float(row.get("Value"))
         price = _shear_group_price_from_amount(row.get("Unit Price"), row.get("Value"), row.get("Quantity"))
+        if is_bond and activity_key in {"buy", "sell"}:
+            price = _bond_unit_price(amount, quantity, 0.0, price, activity_key.upper())
+        elif is_bond and _is_bond_redemption(activity) and quantity and amount and amount > 0:
+            activity_key = "sell"
+            price = _bond_unit_price(amount, quantity, 0.0, price, "SELL")
 
         if activity_key == "buy":
             if not valid_ticker or quantity is None or quantity == 0 or price is None or price <= 0:
@@ -3877,10 +4014,21 @@ def parse_etrade_transactions_xlsx(file_path, filename):
         price_val = _safe_float(price)
         amount_val = _safe_float(amount)
         fees = _safe_float(commission) or 0.0
-        valid_symbol = bool(symbol and TICKER_RE.match(symbol))
+        symbol, is_bond = _resolve_security(symbol, row.get("Cusip"))
+        valid_symbol = bool(symbol and (is_bond or TICKER_RE.match(symbol)))
 
         activity_key = activity.lower()
         activity_lower = activity.lower()
+        if is_bond and activity_key in {"bought", "buy", "you bought"}:
+            price_val = _bond_unit_price(amount_val, qty_val, fees, price_val, "BUY")
+        elif is_bond and (
+            activity_key in {"sold", "sell", "you sold"}
+            or (_is_bond_redemption(activity, description) and qty_val and amount_val and amount_val > 0)
+        ):
+            # A matured or called bond leaves the account like a sale.
+            if activity_key not in {"sold", "sell", "you sold"}:
+                activity_key = "sold"
+            price_val = _bond_unit_price(amount_val, qty_val, fees, price_val, "SELL")
         description_lower = description.lower()
         looks_like_dividend = (
             "dividend" in activity_lower
