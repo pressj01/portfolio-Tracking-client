@@ -1229,10 +1229,11 @@ html { scroll-padding-top: var(--app-header-height); }
   top: 0;
   z-index: 8;
 }
-.csf-heading > div { display: flex; flex-direction: column; min-width: 0; }
+.csf-heading > div { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.csf-heading > .btn { flex: 0 0 auto; white-space: nowrap; }
 .csf-heading span { color: var(--text-dim); font-size: 0.53rem; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; }
 .csf-heading strong { color: var(--text-strong); font-size: 0.82rem; margin-top: 0.1rem; }
-.csf-strategy-select { background: var(--surface); border: 1px solid var(--accent); border-radius: 5px; color: var(--text-strong); font-size: 0.68rem; font-weight: 750; margin-top: 0.18rem; max-width: 195px; min-width: 175px; padding: 0.34rem 0.42rem; }
+.csf-strategy-select { background: var(--surface); border: 1px solid var(--accent); border-radius: 5px; color: var(--text-strong); font-size: 0.68rem; font-weight: 750; margin-top: 0.18rem; max-width: 195px; min-width: 0; padding: 0.34rem 0.42rem; width: 100%; }
 .csf-strategy-select:focus { border-color: var(--accent-bright); outline: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); }
 .csf-toolbar { background: color-mix(in srgb, var(--accent) 5%, var(--surface)); border-bottom: 1px solid var(--border); padding: 0.45rem 0.75rem; }
 .gos-preset-bar { display: grid; gap: 0.32rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
