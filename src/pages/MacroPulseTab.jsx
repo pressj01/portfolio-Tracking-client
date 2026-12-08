@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Plot from '../components/ThemedPlot'
+import FullChartModal, { ChartLink } from '../components/FullChartModal'
 import YieldCurveExplainer from '../components/YieldCurveExplainer'
 
 // Macro Pulse tab: monthly growth/inflation regime, asset trend cards, a weekly
@@ -96,12 +97,12 @@ function RegimePanel({ regime }) {
 
 // ─── Asset trend cards ──────────────────────────────────────────────────────
 
-function AssetCard({ a }) {
+function AssetCard({ a, onChart }) {
   const big = a.price >= 10000 ? a.price.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n(a.price, 2)
   return (
     <div style={panel}>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <div style={label}>{a.name}</div>
+        <div style={label}>{a.name} · <ChartLink ticker={a.ticker} label={a.ticker === 'BTC-USD' ? 'BTC' : a.ticker} onOpen={onChart} /></div>
         <div style={{ fontSize: '0.7rem', ...dim }}>{a.as_of}</div>
       </div>
       <div style={{ fontSize: '1.3rem', fontWeight: 800, color: TREND_COLOR[a.trend], marginTop: 4 }}>{a.trend}</div>
@@ -388,6 +389,7 @@ function Rates({ r }) {
 
 export default function MacroPulseTab({ pf }) {
   const [loading, setLoading] = useState(false)
+  const [chartTicker, setChartTicker] = useState(null)
   const [error, setError] = useState(null)
   const [data, setData] = useState(null)
 
@@ -437,13 +439,14 @@ export default function MacroPulseTab({ pf }) {
       {error && <div style={{ color: 'var(--neg-2)', fontSize: '0.8rem', marginBottom: 6 }}>{error}</div>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem', alignItems: 'stretch' }}>
         <div style={{ flex: '1.5 1 360px', display: 'flex' }}><div style={{ flex: 1 }}><RegimePanel regime={data.regime} /></div></div>
-        {(data.assets || []).map(a => <div key={a.ticker} style={{ flex: '1 1 230px' }}><AssetCard a={a} /></div>)}
+        {(data.assets || []).map(a => <div key={a.ticker} style={{ flex: '1 1 230px' }}><AssetCard a={a} onChart={setChartTicker} /></div>)}
       </div>
       <CrossCheck cc={data.cross_check} />
       {data.rates
         ? <Rates r={data.rates} />
         : <div className="card" style={{ padding: '0.8rem 1rem', fontSize: '0.8rem', color: 'var(--text-dim)' }}>Add a FRED API key in Settings to see Treasury yields and the curve.</div>}
       <p style={{ fontSize: '0.72rem', ...dim }}>Built from public FRED and Yahoo Finance data. Describes market conditions only - not advice to buy, sell or change anything.</p>
+      {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )
 }

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Plot from '../components/ThemedPlot'
+import { useSearchParams } from 'react-router-dom'
 import ETFScreen from './ETFScreen'
+import FullChartModal, { ChartLink } from '../components/FullChartModal'
 
 // Breadth tab: S&P 500 participation stock by stock, futures positioning and
 // put/call sentiment, global markets and the dollar, sectors, ratio gauges and
@@ -272,7 +274,7 @@ function heat(v, scale = 15) {
   return v >= 0 ? `rgba(46,160,67,${a})` : `rgba(218,54,51,${a})`
 }
 
-function Tile({ t, value, showTrend = true, onClick, selected = false }) {
+function Tile({ t, value, showTrend = true, onClick, selected = false, hint = 'click for its chart and top holdings' }) {
   const clickable = !!onClick
   return (
     <div
@@ -281,7 +283,7 @@ function Tile({ t, value, showTrend = true, onClick, selected = false }) {
         cursor: clickable ? 'pointer' : undefined,
         outline: selected ? '2px solid var(--accent)' : undefined, outlineOffset: selected ? -2 : undefined,
       }}
-      title={clickable ? `${t.ticker} ${t.name} · click for its chart and top holdings` : `${t.ticker} ${t.name}`}
+      title={clickable ? `${t.ticker} ${t.name} · ${hint}` : `${t.ticker} ${t.name}`}
       {...(clickable ? {
         role: 'button', tabIndex: 0, 'aria-pressed': selected, onClick,
         onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } },
@@ -295,7 +297,7 @@ function Tile({ t, value, showTrend = true, onClick, selected = false }) {
   )
 }
 
-function TrendTable({ title, rows }) {
+function TrendTable({ title, rows, onChart }) {
   const ab = v => (v == null ? '--' : <span style={{ color: v ? POS : NEG }}>{v ? 'above' : 'below'}</span>)
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -303,7 +305,7 @@ function TrendTable({ title, rows }) {
       <tbody>
         {rows.map(r => (
           <tr key={r.ticker}>
-            <td style={tdl}><strong>{r.ticker}</strong><span style={sub}>{r.name}</span></td>
+            <td style={tdl}><ChartLink ticker={r.ticker} onOpen={onChart} /><span style={sub}>{r.name}</span></td>
             <td style={{ ...td, color: tone(r.chg_1d) }}>{signed(r.chg_1d, 1, '%')}</td>
             <td style={td}>{signed(r.chg_1m, 1, '%')}</td>
             <td style={td}>{signed(r.chg_3m, 1, '%')}</td>
@@ -329,7 +331,7 @@ function Gauge({ g, compactMode = false }) {
   )
 }
 
-function Global({ gl, onHelp }) {
+function Global({ gl, onHelp, onChart }) {
   const c = gl.counts
   const cColor = (a, t) => (a / t >= 0.6 ? POS : a / t <= 0.35 ? NEG : '#ffb74d')
   return (
@@ -344,17 +346,17 @@ function Global({ gl, onHelp }) {
       </div>
       <div style={{ fontSize: '0.74rem', marginBottom: 6 }}>Each country fund against its own 200-day average (green above, red below; deeper = further away)</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(118px, 1fr))', gap: 4, marginBottom: 10 }}>
-        {gl.countries.map(t => <Tile key={t.ticker} t={{ ...t, scale: 15 }} value={t.vs_200} />)}
+        {gl.countries.map(t => <Tile key={t.ticker} t={{ ...t, scale: 15 }} value={t.vs_200} hint="click for its chart" onClick={() => onChart(t.ticker)} />)}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))', gap: '1rem' }}>
         <div>
-          <TrendTable title="Region" rows={gl.regions} />
+          <TrendTable title="Region" rows={gl.regions} onChart={onChart} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: 10 }}>
             {gl.gauges.map(g => <Gauge key={g.key} g={g} compactMode />)}
           </div>
         </div>
         <div>
-          <TrendTable title="Dollar and commodities" rows={gl.dollar} />
+          <TrendTable title="Dollar and commodities" rows={gl.dollar} onChart={onChart} />
           <p style={{ fontSize: '0.76rem', margin: '10px 0 0' }}>
             A rising dollar tightens conditions for the rest of the world and usually weighs on emerging markets and commodities. Copper tracks global
             industrial demand; oil feeds inflation. Country funds are priced in US dollars, so a strong dollar pulls them down too.
@@ -434,7 +436,7 @@ function RangeBar({ pos }) {
   )
 }
 
-function HoldingsTable({ rows, p, charted, owned, onPick }) {
+function HoldingsTable({ rows, p, charted, owned, onPick, watch, onWatch }) {
   const per = PERIODS.find(x => x.k === p)
   const [sort, setSort] = useState({ key: 'weight', dir: -1 })
   const sorted = useMemo(() => {
@@ -493,6 +495,14 @@ function HoldingsTable({ rows, p, charted, owned, onPick }) {
                     textDecoration: on ? 'underline' : 'none',
                   }}>{r.ticker}</button>
                   {owned.has(r.ticker) && <span title="You hold this" style={{ color: WARN, marginLeft: 5, fontSize: '0.62rem' }}>●</span>}
+                  {watch && (watch.symbols.includes(r.ticker) ? (
+                    <span title="On the Fundamentals watchlist" style={{ ...dim, marginLeft: 6, fontSize: '0.66rem' }}>✓ watch</span>
+                  ) : (
+                    <button type="button" onClick={() => onWatch(r.ticker)} disabled={watch.busy || watch.symbols.length >= watch.max}
+                      title={watch.symbols.length >= watch.max ? `The Fundamentals watchlist is full (${watch.max})` : `Add ${r.ticker} to the Fundamentals watchlist`}
+                      style={{ marginLeft: 6, fontSize: '0.62rem', padding: '0 5px', borderRadius: 3, cursor: 'pointer',
+                        background: 'transparent', color: 'var(--text-dim)', border: '1px solid var(--grid-line)' }}>+ watch</button>
+                  ))}
                 </td>
                 <td style={{ ...tdl, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</td>
                 <td style={td}>{n(r.weight, 2, '%')}</td>
@@ -525,6 +535,23 @@ function SectorDetail({ fund, p, pf, onClose }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [owned, setOwned] = useState(() => new Set())
+  // The Fundamentals watchlist ({ symbols, max, busy, error }), for the "+ watch" buttons.
+  const [watch, setWatch] = useState(null)
+  useEffect(() => {
+    pf('/api/fundamentals/watchlist')
+      .then(r => r.json())
+      .then(d => { if (Array.isArray(d.symbols)) setWatch({ symbols: d.symbols, max: d.max, busy: false, error: null }) })
+      .catch(() => {})
+  }, [pf])
+  const addWatch = ticker => {
+    setWatch(w => ({ ...w, busy: true, error: null }))
+    pf('/api/fundamentals/watchlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ add: ticker }) })
+      .then(r => r.json())
+      .then(d => setWatch(w => (Array.isArray(d.symbols)
+        ? { symbols: d.symbols, max: d.max, busy: false, error: null }
+        : { ...w, busy: false, error: d.error || 'Could not add it' })))
+      .catch(e => setWatch(w => ({ ...w, busy: false, error: e.message })))
+  }
 
   // A different tile opens the chart for that fund at the current timeframe.
   // (`p` is read when the fund changes; the chart has its own timeframe buttons.)
@@ -586,10 +613,12 @@ function SectorDetail({ fund, p, pf, onClose }) {
         </div>
       ) : (
         <>
-          <HoldingsTable rows={data.holdings} p={p} charted={request.ticker} owned={owned} onPick={chart} />
+          <HoldingsTable rows={data.holdings} p={p} charted={request.ticker} owned={owned} onPick={chart} watch={watch} onWatch={addWatch} />
+          {watch?.error && <p style={{ color: 'var(--neg-2)', fontSize: '0.78rem', margin: '6px 0 0' }}>{watch.error}</p>}
           <p style={note}>
             Click a ticker to chart it above; click a column to sort. Prices through {data.as_of || '--'} (Yahoo, not adjusted for dividends); the 52-week range uses
             intraday highs and lows. P/E is trailing (blank when earnings are negative); yield is the forward dividend yield. {owned.size ? <><span style={{ color: WARN }}>●</span> = you hold it. </> : null}
+            &quot;+ watch&quot; adds a stock to the Fundamentals tab&apos;s watchlist{watch ? ` (${watch.symbols.length} of ${watch.max})` : ''}.
             Holdings{src ? `: ${src}` : ''}{data.holdings_as_of ? `, as of ${data.holdings_as_of}` : ''}{data.coverage_pct != null && data.coverage_pct < 95 ? ` (only ${n(data.coverage_pct, 0, '%')} of the fund is disclosed there)` : ''}.
           </p>
         </>
@@ -598,7 +627,7 @@ function SectorDetail({ fund, p, pf, onClose }) {
   )
 }
 
-function CrossAsset({ rows }) {
+function CrossAsset({ rows, onChart }) {
   return (
     <div style={card}>
       <div style={label}>Cross-asset</div>
@@ -607,7 +636,7 @@ function CrossAsset({ rows }) {
         <tbody>
           {rows.map(r => (
             <tr key={r.ticker}>
-              <td style={tdl}><strong>{r.ticker === 'BTC-USD' ? 'BTC' : r.ticker}</strong><span style={sub}>{r.name}</span></td>
+              <td style={tdl}><ChartLink ticker={r.ticker} label={r.ticker === 'BTC-USD' ? 'BTC' : r.ticker} onOpen={onChart} /><span style={sub}>{r.name}</span></td>
               <td style={td}>{r.price >= 10000 ? r.price.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n(r.price, 2)}</td>
               <td style={{ ...td, color: tone(r.chg_1d) }}>{signed(r.chg_1d, 1, '%')}</td>
               <td style={td}>{signed(r.chg_1m, 1, '%')}</td>
@@ -704,7 +733,19 @@ export default function BreadthTab({ pf }) {
   const [data, setData] = useState(null)
   const [help, setHelp] = useState(false)
   const [sectorPeriod, setSectorPeriod] = useState('chg_1d')
-  const [fund, setFund] = useState(null) // the clicked sector / index tile
+  const [chartTicker, setChartTicker] = useState(null) // a country / cross-asset fund in the pop-up chart
+  // The clicked sector / index tile, kept in the address (&fund=XLK) so it is
+  // still open after visiting another tab or reloading.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const fundParam = (searchParams.get('fund') || '').toUpperCase()
+  const setFundParam = useCallback((ticker) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      if (ticker) next.set('fund', ticker)
+      else next.delete('fund')
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
 
   const load = useCallback((force = false) => {
     setLoading(true)
@@ -742,6 +783,8 @@ export default function BreadthTab({ pf }) {
   }
 
   const openHelp = () => setHelp(true)
+  const fundTile = fundParam ? [...data.sectors, ...data.benchmarks].find(t => t.ticker === fundParam) : null
+  const fund = fundTile ? { ticker: fundTile.ticker, name: fundTile.name } : null
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, fontSize: '0.72rem', ...dim, marginBottom: 6 }}>
@@ -754,14 +797,14 @@ export default function BreadthTab({ pf }) {
       <Headline h={data.headline} onHelp={openHelp} />
       <Members m={data.members} spx={data.spx} flags={data.divergences || []} log={data.log} onHelp={openHelp} />
       <Positioning pos={data.positioning} pc={data.put_call} onHelp={openHelp} />
-      <Global gl={data.global_} onHelp={openHelp} />
+      <Global gl={data.global_} onHelp={openHelp} onChart={setChartTicker} />
       <Sectors sectors={data.sectors} bench={data.benchmarks} p={sectorPeriod} setP={setSectorPeriod}
-        selected={fund?.ticker} onPick={t => setFund(prev => (prev?.ticker === t.ticker ? null : { ticker: t.ticker, name: t.name }))} />
-      {fund && <SectorDetail fund={fund} p={sectorPeriod} pf={pf} onClose={() => setFund(null)} />}
+        selected={fund?.ticker} onPick={t => setFundParam(fund?.ticker === t.ticker ? null : t.ticker)} />
+      {fund && <SectorDetail fund={fund} p={sectorPeriod} pf={pf} onClose={() => setFundParam(null)} />}
       <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
         {data.gauges.map(g => <Gauge key={g.key} g={g} />)}
       </div>
-      <CrossAsset rows={data.cross_asset} />
+      <CrossAsset rows={data.cross_asset} onChart={setChartTicker} />
       <BacktestLog log={data.log} pf={pf} />
       <p style={{ fontSize: '0.72rem', ...dim }}>
         Sector ETFs (SPDR) stand in for the 11 S&amp;P sectors. &quot;50d&quot; compares today&apos;s price with its 50-day average. Ratio gauges compare each ratio with
@@ -769,6 +812,7 @@ export default function BreadthTab({ pf }) {
         Describes conditions only.
       </p>
       {help && <HelpModal onClose={() => setHelp(false)} />}
+      {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import Plot from '../components/ThemedPlot'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { formatMoney } from '../utils/money'
 import { fitReading } from '../utils/readingLabels'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
@@ -14,6 +14,8 @@ import BreadthTab from './BreadthTab'
 import LiquidityTab from './LiquidityTab'
 import FundamentalsTab from './FundamentalsTab'
 import { DataHealthButton } from '../components/DataHealth'
+import MacroVerdictStrip from '../components/MacroVerdictStrip'
+import FullChartModal, { ChartLink } from '../components/FullChartModal'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -177,6 +179,7 @@ function ExposureTab({ pf }) {
   const [error, setError] = useState(null)
   const [data, setData] = useState(null)
   const [hoveredRow, setHoveredRow] = useState(-1)
+  const [chartTicker, setChartTicker] = useState(null)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -342,7 +345,7 @@ function ExposureTab({ pf }) {
                   cursor: 'default',
                   transition: 'background 0.15s ease',
               }}>
-                <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-2)' }}>{h.ticker}</td>
+                <td style={{ ...tdStyle, fontWeight: 600 }}><ChartLink ticker={h.ticker} onOpen={setChartTicker} /></td>
                 <td style={{ ...tdStyle, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {h.description}
                 </td>
@@ -386,6 +389,7 @@ function ExposureTab({ pf }) {
           </tbody>
         </table>
       </div>
+      {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )
 }
@@ -1088,6 +1092,7 @@ function ClassificationsTab({ pf }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [holdings, setHoldings] = useState([])       // from exposure endpoint
+  const [chartTicker, setChartTicker] = useState(null)
   const [overrides, setOverrides] = useState({})      // ticker -> [tags]
   const [sensOpts, setSensOpts] = useState({})         // tag -> display name
   const [saving, setSaving] = useState({})             // ticker -> true while saving
@@ -1254,7 +1259,7 @@ function ClassificationsTab({ pf }) {
                   background: hasOverride ? 'rgba(100,181,246,0.06)' :
                     h.macro_label === 'Excluded' ? 'rgba(97,97,97,0.08)' : 'transparent',
                 }}>
-                  <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-2)' }}>{h.ticker}</td>
+                  <td style={{ ...tdStyle, fontWeight: 600 }}><ChartLink ticker={h.ticker} onOpen={setChartTicker} /></td>
                   <td style={{ ...tdStyle, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {h.description}
                   </td>
@@ -1358,6 +1363,7 @@ function ClassificationsTab({ pf }) {
           </tbody>
         </table>
       </div>
+      {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )
 }
@@ -3041,10 +3047,46 @@ function QuadrantTab({ pf }) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
+// The tabs in three groups: reading the macro regime, the market's internals,
+// and how it all bears on your own holdings.
+const TAB_GROUPS = [
+  { label: 'Market read', tabs: [
+    { id: 'conditions', label: 'Macro Conditions' },
+    { id: 'quadrants', label: 'Regime Quadrants' },
+    { id: 'consensus', label: 'Risk Consensus' },
+    { id: 'pulse', label: 'Macro Pulse' },
+    { id: 'orca', label: 'Orca' },
+  ] },
+  { label: 'Market internals', tabs: [
+    { id: 'vix', label: 'VIX' },
+    { id: 'breadth', label: 'Breadth' },
+    { id: 'liquidity', label: 'Liquidity' },
+  ] },
+  { label: 'Your portfolio', tabs: [
+    { id: 'exposure', label: 'Portfolio Exposure' },
+    { id: 'tilts', label: 'Rebalancing Tilts' },
+    { id: 'income', label: 'Income Benchmark' },
+    { id: 'classifications', label: 'Classifications' },
+    { id: 'fundamentals', label: 'Fundamentals' },
+  ] },
+]
+const TAB_IDS = new Set(TAB_GROUPS.flatMap(g => g.tabs.map(t => t.id)))
+const LAST_TAB_KEY = 'macro_lastTab'
+
 export default function MacroRegimeDashboard() {
   const pf = useProfileFetch()
   const { selection } = useProfile()
-  const [activeTab, setActiveTab] = useState('conditions')
+  // The open tab lives in the address (?tab=breadth) so it survives a reload and
+  // can be bookmarked; with none there, the tab used last opens.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlTab = searchParams.get('tab')
+  const activeTab = TAB_IDS.has(urlTab) ? urlTab
+    : (TAB_IDS.has(localStorage.getItem(LAST_TAB_KEY)) ? localStorage.getItem(LAST_TAB_KEY) : 'conditions')
+  useEffect(() => { localStorage.setItem(LAST_TAB_KEY, activeTab) }, [activeTab])
+  const setActiveTab = useCallback((id) => {
+    // A new tab drops the old tab's own parameters (Breadth's open fund).
+    setSearchParams({ tab: id }, { replace: true })
+  }, [setSearchParams])
 
   return (
     <div className="page">
@@ -3061,59 +3103,21 @@ export default function MacroRegimeDashboard() {
         <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noreferrer">FRED API Terms of Use</a>
       </p>
 
-      <div className="tabs macro-regime-tabs">
-        <button className={`tab ${activeTab === 'conditions' ? 'active' : ''}`}
-          onClick={() => setActiveTab('conditions')}>
-          Macro Conditions
-        </button>
-        <button className={`tab ${activeTab === 'exposure' ? 'active' : ''}`}
-          onClick={() => setActiveTab('exposure')}>
-          Portfolio Exposure
-        </button>
-        <button className={`tab ${activeTab === 'tilts' ? 'active' : ''}`}
-          onClick={() => setActiveTab('tilts')}>
-          Rebalancing Tilts
-        </button>
-        <button className={`tab ${activeTab === 'income' ? 'active' : ''}`}
-          onClick={() => setActiveTab('income')}>
-          Income Benchmark
-        </button>
-        <button className={`tab ${activeTab === 'classifications' ? 'active' : ''}`}
-          onClick={() => setActiveTab('classifications')}>
-          Classifications
-        </button>
-        <button className={`tab ${activeTab === 'quadrants' ? 'active' : ''}`}
-          onClick={() => setActiveTab('quadrants')}>
-          Regime Quadrants
-        </button>
-        <button className={`tab ${activeTab === 'consensus' ? 'active' : ''}`}
-          onClick={() => setActiveTab('consensus')}>
-          Risk Consensus
-        </button>
-        <button className={`tab ${activeTab === 'pulse' ? 'active' : ''}`}
-          onClick={() => setActiveTab('pulse')}>
-          Macro Pulse
-        </button>
-        <button className={`tab ${activeTab === 'orca' ? 'active' : ''}`}
-          onClick={() => setActiveTab('orca')}>
-          Orca
-        </button>
-        <button className={`tab ${activeTab === 'vix' ? 'active' : ''}`}
-          onClick={() => setActiveTab('vix')}>
-          VIX
-        </button>
-        <button className={`tab ${activeTab === 'breadth' ? 'active' : ''}`}
-          onClick={() => setActiveTab('breadth')}>
-          Breadth
-        </button>
-        <button className={`tab ${activeTab === 'liquidity' ? 'active' : ''}`}
-          onClick={() => setActiveTab('liquidity')}>
-          Liquidity
-        </button>
-        <button className={`tab ${activeTab === 'fundamentals' ? 'active' : ''}`}
-          onClick={() => setActiveTab('fundamentals')}>
-          Fundamentals
-        </button>
+      <MacroVerdictStrip pf={pf} activeTab={activeTab} onOpen={setActiveTab} refreshKey={activeTab} />
+
+      <div className="tabs macro-regime-tabs macro-tab-groups">
+        {TAB_GROUPS.map(g => (
+          <div key={g.label} className="macro-tab-group" role="group" aria-label={g.label}>
+            <span className="macro-tab-group-label">{g.label}</span>
+            <div className="macro-tab-group-tabs">
+              {g.tabs.map(t => (
+                <button key={t.id} className={`tab ${activeTab === t.id ? 'active' : ''}`} onClick={() => setActiveTab(t.id)}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
 
       {activeTab === 'conditions' && <ConditionsTab pf={pf} key={selection?.id || 'cond'} />}

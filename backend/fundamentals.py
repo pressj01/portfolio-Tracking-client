@@ -20,7 +20,7 @@ import math
 from datetime import date, datetime, timedelta
 
 WATCHLIST_KEY = "fundamentals_watchlist"
-WATCHLIST_MAX = 15
+WATCHLIST_MAX = 30
 DEFAULT_WATCHLIST = ["XOM", "NVDA", "KO", "LMT"]
 
 
