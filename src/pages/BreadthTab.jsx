@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Plot from '../components/ThemedPlot'
 import { useSearchParams } from 'react-router-dom'
 import ETFScreen from './ETFScreen'
+import FullChartModal, { ChartLink } from '../components/FullChartModal'
 
 // Breadth tab: S&P 500 participation stock by stock, futures positioning and
 // put/call sentiment, global markets and the dollar, sectors, ratio gauges and
@@ -273,7 +274,7 @@ function heat(v, scale = 15) {
   return v >= 0 ? `rgba(46,160,67,${a})` : `rgba(218,54,51,${a})`
 }
 
-function Tile({ t, value, showTrend = true, onClick, selected = false }) {
+function Tile({ t, value, showTrend = true, onClick, selected = false, hint = 'click for its chart and top holdings' }) {
   const clickable = !!onClick
   return (
     <div
@@ -282,7 +283,7 @@ function Tile({ t, value, showTrend = true, onClick, selected = false }) {
         cursor: clickable ? 'pointer' : undefined,
         outline: selected ? '2px solid var(--accent)' : undefined, outlineOffset: selected ? -2 : undefined,
       }}
-      title={clickable ? `${t.ticker} ${t.name} · click for its chart and top holdings` : `${t.ticker} ${t.name}`}
+      title={clickable ? `${t.ticker} ${t.name} · ${hint}` : `${t.ticker} ${t.name}`}
       {...(clickable ? {
         role: 'button', tabIndex: 0, 'aria-pressed': selected, onClick,
         onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } },
@@ -296,7 +297,7 @@ function Tile({ t, value, showTrend = true, onClick, selected = false }) {
   )
 }
 
-function TrendTable({ title, rows }) {
+function TrendTable({ title, rows, onChart }) {
   const ab = v => (v == null ? '--' : <span style={{ color: v ? POS : NEG }}>{v ? 'above' : 'below'}</span>)
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -304,7 +305,7 @@ function TrendTable({ title, rows }) {
       <tbody>
         {rows.map(r => (
           <tr key={r.ticker}>
-            <td style={tdl}><strong>{r.ticker}</strong><span style={sub}>{r.name}</span></td>
+            <td style={tdl}><ChartLink ticker={r.ticker} onOpen={onChart} /><span style={sub}>{r.name}</span></td>
             <td style={{ ...td, color: tone(r.chg_1d) }}>{signed(r.chg_1d, 1, '%')}</td>
             <td style={td}>{signed(r.chg_1m, 1, '%')}</td>
             <td style={td}>{signed(r.chg_3m, 1, '%')}</td>
@@ -330,7 +331,7 @@ function Gauge({ g, compactMode = false }) {
   )
 }
 
-function Global({ gl, onHelp }) {
+function Global({ gl, onHelp, onChart }) {
   const c = gl.counts
   const cColor = (a, t) => (a / t >= 0.6 ? POS : a / t <= 0.35 ? NEG : '#ffb74d')
   return (
@@ -345,17 +346,17 @@ function Global({ gl, onHelp }) {
       </div>
       <div style={{ fontSize: '0.74rem', marginBottom: 6 }}>Each country fund against its own 200-day average (green above, red below; deeper = further away)</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(118px, 1fr))', gap: 4, marginBottom: 10 }}>
-        {gl.countries.map(t => <Tile key={t.ticker} t={{ ...t, scale: 15 }} value={t.vs_200} />)}
+        {gl.countries.map(t => <Tile key={t.ticker} t={{ ...t, scale: 15 }} value={t.vs_200} hint="click for its chart" onClick={() => onChart(t.ticker)} />)}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))', gap: '1rem' }}>
         <div>
-          <TrendTable title="Region" rows={gl.regions} />
+          <TrendTable title="Region" rows={gl.regions} onChart={onChart} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: 10 }}>
             {gl.gauges.map(g => <Gauge key={g.key} g={g} compactMode />)}
           </div>
         </div>
         <div>
-          <TrendTable title="Dollar and commodities" rows={gl.dollar} />
+          <TrendTable title="Dollar and commodities" rows={gl.dollar} onChart={onChart} />
           <p style={{ fontSize: '0.76rem', margin: '10px 0 0' }}>
             A rising dollar tightens conditions for the rest of the world and usually weighs on emerging markets and commodities. Copper tracks global
             industrial demand; oil feeds inflation. Country funds are priced in US dollars, so a strong dollar pulls them down too.
@@ -599,7 +600,7 @@ function SectorDetail({ fund, p, pf, onClose }) {
   )
 }
 
-function CrossAsset({ rows }) {
+function CrossAsset({ rows, onChart }) {
   return (
     <div style={card}>
       <div style={label}>Cross-asset</div>
@@ -608,7 +609,7 @@ function CrossAsset({ rows }) {
         <tbody>
           {rows.map(r => (
             <tr key={r.ticker}>
-              <td style={tdl}><strong>{r.ticker === 'BTC-USD' ? 'BTC' : r.ticker}</strong><span style={sub}>{r.name}</span></td>
+              <td style={tdl}><ChartLink ticker={r.ticker} label={r.ticker === 'BTC-USD' ? 'BTC' : r.ticker} onOpen={onChart} /><span style={sub}>{r.name}</span></td>
               <td style={td}>{r.price >= 10000 ? r.price.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n(r.price, 2)}</td>
               <td style={{ ...td, color: tone(r.chg_1d) }}>{signed(r.chg_1d, 1, '%')}</td>
               <td style={td}>{signed(r.chg_1m, 1, '%')}</td>
@@ -705,6 +706,7 @@ export default function BreadthTab({ pf }) {
   const [data, setData] = useState(null)
   const [help, setHelp] = useState(false)
   const [sectorPeriod, setSectorPeriod] = useState('chg_1d')
+  const [chartTicker, setChartTicker] = useState(null) // a country / cross-asset fund in the pop-up chart
   // The clicked sector / index tile, kept in the address (&fund=XLK) so it is
   // still open after visiting another tab or reloading.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -768,14 +770,14 @@ export default function BreadthTab({ pf }) {
       <Headline h={data.headline} onHelp={openHelp} />
       <Members m={data.members} spx={data.spx} flags={data.divergences || []} log={data.log} onHelp={openHelp} />
       <Positioning pos={data.positioning} pc={data.put_call} onHelp={openHelp} />
-      <Global gl={data.global_} onHelp={openHelp} />
+      <Global gl={data.global_} onHelp={openHelp} onChart={setChartTicker} />
       <Sectors sectors={data.sectors} bench={data.benchmarks} p={sectorPeriod} setP={setSectorPeriod}
         selected={fund?.ticker} onPick={t => setFundParam(fund?.ticker === t.ticker ? null : t.ticker)} />
       {fund && <SectorDetail fund={fund} p={sectorPeriod} pf={pf} onClose={() => setFundParam(null)} />}
       <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
         {data.gauges.map(g => <Gauge key={g.key} g={g} />)}
       </div>
-      <CrossAsset rows={data.cross_asset} />
+      <CrossAsset rows={data.cross_asset} onChart={setChartTicker} />
       <BacktestLog log={data.log} pf={pf} />
       <p style={{ fontSize: '0.72rem', ...dim }}>
         Sector ETFs (SPDR) stand in for the 11 S&amp;P sectors. &quot;50d&quot; compares today&apos;s price with its 50-day average. Ratio gauges compare each ratio with
@@ -783,6 +785,7 @@ export default function BreadthTab({ pf }) {
         Describes conditions only.
       </p>
       {help && <HelpModal onClose={() => setHelp(false)} />}
+      {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )
 }

@@ -15,6 +15,7 @@ import LiquidityTab from './LiquidityTab'
 import FundamentalsTab from './FundamentalsTab'
 import { DataHealthButton } from '../components/DataHealth'
 import MacroVerdictStrip from '../components/MacroVerdictStrip'
+import FullChartModal, { ChartLink } from '../components/FullChartModal'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -178,6 +179,7 @@ function ExposureTab({ pf }) {
   const [error, setError] = useState(null)
   const [data, setData] = useState(null)
   const [hoveredRow, setHoveredRow] = useState(-1)
+  const [chartTicker, setChartTicker] = useState(null)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -343,7 +345,7 @@ function ExposureTab({ pf }) {
                   cursor: 'default',
                   transition: 'background 0.15s ease',
               }}>
-                <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-2)' }}>{h.ticker}</td>
+                <td style={{ ...tdStyle, fontWeight: 600 }}><ChartLink ticker={h.ticker} onOpen={setChartTicker} /></td>
                 <td style={{ ...tdStyle, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {h.description}
                 </td>
@@ -387,6 +389,7 @@ function ExposureTab({ pf }) {
           </tbody>
         </table>
       </div>
+      {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )
 }
@@ -1089,6 +1092,7 @@ function ClassificationsTab({ pf }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [holdings, setHoldings] = useState([])       // from exposure endpoint
+  const [chartTicker, setChartTicker] = useState(null)
   const [overrides, setOverrides] = useState({})      // ticker -> [tags]
   const [sensOpts, setSensOpts] = useState({})         // tag -> display name
   const [saving, setSaving] = useState({})             // ticker -> true while saving
@@ -1255,7 +1259,7 @@ function ClassificationsTab({ pf }) {
                   background: hasOverride ? 'rgba(100,181,246,0.06)' :
                     h.macro_label === 'Excluded' ? 'rgba(97,97,97,0.08)' : 'transparent',
                 }}>
-                  <td style={{ ...tdStyle, fontWeight: 600, color: 'var(--accent-2)' }}>{h.ticker}</td>
+                  <td style={{ ...tdStyle, fontWeight: 600 }}><ChartLink ticker={h.ticker} onOpen={setChartTicker} /></td>
                   <td style={{ ...tdStyle, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {h.description}
                   </td>
@@ -1359,6 +1363,7 @@ function ClassificationsTab({ pf }) {
           </tbody>
         </table>
       </div>
+      {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )
 }

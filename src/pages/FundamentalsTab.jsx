@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Plot from '../components/ThemedPlot'
+import FullChartModal from '../components/FullChartModal'
 
 // Fundamentals tab: a watchlist of up to 15 US-listed stocks with valuation,
 // growth, quality and dividend figures, and a detail card per stock. Data and
@@ -172,14 +173,18 @@ function Bars({ title, years, values, color, digits, axis = 'Fiscal year' }) {
   )
 }
 
-function Detail({ x }) {
+function Detail({ x, onChart }) {
   if (!x) return null
   const est = x.estimates || []
   const b = x.bars || {}
   return (
     <div style={{ ...panel, marginBottom: '0.75rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ fontSize: '1rem', fontWeight: 800 }}>{x.symbol} · {x.name}</div>
+        <div style={{ fontSize: '1rem', fontWeight: 800 }}>
+          {x.symbol} · {x.name}
+          <button type="button" className="btn btn-secondary" style={{ fontSize: '0.7rem', padding: '1px 8px', marginLeft: 10 }}
+            onClick={() => onChart(x.symbol)}>Chart</button>
+        </div>
         <div style={{ fontSize: '0.72rem', ...dim }}>{[x.sector, x.industry].filter(Boolean).join(' · ')} · {x.source} · data saved {x.fetched_on}</div>
       </div>
       {x.is_fund ? (
@@ -269,6 +274,7 @@ export default function FundamentalsTab({ pf }) {
   const [busy, setBusy] = useState(false)
   const [ticker, setTicker] = useState('')
   const [selected, setSelected] = useState(null)
+  const [chartTicker, setChartTicker] = useState(null)
 
   const call = useCallback((body) => {
     setBusy(true)
@@ -352,10 +358,11 @@ export default function FundamentalsTab({ pf }) {
       )}
 
       <Watchlist rows={rows} selected={current?.symbol} onSelect={setSelected} onRemove={sym => call({ remove: sym })} />
-      <Detail x={current} />
+      <Detail x={current} onChart={setChartTicker} />
       <p style={{ fontSize: '0.72rem', ...dim }}>
         Sources: Yahoo Finance{data.tiingo_enabled ? ', with Tiingo annual statements and market value where Tiingo has them (each detail card names its source)' : ''}. Updated {data.generated_at}. Describes conditions only.
       </p>
+      {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )
 }
