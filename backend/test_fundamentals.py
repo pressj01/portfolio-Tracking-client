@@ -88,5 +88,5 @@ def test_watchlist_defaults_and_cap():
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
     assert fd.watchlist(conn) == fd.DEFAULT_WATCHLIST
-    fd.save_watchlist(conn, [f"T{i}" for i in range(20)] + ["T1"])
+    fd.save_watchlist(conn, [f"T{i}" for i in range(fd.WATCHLIST_MAX + 5)] + ["T1"])
     assert len(fd.watchlist(conn)) == fd.WATCHLIST_MAX

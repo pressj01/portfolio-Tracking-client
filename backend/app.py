@@ -67905,6 +67905,34 @@ def _fundamentals_rows(symbols, force=False):
     return rows, notes
 
 
+@app.route("/api/fundamentals/watchlist", methods=["GET", "POST"])
+def fundamentals_watchlist_symbols_api():
+    """The watchlist's symbols only, without building each stock's numbers:
+    GET reads it, POST {add: sym} adds one. Used by other screens (the Breadth
+    holdings table) to offer "+ Watchlist"; the Fundamentals tab fetches the new
+    stock's figures the next time it opens."""
+    import fundamentals as fd
+
+    body = request.get_json(silent=True) or {} if request.method == "POST" else {}
+    add = str(body.get("add") or "").strip().upper()
+    with _fundamentals_lock:
+        conn = get_connection()
+        try:
+            fd.ensure_tables(conn)
+            syms = fd.watchlist(conn)
+            if add and add not in syms:
+                if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", add):
+                    return jsonify({"error": f"{add} does not look like a ticker."}), 400
+                if len(syms) >= fd.WATCHLIST_MAX:
+                    return jsonify({"error": f"The watchlist holds {fd.WATCHLIST_MAX} stocks; remove one first."}), 400
+                syms.append(add)
+                fd.save_watchlist(conn, syms)
+                conn.commit()
+            return jsonify({"symbols": syms, "max": fd.WATCHLIST_MAX})
+        finally:
+            conn.close()
+
+
 @app.route("/api/fundamentals", methods=["GET", "POST"])
 def fundamentals_watchlist_api():
     """GET: the watchlist with every metric. POST {add: sym} / {remove: sym} /

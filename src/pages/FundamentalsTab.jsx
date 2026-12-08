@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Plot from '../components/ThemedPlot'
 import FullChartModal from '../components/FullChartModal'
 
-// Fundamentals tab: a watchlist of up to 15 US-listed stocks with valuation,
+// Fundamentals tab: a watchlist of up to 30 US-listed stocks with valuation,
 // growth, quality and dividend figures, and a detail card per stock. Data and
 // math come from /api/fundamentals (backend/fundamentals.py): Yahoo always,
 // Tiingo's statements on top when Tiingo is enabled. Refreshed once a day.

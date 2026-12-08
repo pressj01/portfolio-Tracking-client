@@ -436,7 +436,7 @@ function RangeBar({ pos }) {
   )
 }
 
-function HoldingsTable({ rows, p, charted, owned, onPick }) {
+function HoldingsTable({ rows, p, charted, owned, onPick, watch, onWatch }) {
   const per = PERIODS.find(x => x.k === p)
   const [sort, setSort] = useState({ key: 'weight', dir: -1 })
   const sorted = useMemo(() => {
@@ -495,6 +495,14 @@ function HoldingsTable({ rows, p, charted, owned, onPick }) {
                     textDecoration: on ? 'underline' : 'none',
                   }}>{r.ticker}</button>
                   {owned.has(r.ticker) && <span title="You hold this" style={{ color: WARN, marginLeft: 5, fontSize: '0.62rem' }}>●</span>}
+                  {watch && (watch.symbols.includes(r.ticker) ? (
+                    <span title="On the Fundamentals watchlist" style={{ ...dim, marginLeft: 6, fontSize: '0.66rem' }}>✓ watch</span>
+                  ) : (
+                    <button type="button" onClick={() => onWatch(r.ticker)} disabled={watch.busy || watch.symbols.length >= watch.max}
+                      title={watch.symbols.length >= watch.max ? `The Fundamentals watchlist is full (${watch.max})` : `Add ${r.ticker} to the Fundamentals watchlist`}
+                      style={{ marginLeft: 6, fontSize: '0.62rem', padding: '0 5px', borderRadius: 3, cursor: 'pointer',
+                        background: 'transparent', color: 'var(--text-dim)', border: '1px solid var(--grid-line)' }}>+ watch</button>
+                  ))}
                 </td>
                 <td style={{ ...tdl, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</td>
                 <td style={td}>{n(r.weight, 2, '%')}</td>
@@ -527,6 +535,23 @@ function SectorDetail({ fund, p, pf, onClose }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [owned, setOwned] = useState(() => new Set())
+  // The Fundamentals watchlist ({ symbols, max, busy, error }), for the "+ watch" buttons.
+  const [watch, setWatch] = useState(null)
+  useEffect(() => {
+    pf('/api/fundamentals/watchlist')
+      .then(r => r.json())
+      .then(d => { if (Array.isArray(d.symbols)) setWatch({ symbols: d.symbols, max: d.max, busy: false, error: null }) })
+      .catch(() => {})
+  }, [pf])
+  const addWatch = ticker => {
+    setWatch(w => ({ ...w, busy: true, error: null }))
+    pf('/api/fundamentals/watchlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ add: ticker }) })
+      .then(r => r.json())
+      .then(d => setWatch(w => (Array.isArray(d.symbols)
+        ? { symbols: d.symbols, max: d.max, busy: false, error: null }
+        : { ...w, busy: false, error: d.error || 'Could not add it' })))
+      .catch(e => setWatch(w => ({ ...w, busy: false, error: e.message })))
+  }
 
   // A different tile opens the chart for that fund at the current timeframe.
   // (`p` is read when the fund changes; the chart has its own timeframe buttons.)
@@ -588,10 +613,12 @@ function SectorDetail({ fund, p, pf, onClose }) {
         </div>
       ) : (
         <>
-          <HoldingsTable rows={data.holdings} p={p} charted={request.ticker} owned={owned} onPick={chart} />
+          <HoldingsTable rows={data.holdings} p={p} charted={request.ticker} owned={owned} onPick={chart} watch={watch} onWatch={addWatch} />
+          {watch?.error && <p style={{ color: 'var(--neg-2)', fontSize: '0.78rem', margin: '6px 0 0' }}>{watch.error}</p>}
           <p style={note}>
             Click a ticker to chart it above; click a column to sort. Prices through {data.as_of || '--'} (Yahoo, not adjusted for dividends); the 52-week range uses
             intraday highs and lows. P/E is trailing (blank when earnings are negative); yield is the forward dividend yield. {owned.size ? <><span style={{ color: WARN }}>●</span> = you hold it. </> : null}
+            &quot;+ watch&quot; adds a stock to the Fundamentals tab&apos;s watchlist{watch ? ` (${watch.symbols.length} of ${watch.max})` : ''}.
             Holdings{src ? `: ${src}` : ''}{data.holdings_as_of ? `, as of ${data.holdings_as_of}` : ''}{data.coverage_pct != null && data.coverage_pct < 95 ? ` (only ${n(data.coverage_pct, 0, '%')} of the fund is disclosed there)` : ''}.
           </p>
         </>
