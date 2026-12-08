@@ -129,3 +129,20 @@ def test_holdings_table_range_trend_and_missing_prices():
     assert 0 < up["range_pos"] < 1
     assert up["above_50"] is True and up["above_200"] is True and up["chg_1d"] > 0
     assert gone["ticker"] == "GONE" and gone["price"] is None and gone["high_52w"] is None
+
+
+def test_parse_valuations_and_merge():
+    payload = {"quoteResponse": {"result": [
+        {"symbol": "AAPL", "marketCap": 5.07e12, "trailingPE": 38.91, "dividendYield": 0.31},
+        {"symbol": "LOSS", "marketCap": 2e9, "trailingPE": -4.2, "trailingAnnualDividendYield": 0.0123},
+    ]}}
+    v = mb.parse_valuations(payload)
+    assert v["AAPL"] == {"market_cap": 5.07e12, "pe": 38.9, "div_yield": 0.31}
+    assert v["LOSS"]["pe"] is None and v["LOSS"]["div_yield"] == 1.23
+    idx = pd.bdate_range(end="2026-12-04", periods=10)
+    close = pd.DataFrame({"AAPL": np.linspace(1, 2, 10)}, index=idx)
+    rows = mb.holdings_table([{"yahoo": "AAPL", "name": "Apple", "weight": 1}, {"yahoo": "X", "name": "X", "weight": 1}],
+                             close, close, close, v)
+    assert rows[0]["pe"] == 38.9 and rows[0]["market_cap"] == 5.07e12
+    assert rows[1]["market_cap"] is None and rows[1]["div_yield"] is None
+    assert mb.parse_valuations(None) == {}
