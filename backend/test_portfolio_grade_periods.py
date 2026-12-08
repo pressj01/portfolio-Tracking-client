@@ -195,8 +195,23 @@ class PortfolioGradePeriodApiTest(unittest.TestCase):
         ).get_json()
 
         self.assertEqual(payload["min_observations"], 30)
-        self.assertEqual(payload["ticker_grades"]["NEW"], {"grade": "N/A", "score": None})
+        new_grade = payload["ticker_grades"]["NEW"]
+        self.assertEqual(new_grade["grade"], "N/A")
+        self.assertIsNone(new_grade["score"])
+        # The grade popup explains the N/A instead of leaving it a mystery.
+        self.assertEqual(new_grade["breakdown"]["status"], "insufficient_history")
+        self.assertEqual(new_grade["breakdown"]["closes"], 30)
+        self.assertEqual(new_grade["breakdown"]["min_observations"], 30)
         self.assertNotEqual(payload["ticker_grades"]["AAA"]["grade"], "N/A")
+        # A graded holding carries its full calculation, and it adds up.
+        aaa = payload["ticker_grades"]["AAA"]["breakdown"]
+        self.assertEqual(aaa["status"], "graded")
+        self.assertEqual(aaa["score"], payload["ticker_grades"]["AAA"]["score"])
+        included = [row for row in aaa["metrics"] if row["included"]]
+        self.assertAlmostEqual(sum(row["weight"] for row in included), aaa["total_weight"], places=3)
+        self.assertAlmostEqual(
+            sum(row["sub_score"] * row["weight"] for row in included), aaa["weighted_sum"], places=1,
+        )
 
     def test_dashboard_custom_range_validation_is_visible(self):
         response = self.client.get(

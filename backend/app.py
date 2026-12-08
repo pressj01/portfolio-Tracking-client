@@ -33183,9 +33183,8 @@ def portfolio_summary_data():
     import warnings
     import numpy as np
     from grading import (
-        ticker_score,
+        ticker_score_breakdown,
         grade_portfolio,
-        letter_grade,
         min_observations_for_window,
         portfolio_returns_frame,
         _beta,
@@ -33414,16 +33413,45 @@ def portfolio_summary_data():
         # closes, ticker_score's dead-series guard fails the length check and
         # scores 0, an "F" for nothing worse than a short history.
         if tc is None or len(tc) <= effective_min_obs:
-            ticker_grades[t] = {"grade": "N/A", "score": None}
+            # Say why in the grade popup, so N/A is never a mystery.
+            closes = 0 if tc is None else int(len(tc))
+            if tc is None or closes == 0:
+                reason = "No price history was returned for this symbol in the selected window."
+            elif window_too_short:
+                reason = (
+                    f"The selected window holds only {window_observations} trading days; "
+                    "ratios need at least 15 before they mean anything."
+                )
+            else:
+                reason = (
+                    f"Only {closes} daily closes in the window; grading needs more than "
+                    f"{effective_min_obs} (the floor scales with the window length)."
+                )
+            ticker_grades[t] = {
+                "grade": "N/A",
+                "score": None,
+                "breakdown": {
+                    "kind": "holding",
+                    "status": "insufficient_history",
+                    "reason": reason,
+                    "closes": closes,
+                    "min_observations": None if window_too_short else effective_min_obs,
+                },
+            }
             ticker_risk[t] = _blank_risk()
             return False
         try:
             tr = tc.pct_change().dropna()
-            score, *_ = ticker_score(
+            breakdown = ticker_score_breakdown(
                 tc, tr, bench_ret, min_obs=effective_min_obs,
                 grading_settings=grading_settings,
             )
-            ticker_grades[t] = {"grade": letter_grade(score, grading_settings), "score": score}
+            breakdown["period_label"] = period_range["label"]
+            ticker_grades[t] = {
+                "grade": breakdown["letter"],
+                "score": breakdown["score"],
+                "breakdown": breakdown,
+            }
             # _best_fit_beta already regresses on a 15-observation floor, which
             # is exactly the shortest window this endpoint will grade, so it
             # needs no scaling of its own.
@@ -33599,9 +33627,11 @@ def portfolio_summary_data():
             weights_arr = np.array([val_map.get(t, 0.0) for t in available])
             pm = grade_portfolio(
                 returns_df, weights_arr, bench_ret, min_obs=effective_min_obs,
-                grading_settings=grading_settings,
+                grading_settings=grading_settings, include_calculation=True,
             )
             portfolio_grade_info = pm.get("grade", {})
+            if portfolio_grade_info.get("calculation"):
+                portfolio_grade_info["calculation"]["period_label"] = period_range["label"]
             portfolio_grade_info["sharpe"] = pm.get("sharpe")
             portfolio_grade_info["sortino"] = pm.get("sortino")
             portfolio_grade_info["calmar"] = pm.get("calmar")

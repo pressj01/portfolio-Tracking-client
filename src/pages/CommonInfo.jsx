@@ -16,6 +16,7 @@ import { insertMissingKeysAfter } from '../utils/columnLayout'
 import ColumnCustomizer from '../components/ColumnCustomizer'
 import { formatGapPoints, fundUnderlyingReturn } from '../utils/fundUnderlyingReturn'
 import { buildSubcategoryTree, expandSubcategorySelection, indentedName } from '../utils/categoryHierarchy'
+import GradeBreakdownModal, { GradeButton } from '../components/GradeBreakdownModal'
 
 // Each view keeps its own column order and hidden set — the views curate
 // different columns, so one shared layout would fight itself.
@@ -410,13 +411,6 @@ function HoldingCell({ row }) {
   )
 }
 
-function GradeBadge({ grade }) {
-  if (!grade || grade === 'N/A') return <span className="grade-badge grade-na">N/A</span>
-  const letter = grade[0]
-  const cls = letter === 'A' ? 'grade-a' : letter === 'B' ? 'grade-b' : letter === 'C' ? 'grade-c' : letter === 'D' ? 'grade-d' : 'grade-f'
-  return <span className={`grade-badge ${cls}`}>{grade}</span>
-}
-
 // The table cell is a summary. The full reference guide opens in a dialog:
 // rendered inside the cell it stretched every row to the editor's height.
 function NavReferenceDialog({ meta, onClose }) {
@@ -748,7 +742,9 @@ const COLUMN_DEFS = {
   grade: {
     label: 'Grade',
     sortValue: row => GRADE_RANK[row.grade] || 0,
-    render: row => row.grade ? <GradeBadge grade={row.grade} /> : <span className="ci-muted">--</span>,
+    render: row => row.grade
+      ? <GradeButton grade={row.grade} onClick={() => row.onGradeClick?.(row.ticker)} title={`Show how ${row.ticker}'s grade is calculated`} />
+      : <span className="ci-muted">--</span>,
   },
   status: {
     label: 'Status',
@@ -1191,6 +1187,8 @@ export function CommonInfoPanel({
   const [subcategoryId, setSubcategoryId] = useState('')
   const [sortKey, setSortKey] = useState('totalProfit')
   const [sortDir, setSortDir] = useState('desc')
+  const [gradeTicker, setGradeTicker] = useState(null)
+  const closeGradeBreakdown = useCallback(() => setGradeTicker(null), [])
   const searchRef = useRef(null)
 
   useEffect(() => {
@@ -1292,6 +1290,7 @@ export function CommonInfoPanel({
       return {
         ...row,
         onTickerClick,
+        onGradeClick: setGradeTicker,
         grade: tickerGrades[ticker]?.grade || null,
         beta: risk.beta ?? null,
         alpha: risk.alpha ?? null,
@@ -1546,6 +1545,22 @@ export function CommonInfoPanel({
           onSort={handleSort}
         />
       )}
+
+      {gradeTicker && (() => {
+        const entry = tickerGrades[gradeTicker] || {}
+        const description = allRows.find(row => row.ticker === gradeTicker)?.description
+        const periodLabel = entry.breakdown?.period_label
+        return (
+          <GradeBreakdownModal
+            open
+            onClose={closeGradeBreakdown}
+            title={`${gradeTicker}${description ? ` — ${description}` : ''} · holding grade`}
+            subtitle={periodLabel ? `${periodLabel} window` : null}
+            grade={entry.grade}
+            breakdown={entry.breakdown}
+          />
+        )
+      })()}
     </div>
   )
 }

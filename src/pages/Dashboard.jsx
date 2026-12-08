@@ -61,6 +61,7 @@ import NavAssessmentPanel from '../components/NavAssessmentPanel'
 import { invalidateNavAssessment } from '../utils/navAssessment'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 import { portfolioGradeGuideRows, withSignalFormula } from '../utils/gradingPreferences'
+import GradeBreakdownModal, { GradeButton } from '../components/GradeBreakdownModal'
 import { CommonInfoPanel } from './CommonInfo'
 import { useTickerResearch } from '../context/TickerResearchContext'
 import {
@@ -330,12 +331,6 @@ function SummaryCard({ label, value, sub, note, color, className, title, action 
   )
 }
 
-function GradeBadge({ grade, large }) {
-  if (!grade || grade === 'N/A') return <span className={`grade-badge grade-na ${large ? 'grade-lg' : ''}`}>N/A</span>
-  const letter = grade[0]
-  const cls = letter === 'A' ? 'grade-a' : letter === 'B' ? 'grade-b' : letter === 'C' ? 'grade-c' : letter === 'D' ? 'grade-d' : 'grade-f'
-  return <span className={`grade-badge ${cls} ${large ? 'grade-lg' : ''}`}>{grade}</span>
-}
 
 function BenchmarkBetaCard({ benchmark, onBenchmarkChange, beta, exposure }) {
   const options = [
@@ -1192,6 +1187,23 @@ async function navActionJson(r) {
   return body
 }
 
+// The grade popups' calculation details are several times the size of the
+// grades themselves. They are not needed for a first paint, and a cache write
+// that overflows localStorage is dropped whole, so keep them out of the cache;
+// the fresh grade request that follows every visit brings them back.
+function withoutGradeBreakdowns(grades, single = false) {
+  if (!grades) return grades
+  if (single) {
+    const { calculation: _calculation, ...rest } = grades
+    return rest
+  }
+  return Object.fromEntries(Object.entries(grades).map(([ticker, entry]) => {
+    if (!entry || typeof entry !== 'object') return [ticker, entry]
+    const { breakdown: _breakdown, ...rest } = entry
+    return [ticker, rest]
+  }))
+}
+
 function gradeDataKey(cacheKey, period, customStart, customEnd) {
   const rangeKey = period === 'custom'
     ? `${period}:${customStart || ''}:${customEnd || ''}`
@@ -1227,6 +1239,8 @@ export default function Dashboard() {
   const [gradeCustomStart, setGradeCustomStart] = useState(initialGradeCustomDates.start)
   const [gradeCustomEnd, setGradeCustomEnd] = useState(initialGradeCustomDates.end)
   const [gradeRefreshToken, setGradeRefreshToken] = useState(0)
+  const [showPortfolioGradeBreakdown, setShowPortfolioGradeBreakdown] = useState(false)
+  const closePortfolioGradeBreakdown = useCallback(() => setShowPortfolioGradeBreakdown(false), [])
   const [betaBenchmark, setBetaBenchmark] = useState('sp500')
   const [weekPayments, setWeekPayments] = useState([])
   const [weekToday, setWeekToday] = useState('')
@@ -1793,10 +1807,10 @@ export default function Dashboard() {
       weekPayments,
       weekToday,
       forwardIncome,
-      tickerGrades: canStoreGrades ? activeTickerGrades : (previousCached.tickerGrades || {}),
+      tickerGrades: canStoreGrades ? withoutGradeBreakdowns(activeTickerGrades) : (previousCached.tickerGrades || {}),
       tickerRisk: canStoreGrades ? activeTickerRisk : (previousCached.tickerRisk || {}),
       tickerClosureRisk: canStoreGrades ? activeTickerClosureRisk : (previousCached.tickerClosureRisk || {}),
-      portfolioGrade: canStoreGrades ? activePortfolioGrade : (previousCached.portfolioGrade || {}),
+      portfolioGrade: canStoreGrades ? withoutGradeBreakdowns(activePortfolioGrade, true) : (previousCached.portfolioGrade || {}),
       overviewGroups,
       overviewCategories,
       overviewIncome,
@@ -2773,7 +2787,16 @@ export default function Dashboard() {
         <SummaryCard
           className="summary-card-grade"
           label="Portfolio Grade"
-          value={activePortfolioGrade.overall ? <GradeBadge grade={activePortfolioGrade.overall} large /> : '—'}
+          value={activePortfolioGrade.overall
+            ? (
+              <GradeButton
+                grade={activePortfolioGrade.overall}
+                large
+                onClick={() => setShowPortfolioGradeBreakdown(true)}
+                title="Show how the Portfolio Grade is calculated"
+              />
+            )
+            : '—'}
           sub={
             isLifetimePerformancePeriod(gradePeriod)
               ? GRADE_LIFETIME_CARD_NOTE
@@ -3389,6 +3412,20 @@ export default function Dashboard() {
         onNavChange={refreshPortfolioCoverage}
         tickerGrades={activeTickerGrades}
         tickerRisk={activeTickerRisk}
+      />
+
+      <GradeBreakdownModal
+        open={showPortfolioGradeBreakdown && Boolean(activePortfolioGrade.overall)}
+        onClose={closePortfolioGradeBreakdown}
+        title="Portfolio Grade"
+        subtitle={[
+          activePortfolioGrade.period_label ? `${activePortfolioGrade.period_label} window` : null,
+          activePortfolioGrade.actual_start_date && activePortfolioGrade.actual_end_date
+            ? `${activePortfolioGrade.actual_start_date} → ${activePortfolioGrade.actual_end_date}`
+            : null,
+        ].filter(Boolean).join(' · ') || null}
+        grade={activePortfolioGrade.overall}
+        breakdown={activePortfolioGrade.calculation}
       />
 
 

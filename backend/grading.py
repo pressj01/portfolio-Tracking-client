@@ -413,34 +413,109 @@ def _letter_for_cutoffs(score, cuts):
 
 # ── Per-ticker grading ────────────────────────────────────────────────────────
 
-def _is_stale_or_dead(close, daily_ret, min_obs=MIN_RATIO_OBSERVATIONS):
-    """Detect delisted / flat-lined / penny-stock series that would otherwise
-    be rewarded for having zero volatility. Returns True if the series should
-    be treated as un-gradeable junk."""
+def _stale_or_dead_reason(close, daily_ret, min_obs=MIN_RATIO_OBSERVATIONS):
+    """Why a series is un-gradeable junk, or None when it is gradeable.
+
+    Delisted / flat-lined / penny-stock series would otherwise be rewarded for
+    having zero volatility. The reason text is shown in the grade breakdown so
+    an automatic F can be traced to the rule that produced it.
+    """
     try:
         if close is None or len(close) < 2:
-            return True
+            return "Fewer than two closing prices in the window."
         last_price = float(close.iloc[-1])
         # Penny / likely-delisted
         if last_price < 1.0:
-            return True
+            return f"Last price ${last_price:.4f} is below $1.00 (penny stock or likely delisted)."
         # Price collapsed >90% from peak and never recovered
         peak = float(close.max())
         if peak > 0 and last_price / peak < 0.1:
-            return True
+            return (f"Last price ${last_price:.2f} is {last_price / peak * 100:.1f}% of the window peak "
+                    f"${peak:.2f} (collapsed more than 90%).")
         if daily_ret is None or len(daily_ret) < min_obs:
-            return True
+            count = 0 if daily_ret is None else len(daily_ret)
+            return f"Only {count} daily returns; at least {min_obs} are needed."
         std = float(daily_ret.std())
         # No variance at all (flat-lined)
         if std == 0 or np.isnan(std):
-            return True
+            return "Price never moved in the window (zero volatility)."
         # Mostly-zero returns (stale quote feed)
         zero_frac = float((daily_ret == 0).sum()) / len(daily_ret)
         if zero_frac > 0.75:
-            return True
-        return False
+            return f"{zero_frac * 100:.0f}% of daily returns are exactly zero (stale quote feed)."
+        return None
     except Exception:
-        return True
+        return "Price series could not be read."
+
+
+def _is_stale_or_dead(close, daily_ret, min_obs=MIN_RATIO_OBSERVATIONS):
+    """True if the series should be treated as un-gradeable junk."""
+    return _stale_or_dead_reason(close, daily_ret, min_obs=min_obs) is not None
+
+
+# (result key, label, scoring direction, settings key) in the order each grade
+# weighs them. The settings key names both the band and the weight.
+HOLDING_METRIC_SPECS = (
+    ("ulcer_index", "Ulcer Index", "lower", "ulcerIndex"),
+    ("calmar", "Calmar Ratio", "higher", "calmar"),
+    ("omega", "Omega Ratio", "higher", "omega"),
+    ("sortino", "Sortino Ratio", "higher", "sortino"),
+    ("sharpe", "Sharpe Ratio", "higher", "sharpe"),
+    ("max_drawdown", "Max Drawdown (%)", "lower", "maxDrawdown"),
+    ("down_capture", "Downside Capture (%)", "lower", "downCapture"),
+)
+PORTFOLIO_METRIC_SPECS = HOLDING_METRIC_SPECS + (
+    ("capture_ratio", "Capture Ratio", "higher", "captureRatio"),
+    ("diversification", "Diversification (effective holdings)", "higher", "diversification"),
+    ("diversification_ratio", "Diversification Ratio", "higher", "diversificationRatio"),
+    ("nav_health", "NAV Health", "nav", "navHealth"),
+)
+
+RISK_FREE_ANNUAL = 0.05
+TRADING_DAYS = 252
+
+_EXCLUDED_REASONS = {
+    "down_capture": "Needs at least the minimum number of days overlapping the S&P 500 (SPY) benchmark.",
+    "capture_ratio": "Undefined when downside capture is missing or not positive.",
+    "nav_health": "No NAV-erosion input is used for this grade.",
+}
+
+
+def _sub_score(value, direction, settings, setting_key):
+    if direction == "higher":
+        return _score_higher(value, _band_tuple(settings, "higherBands", setting_key))
+    if direction == "lower":
+        return _score_lower(value, _band_tuple(settings, "lowerBands", setting_key))
+    return None
+
+
+def _weighted_total(sub, weights, specs):
+    """(total weight, total weighted score) over the metrics that were measured."""
+    total_w = total_s = 0.0
+    for key, _label, _direction, setting_key in specs:
+        sc = sub.get(key)
+        if sc is not None:
+            w = weights[setting_key]
+            total_w += w
+            total_s += sc * w
+    return total_w, total_s
+
+
+def _ticker_metric_values(close, daily_ret, bench_ret, min_obs):
+    """Raw ratios for one holding, plus the value each one is scored on."""
+    mdd_v = _safe(_max_drawdown(close))
+    _, dc = _capture_ratios(daily_ret, bench_ret, min_obs=min_obs) if bench_ret is not None else (None, None)
+    return {
+        "sharpe": _safe(_sharpe(close, risk_free_annual=RISK_FREE_ANNUAL, min_obs=min_obs)),
+        "sortino": _safe(_sortino(close, risk_free_annual=RISK_FREE_ANNUAL, min_obs=min_obs)),
+        "calmar": _safe(_calmar(close, min_obs=min_obs)),
+        "omega": _safe(_omega(daily_ret, min_obs=min_obs)),
+        "ulcer_index": _safe(_ulcer_index(close, min_obs=min_obs)),
+        "down_capture": _safe(dc),
+        # Scored as a positive percentage; the raw fraction is kept apart.
+        "max_drawdown": abs(mdd_v * 100) if mdd_v is not None else None,
+        "_mdd_fraction": mdd_v,
+    }
 
 
 def ticker_score(close, daily_ret, bench_ret=None, min_obs=MIN_RATIO_OBSERVATIONS,
@@ -452,40 +527,197 @@ def ticker_score(close, daily_ret, bench_ret=None, min_obs=MIN_RATIO_OBSERVATION
     if _is_stale_or_dead(close, daily_ret, min_obs=min_obs):
         return 0.0, None, None, None, None, None, None, None
 
-    sharpe_v = _safe(_sharpe(close, min_obs=min_obs))
-    sortino_v = _safe(_sortino(close, min_obs=min_obs))
-    calmar_v = _safe(_calmar(close, min_obs=min_obs))
-    omega_v = _safe(_omega(daily_ret, min_obs=min_obs))
-    mdd_v = _safe(_max_drawdown(close))
-    ulcer_v = _safe(_ulcer_index(close, min_obs=min_obs))
-    _, dc = _capture_ratios(daily_ret, bench_ret, min_obs=min_obs) if bench_ret is not None else (None, None)
-    dc = _safe(dc)
-
-    mdd_pct = mdd_v * 100 if mdd_v is not None else None
     settings = normalize_grading_settings(grading_settings)
+    values = _ticker_metric_values(close, daily_ret, bench_ret, min_obs)
     sub = {
-        "ulcer_index":  _score_lower(ulcer_v, _band_tuple(settings, "lowerBands", "ulcerIndex")),
-        "calmar":       _score_higher(calmar_v, _band_tuple(settings, "higherBands", "calmar")),
-        "omega":        _score_higher(omega_v, _band_tuple(settings, "higherBands", "omega")),
-        "sortino":      _score_higher(sortino_v, _band_tuple(settings, "higherBands", "sortino")),
-        "sharpe":       _score_higher(sharpe_v, _band_tuple(settings, "higherBands", "sharpe")),
-        "max_drawdown": _score_lower(abs(mdd_pct) if mdd_pct is not None else None, _band_tuple(settings, "lowerBands", "maxDrawdown")),
-        "down_capture": _score_lower(dc, _band_tuple(settings, "lowerBands", "downCapture")),
+        key: _sub_score(values[key], direction, settings, setting_key)
+        for key, _label, direction, setting_key in HOLDING_METRIC_SPECS
     }
-    weight_keys = {
-        "ulcer_index": "ulcerIndex", "calmar": "calmar", "omega": "omega",
-        "sortino": "sortino", "sharpe": "sharpe",
-        "max_drawdown": "maxDrawdown", "down_capture": "downCapture",
-    }
-    gw = {key: settings["holdingWeights"][saved_key] for key, saved_key in weight_keys.items()}
-    tw = ts = 0.0
-    for k, w in gw.items():
-        sc = sub.get(k)
-        if sc is not None:
-            tw += w
-            ts += sc * w
+    tw, ts = _weighted_total(sub, settings["holdingWeights"], HOLDING_METRIC_SPECS)
     score = round(ts / tw, 1) if tw > 0 else 0.0
-    return score, sharpe_v, sortino_v, calmar_v, omega_v, mdd_v, dc, ulcer_v
+    return (score, values["sharpe"], values["sortino"], values["calmar"], values["omega"],
+            values["_mdd_fraction"], values["down_capture"], values["ulcer_index"])
+
+
+# ── Hand-verifiable breakdowns ────────────────────────────────────────────────
+
+def _num(v, digits=8):
+    v = _safe(v)
+    if v is None:
+        return None
+    try:
+        out = float(v)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(out):
+        return None
+    return round(out, digits)
+
+
+def _date_label(index_value):
+    if isinstance(index_value, (pd.Timestamp, np.datetime64)):
+        return pd.Timestamp(index_value).strftime("%Y-%m-%d")
+    return None
+
+
+def _series_inputs(close, daily_ret, bench_ret=None, min_obs=MIN_RATIO_OBSERVATIONS):
+    """Intermediate quantities every ratio is built from.
+
+    Each ratio helper above reduces a price series to a handful of sums and
+    averages; returning those lets someone recompute every ratio with a
+    calculator instead of trusting the final number.
+    """
+    out = {
+        "closes": int(len(close)) if close is not None else 0,
+        "returns": int(len(daily_ret)) if daily_ret is not None else 0,
+        "min_observations": int(min_obs),
+        "risk_free_annual": RISK_FREE_ANNUAL,
+        "daily_risk_free": _num(RISK_FREE_ANNUAL / TRADING_DAYS, 10),
+        "trading_days": TRADING_DAYS,
+    }
+    if close is None or len(close) < 2:
+        return out
+    try:
+        r = close.pct_change().dropna()
+        rf_d = RISK_FREE_ANNUAL / TRADING_DAYS
+        out["start_date"] = _date_label(close.index[0])
+        out["end_date"] = _date_label(close.index[-1])
+        out["first_value"] = _num(close.iloc[0], 6)
+        out["last_value"] = _num(close.iloc[-1], 6)
+        out["return_periods"] = max(len(close) - 1, 1)
+        out["mean_daily_return"] = _num(r.mean(), 10)
+        out["std_daily_return"] = _num(r.std(), 10)
+        shortfall = (r - rf_d).clip(upper=0.0)
+        out["downside_deviation"] = _num(np.sqrt((shortfall ** 2).mean()), 10)
+        first, last = float(close.iloc[0]), float(close.iloc[-1])
+        if first > 0 and last > 0:
+            out["annualized_return"] = _num((last / first) ** (TRADING_DAYS / out["return_periods"]) - 1, 8)
+        running_max = close.cummax()
+        drawdowns = (close - running_max) / running_max
+        trough_pos = int(np.argmin(drawdowns.to_numpy()))
+        peak_pos = int(np.argmax(close.iloc[: trough_pos + 1].to_numpy()))
+        out["max_drawdown_pct"] = _num(float(drawdowns.min()) * 100, 6)
+        out["drawdown_peak_value"] = _num(close.iloc[peak_pos], 6)
+        out["drawdown_peak_date"] = _date_label(close.index[peak_pos])
+        out["drawdown_trough_value"] = _num(close.iloc[trough_pos], 6)
+        out["drawdown_trough_date"] = _date_label(close.index[trough_pos])
+        out["mean_squared_drawdown_pct"] = _num(((drawdowns * 100) ** 2).mean(), 8)
+    except Exception:
+        pass
+    if daily_ret is not None and len(daily_ret):
+        try:
+            out["omega_gains"] = _num(daily_ret[daily_ret > 0].sum(), 10)
+            out["omega_losses"] = _num(abs(daily_ret[daily_ret <= 0].sum()), 10)
+        except Exception:
+            pass
+    if bench_ret is not None and daily_ret is not None:
+        try:
+            aligned = pd.concat([daily_ret, bench_ret], axis=1, join="inner").dropna()
+            asset, bench = aligned.iloc[:, 0], aligned.iloc[:, 1]
+            up, down = bench > 0, bench < 0
+            out["capture"] = {
+                "benchmark": "SPY",
+                "overlap_days": int(len(aligned)),
+                "up_days": int(up.sum()),
+                "down_days": int(down.sum()),
+                "asset_up_mean": _num(asset[up].mean(), 10) if up.any() else None,
+                "bench_up_mean": _num(bench[up].mean(), 10) if up.any() else None,
+                "asset_down_mean": _num(asset[down].mean(), 10) if down.any() else None,
+                "bench_down_mean": _num(bench[down].mean(), 10) if down.any() else None,
+            }
+        except Exception:
+            pass
+    return out
+
+
+def _calculation_rows(specs, values, sub, weights, settings):
+    rows = []
+    total_w = total_s = 0.0
+    for key, label, direction, setting_key in specs:
+        weight = float(weights.get(setting_key, 0.0))
+        sc = sub.get(key)
+        if direction == "higher":
+            bands = dict(settings["higherBands"][setting_key])
+        elif direction == "lower":
+            bands = dict(settings["lowerBands"][setting_key])
+        else:
+            bands = None
+        row = {
+            "key": key,
+            "label": label,
+            "direction": direction,
+            "value": _num(values.get(key), 6),
+            "bands": bands,
+            "sub_score": _num(sc, 4),
+            "weight": weight,
+            "included": False,
+            "weighted": None,
+        }
+        if sc is None:
+            row["excluded_reason"] = _EXCLUDED_REASONS.get(
+                key, "Not enough data to measure it in this window.")
+        elif weight <= 0:
+            row["excluded_reason"] = "Weight is 0 in Settings."
+        else:
+            row["included"] = True
+            row["weighted"] = _num(sc * weight, 4)
+            total_w += weight
+            total_s += sc * weight
+        rows.append(row)
+    for row in rows:
+        row["weight_share_pct"] = (
+            round(row["weight"] / total_w * 100, 2) if row["included"] and total_w > 0 else 0.0
+        )
+    return rows, total_w, total_s
+
+
+def _calculation_summary(kind, rows, total_w, total_s, settings):
+    score = round(total_s / total_w, 1) if total_w > 0 else 0.0
+    return {
+        "kind": kind,
+        "status": "graded",
+        "metrics": rows,
+        "total_weight": _num(total_w, 4),
+        "weighted_sum": _num(total_s, 4),
+        "score_raw": _num(total_s / total_w, 6) if total_w > 0 else 0.0,
+        "score": score,
+        "letter": _letter_for_cutoffs(score, settings["letterCutoffs"]),
+        "letter_cutoffs": dict(settings["letterCutoffs"]),
+    }
+
+
+def ticker_score_breakdown(close, daily_ret, bench_ret=None, min_obs=MIN_RATIO_OBSERVATIONS,
+                           grading_settings=None):
+    """Every input and step behind ticker_score, for the grade popup.
+
+    Built from the same helpers as ticker_score, so its score always matches.
+    """
+    settings = normalize_grading_settings(grading_settings)
+    reason = _stale_or_dead_reason(close, daily_ret, min_obs=min_obs)
+    if reason is not None:
+        return {
+            "kind": "holding",
+            "status": "stale_or_dead",
+            "reason": reason,
+            "metrics": [],
+            "total_weight": 0.0,
+            "weighted_sum": 0.0,
+            "score_raw": 0.0,
+            "score": 0.0,
+            "letter": _letter_for_cutoffs(0.0, settings["letterCutoffs"]),
+            "letter_cutoffs": dict(settings["letterCutoffs"]),
+            "inputs": _series_inputs(close, daily_ret, bench_ret, min_obs),
+        }
+    values = _ticker_metric_values(close, daily_ret, bench_ret, min_obs)
+    sub = {
+        key: _sub_score(values[key], direction, settings, setting_key)
+        for key, _label, direction, setting_key in HOLDING_METRIC_SPECS
+    }
+    rows, total_w, total_s = _calculation_rows(
+        HOLDING_METRIC_SPECS, values, sub, settings["holdingWeights"], settings)
+    out = _calculation_summary("holding", rows, total_w, total_s, settings)
+    out["inputs"] = _series_inputs(close, daily_ret, bench_ret, min_obs)
+    return out
 
 
 # ── Portfolio-level grading ───────────────────────────────────────────────────
@@ -504,7 +736,7 @@ def portfolio_returns_frame(close_df):
 
 
 def grade_portfolio(returns_df, weights_arr, bench_ret=None, min_obs=MIN_RATIO_OBSERVATIONS,
-                    grading_settings=None, nav_erosion=None):
+                    grading_settings=None, nav_erosion=None, include_calculation=False):
     """Compute composite portfolio grade.
 
     Args:
@@ -629,7 +861,72 @@ def grade_portfolio(returns_df, weights_arr, bench_ret=None, min_obs=MIN_RATIO_O
         "breakdown": breakdown,
         "settings": settings,
     }
+    if include_calculation:
+        metrics["grade"]["calculation"] = _portfolio_calculation(
+            returns_df, w, port_daily, port_cum, bench_ret, min_obs, metrics, sub,
+            settings, nav_erosion,
+        )
     return metrics
+
+
+def _portfolio_calculation(returns_df, w, port_daily, port_cum, bench_ret, min_obs,
+                           metrics, sub, settings, nav_erosion):
+    """Every input and step behind grade_portfolio's score, for the grade popup."""
+    mdd = metrics.get("max_drawdown")
+    values = {
+        "ulcer_index": metrics.get("ulcer_index"),
+        "calmar": metrics.get("calmar"),
+        "omega": metrics.get("omega"),
+        "sortino": metrics.get("sortino"),
+        "sharpe": metrics.get("sharpe"),
+        "max_drawdown": abs(mdd * 100) if mdd is not None else None,
+        "down_capture": metrics.get("down_capture"),
+        "capture_ratio": metrics.get("capture_ratio"),
+        "diversification": metrics.get("effective_n"),
+        "diversification_ratio": metrics.get("diversification_ratio"),
+        "nav_health": metrics.get("nav_erosion_avg_pct"),
+    }
+    rows, total_w, total_s = _calculation_rows(
+        PORTFOLIO_METRIC_SPECS, values, sub, settings["portfolioWeights"], settings)
+    out = _calculation_summary("portfolio", rows, total_w, total_s, settings)
+    # The portfolio is graded as one fund: a growth index that starts at 1.0
+    # and compounds the value-weighted daily return of the holdings.
+    out["inputs"] = _series_inputs(port_cum, port_daily, bench_ret, min_obs)
+    out["inputs"]["series_note"] = (
+        "Growth of $1 invested in the value-weighted mix, rebuilt daily from each holding's return."
+    )
+    try:
+        daily_vols = returns_df.std().to_numpy(dtype=float)
+    except Exception:
+        daily_vols = [None] * len(returns_df.columns)
+    holdings = []
+    for ticker, weight, vol in zip(returns_df.columns, w, daily_vols):
+        holdings.append({
+            "ticker": str(ticker),
+            "weight_pct": _num(float(weight) * 100, 4),
+            "daily_vol": _num(vol, 10),
+        })
+    hhi = float(sum(float(wi) ** 2 for wi in w))
+    try:
+        weighted_vol = float(np.nansum(np.asarray(w, dtype=float) * np.asarray(daily_vols, dtype=float)))
+    except Exception:
+        weighted_vol = None
+    out["portfolio"] = {
+        "holdings": holdings,
+        "hhi": _num(hhi, 8),
+        "effective_n": metrics.get("effective_n"),
+        "weighted_avg_daily_vol": _num(weighted_vol, 10),
+        "portfolio_daily_vol": _num(port_daily.std(), 10),
+        "up_capture": metrics.get("up_capture"),
+        "down_capture": metrics.get("down_capture"),
+    }
+    if nav_erosion is not None:
+        out["portfolio"]["nav_health"] = {
+            "nav_erosion_avg_pct": metrics.get("nav_erosion_avg_pct"),
+            "full_score": settings["navHealth"]["fullScore"],
+            "penalty_per_decline_pct": settings["navHealth"]["penaltyPerDeclinePct"],
+        }
+    return out
 
 
 # ── Reaching a target grade ──────────────────────────────────────────────────
