@@ -416,21 +416,48 @@ def yahoo_symbol(sym: str, known: dict | None = None) -> str:
     return s.replace(".", "-").replace("/", "-")
 
 
-def holdings_table(holdings, high: pd.DataFrame, low: pd.DataFrame, close: pd.DataFrame):
+VALUATION_FIELDS = "marketCap,trailingPE,dividendYield,trailingAnnualDividendYield"
+
+
+def parse_valuations(payload) -> dict:
+    """Yahoo batch-quote rows -> {symbol: {market_cap, pe, div_yield}}.
+
+    ``dividendYield`` is the forward yield already in percent; when it is
+    missing the trailing yield (a fraction) stands in. A company with losses
+    has no trailing P/E, and a negative one is not shown either.
+    """
+    out = {}
+    for row in ((payload or {}).get("quoteResponse") or {}).get("result") or []:
+        sym = str(row.get("symbol") or "").strip().upper()
+        if not sym:
+            continue
+        pe = _r(row.get("trailingPE"), 1)
+        dy = _r(row.get("dividendYield"), 2)
+        if dy is None:
+            trailing = _r(row.get("trailingAnnualDividendYield"), 6)
+            dy = _r(trailing * 100, 2) if trailing is not None else None
+        out[sym] = dict(market_cap=_r(row.get("marketCap"), 0), pe=pe if pe is not None and pe > 0 else None, div_yield=dy)
+    return out
+
+
+def holdings_table(holdings, high: pd.DataFrame, low: pd.DataFrame, close: pd.DataFrame, valuations: dict | None = None):
     """One row per fund holding with price, 52-week range and trend.
 
     ``holdings`` is [{symbol, yahoo, name, weight}] in display order; ``high``,
     ``low`` and ``close`` are unadjusted daily bars (one column per Yahoo
     symbol, about 13 months). The 52-week range uses intraday highs and lows
     over the last 252 sessions, like a quote page. A holding with no prices
-    keeps its row with the price fields empty.
+    keeps its row with the price fields empty. ``valuations`` (from
+    parse_valuations) adds market cap, P/E and dividend yield where known.
     """
     rows = []
     for h in holdings:
         sym = h["yahoo"]
         row = dict(ticker=sym, name=h.get("name") or sym, weight=_r(h.get("weight"), 2),
                    price=None, chg_1d=None, chg_1w=None, chg_1m=None, chg_3m=None, chg_6m=None, chg_1y=None,
-                   high_52w=None, low_52w=None, off_high=None, range_pos=None, above_50=None, above_200=None)
+                   high_52w=None, low_52w=None, off_high=None, range_pos=None, above_50=None, above_200=None,
+                   market_cap=None, pe=None, div_yield=None)
+        row.update((valuations or {}).get(sym) or {})
         s = close[sym].dropna() if sym in close else pd.Series(dtype=float)
         if len(s):
             price = float(s.iloc[-1])

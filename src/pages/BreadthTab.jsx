@@ -414,6 +414,15 @@ function money(v) {
   return Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+function capText(v) {
+  if (v == null) return '--'
+  const a = Math.abs(v)
+  if (a >= 1e12) return `$${(v / 1e12).toFixed(2)}T`
+  if (a >= 1e9) return `$${(v / 1e9).toFixed(1)}B`
+  if (a >= 1e6) return `$${Math.round(v / 1e6)}M`
+  return `$${Math.round(v).toLocaleString()}`
+}
+
 function RangeBar({ pos }) {
   if (pos == null) return <span style={dim}>--</span>
   const x = Math.max(0, Math.min(1, pos)) * 100
@@ -445,6 +454,7 @@ function HoldingsTable({ rows, p, charted, owned, onPick }) {
     { key: 'ticker', l: 'Ticker', left: true },
     { key: 'name', l: 'Description', left: true },
     { key: 'weight', l: 'Weight' },
+    { key: 'market_cap', l: 'Mkt cap', title: 'Market capitalization' },
     { key: 'price', l: 'Price' },
     { key: 'chg_1d', l: 'Day' },
     ...(p !== 'chg_1d' ? [{ key: p, l: per.l }] : []),
@@ -452,6 +462,8 @@ function HoldingsTable({ rows, p, charted, owned, onPick }) {
     { key: 'range_pos', l: '52-wk range', title: "Where today's price sits between the 52-week low and high" },
     { key: 'high_52w', l: '52-wk high' },
     { key: 'off_high', l: 'From high', title: 'Percent below the 52-week high' },
+    { key: 'pe', l: 'P/E', title: 'Trailing 12-month price / earnings; blank when earnings are negative' },
+    { key: 'div_yield', l: 'Yield', title: 'Forward dividend yield' },
     { key: 'above_50', l: '50d', title: 'Price above or below its 50-day average' },
     { key: 'above_200', l: '200d', title: 'Price above or below its 200-day average' },
   ]
@@ -484,6 +496,7 @@ function HoldingsTable({ rows, p, charted, owned, onPick }) {
                 </td>
                 <td style={{ ...tdl, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</td>
                 <td style={td}>{n(r.weight, 2, '%')}</td>
+                <td style={td}>{capText(r.market_cap)}</td>
                 <td style={{ ...td, fontWeight: 600 }}>{money(r.price)}</td>
                 <td style={{ ...td, color: tone(r.chg_1d) }}>{signed(r.chg_1d, 2, '%')}</td>
                 {p !== 'chg_1d' && <td style={{ ...td, color: tone(r[p]) }}>{signed(r[p], 1, '%')}</td>}
@@ -491,6 +504,8 @@ function HoldingsTable({ rows, p, charted, owned, onPick }) {
                 <td style={{ ...td, padding: '4px 10px' }}><RangeBar pos={r.range_pos} /></td>
                 <td style={td}>{money(r.high_52w)}</td>
                 <td style={{ ...td, color: r.off_high != null && r.off_high <= -20 ? NEG : undefined }}>{signed(r.off_high, 1, '%')}</td>
+                <td style={td}>{n(r.pe, 1)}</td>
+                <td style={td}>{n(r.div_yield, 2, '%')}</td>
                 <td style={td}>{ab(r.above_50)}</td>
                 <td style={td}>{ab(r.above_200)}</td>
               </tr>
@@ -574,7 +589,7 @@ function SectorDetail({ fund, p, pf, onClose }) {
           <HoldingsTable rows={data.holdings} p={p} charted={request.ticker} owned={owned} onPick={chart} />
           <p style={note}>
             Click a ticker to chart it above; click a column to sort. Prices through {data.as_of || '--'} (Yahoo, not adjusted for dividends); the 52-week range uses
-            intraday highs and lows. {owned.size ? <><span style={{ color: WARN }}>●</span> = you hold it. </> : null}
+            intraday highs and lows. P/E is trailing (blank when earnings are negative); yield is the forward dividend yield. {owned.size ? <><span style={{ color: WARN }}>●</span> = you hold it. </> : null}
             Holdings{src ? `: ${src}` : ''}{data.holdings_as_of ? `, as of ${data.holdings_as_of}` : ''}{data.coverage_pct != null && data.coverage_pct < 95 ? ` (only ${n(data.coverage_pct, 0, '%')} of the fund is disclosed there)` : ''}.
           </p>
         </>

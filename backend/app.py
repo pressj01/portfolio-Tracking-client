@@ -67513,8 +67513,18 @@ def macro_breadth_holdings(fund):
         f = bars[name]
         return f.to_frame(symbols[0]) if isinstance(f, pd.Series) else f
 
+    # Market cap, P/E and dividend yield: one batched quote request for all of them.
+    valuations = {}
+    try:
+        from yfinance.data import YfData
+        from refresh_sessions import QUOTE_URL
+        valuations = mb.parse_valuations(YfData().get_raw_json(
+            QUOTE_URL, params={"symbols": ",".join(symbols), "fields": mb.VALUATION_FIELDS}))
+    except Exception:
+        app.logger.warning("Breadth holdings: valuation quotes failed for %s", fund, exc_info=True)
+
     close = field("Close")
-    rows = mb.holdings_table(top, field("High"), field("Low"), close)
+    rows = mb.holdings_table(top, field("High"), field("Low"), close, valuations)
     data = {
         "fund": fund,
         "holdings": rows,
