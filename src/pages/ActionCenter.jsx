@@ -18,6 +18,7 @@ const KIND_LABEL = {
   data: 'Data',
   dividend: 'Dividend',
   income: 'Income',
+  macro: 'Macro',
   nav: 'NAV / CEF',
   options: 'Options',
   portfolio: 'Portfolio',

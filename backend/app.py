@@ -25092,6 +25092,29 @@ def action_center():
                 can_complete=True,
             )
 
+        # Macro dashboard verdicts that changed in the last week (macro_verdicts.py).
+        try:
+            import macro_verdicts as _mvd
+            since = (today - datetime.timedelta(days=7)).isoformat()
+            for ch in _mvd.changes(conn, since)[:8]:
+                day = datetime.date.fromisoformat(ch["on"])
+                when = f"{day:%b} {day.day}"
+                _action_item(
+                    items,
+                    "macro",
+                    "warning" if ch.get("tone") == "neg" else "info",
+                    f"{ch['label']} turned {ch['to']}",
+                    f"Macro dashboard: {ch['label']} read {ch['to']} for the {when} session, after {ch['from']}. "
+                    "Describes conditions only.",
+                    f"/macro-dashboard?tab={ch['tab']}",
+                    cta=f"Open {ch['label']}",
+                    metric=0,
+                    id=f"macro-{ch['tab']}-{ch['on']}",
+                    can_complete=True,
+                )
+        except Exception:
+            app.logger.warning("Action Center could not read macro verdict changes", exc_info=True)
+
         if not items and holdings:
             _action_item(
                 items,

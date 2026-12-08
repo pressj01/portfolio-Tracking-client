@@ -379,5 +379,32 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
         self.assertNotIn("nav-erosion-high", self._ids(payload))
 
 
+    def test_recent_macro_verdict_change_is_listed_and_links_to_its_tab(self):
+        import macro_verdicts as mvd
+
+        conn = self._get_connection()
+        today = date.today()
+        for back, verdict in ((3, "Broad"), (2, "Broad"), (1, "Narrow")):
+            day = (today - timedelta(days=back)).isoformat()
+            mvd.record(conn, "breadth", {"verdict": verdict, "tone": "neg" if verdict == "Narrow" else "pos"},
+                       day, True, f"{day} 17:00:00")
+        old = (today - timedelta(days=30)).isoformat()
+        mvd.record(conn, "vix", {"verdict": "Backwardation · high"}, old, True, f"{old} 17:00:00")
+        mvd.record(conn, "vix", {"verdict": "Contango · normal"}, (today - timedelta(days=29)).isoformat(), True, "x")
+        conn.commit()
+        conn.close()
+
+        items = {i["id"]: i for i in self._action_center()["items"]}
+        changed_on = (today - timedelta(days=1)).isoformat()
+        item = items[f"macro-breadth-{changed_on}"]
+        self.assertEqual(item["kind"], "macro")
+        self.assertEqual(item["priority"], "warning")
+        self.assertEqual(item["title"], "Breadth turned Narrow")
+        self.assertIn("after Broad", item["detail"])
+        self.assertEqual(item["route"], "/macro-dashboard?tab=breadth")
+        self.assertTrue(item["can_complete"])
+        self.assertFalse(any(i.startswith("macro-vix") for i in items))
+
+
 if __name__ == "__main__":
     unittest.main()
