@@ -14875,3 +14875,34 @@ body.ctb-maximized-open {
   cursor: pointer;
 }
 .chart-link:hover { text-decoration: underline; }
+
+/* Macro Regime Dashboard: tabs in labelled groups */
+.macro-tab-groups {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  row-gap: 0.25rem;
+}
+.macro-tab-group {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0.4rem;
+}
+.macro-tab-group + .macro-tab-group {
+  border-left: 1px solid var(--grid-line);
+}
+.macro-tab-group-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: var(--text-dim-2);
+  padding: 0 0.9rem;
+}
+.macro-tab-group-tabs {
+  display: flex;
+  flex-wrap: wrap;
+}
+.macro-tab-groups .tab {
+  padding: 0.45rem 0.9rem 0.6rem;
+  font-size: 0.92rem;
+}

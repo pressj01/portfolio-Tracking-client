@@ -3047,22 +3047,30 @@ function QuadrantTab({ pf }) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-const TABS = [
-  { id: 'conditions', label: 'Macro Conditions' },
-  { id: 'exposure', label: 'Portfolio Exposure' },
-  { id: 'tilts', label: 'Rebalancing Tilts' },
-  { id: 'income', label: 'Income Benchmark' },
-  { id: 'classifications', label: 'Classifications' },
-  { id: 'quadrants', label: 'Regime Quadrants' },
-  { id: 'consensus', label: 'Risk Consensus' },
-  { id: 'pulse', label: 'Macro Pulse' },
-  { id: 'orca', label: 'Orca' },
-  { id: 'vix', label: 'VIX' },
-  { id: 'breadth', label: 'Breadth' },
-  { id: 'liquidity', label: 'Liquidity' },
-  { id: 'fundamentals', label: 'Fundamentals' },
+// The tabs in three groups: reading the macro regime, the market's internals,
+// and how it all bears on your own holdings.
+const TAB_GROUPS = [
+  { label: 'Market read', tabs: [
+    { id: 'conditions', label: 'Macro Conditions' },
+    { id: 'quadrants', label: 'Regime Quadrants' },
+    { id: 'consensus', label: 'Risk Consensus' },
+    { id: 'pulse', label: 'Macro Pulse' },
+    { id: 'orca', label: 'Orca' },
+  ] },
+  { label: 'Market internals', tabs: [
+    { id: 'vix', label: 'VIX' },
+    { id: 'breadth', label: 'Breadth' },
+    { id: 'liquidity', label: 'Liquidity' },
+  ] },
+  { label: 'Your portfolio', tabs: [
+    { id: 'exposure', label: 'Portfolio Exposure' },
+    { id: 'tilts', label: 'Rebalancing Tilts' },
+    { id: 'income', label: 'Income Benchmark' },
+    { id: 'classifications', label: 'Classifications' },
+    { id: 'fundamentals', label: 'Fundamentals' },
+  ] },
 ]
-const TAB_IDS = new Set(TABS.map(t => t.id))
+const TAB_IDS = new Set(TAB_GROUPS.flatMap(g => g.tabs.map(t => t.id)))
 const LAST_TAB_KEY = 'macro_lastTab'
 
 export default function MacroRegimeDashboard() {
@@ -3097,11 +3105,18 @@ export default function MacroRegimeDashboard() {
 
       <MacroVerdictStrip pf={pf} activeTab={activeTab} onOpen={setActiveTab} refreshKey={activeTab} />
 
-      <div className="tabs macro-regime-tabs">
-        {TABS.map(t => (
-          <button key={t.id} className={`tab ${activeTab === t.id ? 'active' : ''}`} onClick={() => setActiveTab(t.id)}>
-            {t.label}
-          </button>
+      <div className="tabs macro-regime-tabs macro-tab-groups">
+        {TAB_GROUPS.map(g => (
+          <div key={g.label} className="macro-tab-group" role="group" aria-label={g.label}>
+            <span className="macro-tab-group-label">{g.label}</span>
+            <div className="macro-tab-group-tabs">
+              {g.tabs.map(t => (
+                <button key={t.id} className={`tab ${activeTab === t.id ? 'active' : ''}`} onClick={() => setActiveTab(t.id)}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
 
