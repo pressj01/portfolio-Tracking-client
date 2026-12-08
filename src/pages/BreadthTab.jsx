@@ -354,7 +354,7 @@ function Global({ gl, onHelp }) {
 
 // ─── Sectors, gauges, cross-asset ───────────────────────────────────────────
 
-const PERIODS = [{ k: 'chg_1d', l: '1D', s: 3 }, { k: 'chg_1w', l: '1W', s: 6 }, { k: 'chg_1m', l: '1M', s: 10 }, { k: 'chg_3m', l: '3M', s: 18 }]
+const PERIODS = [{ k: 'chg_1d', l: '1D', s: 3 }, { k: 'chg_1w', l: '1W', s: 6 }, { k: 'chg_1m', l: '1M', s: 10 }, { k: 'chg_3m', l: '3M', s: 18 }, { k: 'chg_6m', l: '6M', s: 25 }, { k: 'chg_1y', l: '1Y', s: 35 }]
 
 function Sectors({ sectors, bench }) {
   const [p, setP] = useState('chg_1d')

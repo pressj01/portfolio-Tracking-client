@@ -125,7 +125,7 @@ def etf_stats(s: pd.Series, ticker: str, name: str):
     ma200 = float(s.rolling(200).mean().iloc[-1]) if len(s) >= 200 else None
     return dict(
         ticker=ticker, name=name, price=_r(price), as_of=s.index[-1].strftime("%Y-%m-%d"),
-        chg_1d=chg(1), chg_1w=chg(5), chg_1m=chg(21), chg_3m=chg(63),
+        chg_1d=chg(1), chg_1w=chg(5), chg_1m=chg(21), chg_3m=chg(63), chg_6m=chg(126), chg_1y=chg(252),
         above_50=bool(price > ma50), above_200=None if ma200 is None else bool(price > ma200),
         vs_200=_r((price / ma200 - 1) * 100, 1) if ma200 else None,
     )
