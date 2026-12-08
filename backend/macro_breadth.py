@@ -404,6 +404,58 @@ def breadth_state(pct200):
     return "Broad" if pct200 >= 60 else "Mixed" if pct200 >= 40 else "Narrow"
 
 
+def yahoo_symbol(sym: str, known: dict | None = None) -> str:
+    """Fund files store tickers without punctuation (BRKB); Yahoo wants BRK-B.
+
+    ``known`` maps the punctuation-free form to the Yahoo form (built from the
+    S&P member list). Anything not in it is passed through unchanged.
+    """
+    s = (sym or "").strip().upper()
+    if known and s in known:
+        return known[s]
+    return s.replace(".", "-").replace("/", "-")
+
+
+def holdings_table(holdings, high: pd.DataFrame, low: pd.DataFrame, close: pd.DataFrame):
+    """One row per fund holding with price, 52-week range and trend.
+
+    ``holdings`` is [{symbol, yahoo, name, weight}] in display order; ``high``,
+    ``low`` and ``close`` are unadjusted daily bars (one column per Yahoo
+    symbol, about 13 months). The 52-week range uses intraday highs and lows
+    over the last 252 sessions, like a quote page. A holding with no prices
+    keeps its row with the price fields empty.
+    """
+    rows = []
+    for h in holdings:
+        sym = h["yahoo"]
+        row = dict(ticker=sym, name=h.get("name") or sym, weight=_r(h.get("weight"), 2),
+                   price=None, chg_1d=None, chg_1w=None, chg_1m=None, chg_3m=None, chg_6m=None, chg_1y=None,
+                   high_52w=None, low_52w=None, off_high=None, range_pos=None, above_50=None, above_200=None)
+        s = close[sym].dropna() if sym in close else pd.Series(dtype=float)
+        if len(s):
+            price = float(s.iloc[-1])
+
+            def chg(n, s=s, price=price):
+                return _r((price / float(s.iloc[-1 - n]) - 1) * 100, 2) if len(s) > n else None
+
+            hi = high[sym].dropna().iloc[-252:] if sym in high else s.iloc[-252:]
+            lo = low[sym].dropna().iloc[-252:] if sym in low else s.iloc[-252:]
+            hi52 = max(float(hi.max()), price) if len(hi) else price
+            lo52 = min(float(lo.min()), price) if len(lo) else price
+            ma50 = float(s.iloc[-50:].mean()) if len(s) >= 50 else None
+            ma200 = float(s.iloc[-200:].mean()) if len(s) >= 200 else None
+            row.update(
+                price=_r(price), chg_1d=chg(1), chg_1w=chg(5), chg_1m=chg(21), chg_3m=chg(63),
+                chg_6m=chg(126), chg_1y=chg(252), high_52w=_r(hi52), low_52w=_r(lo52),
+                off_high=_r((price / hi52 - 1) * 100, 1) if hi52 else None,
+                range_pos=_r((price - lo52) / (hi52 - lo52), 3) if hi52 > lo52 else None,
+                above_50=None if ma50 is None else bool(price > ma50),
+                above_200=None if ma200 is None else bool(price > ma200),
+            )
+        rows.append(row)
+    return rows
+
+
 def headline(members, sectors, gauges):
     n = len(sectors)
     a50 = sum(1 for s in sectors if s["above_50"])

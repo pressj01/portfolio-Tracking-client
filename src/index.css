@@ -14774,3 +14774,6 @@ body.ctb-maximized-open {
 .cf-item-editor label.cf-medicare-toggle{align-items:center;cursor:pointer;flex-direction:row;gap:.35rem}
 .cf-medicare-toggle input{margin:0;width:auto}
 .cf-medicare-off{align-items:center;color:var(--text-dim);display:flex;font-size:.64rem;line-height:1.3;min-height:35px}
+
+/* Stock and ETF Analysis embedded in the Breadth tab's sector drill-down */
+.etf-screen.etf-screen-embedded { padding: 0.5rem 0 0; }

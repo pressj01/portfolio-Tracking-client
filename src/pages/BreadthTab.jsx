@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Plot from '../components/ThemedPlot'
+import ETFScreen from './ETFScreen'
 
 // Breadth tab: S&P 500 participation stock by stock, futures positioning and
 // put/call sentiment, global markets and the dollar, sectors, ratio gauges and
@@ -271,9 +272,21 @@ function heat(v, scale = 15) {
   return v >= 0 ? `rgba(46,160,67,${a})` : `rgba(218,54,51,${a})`
 }
 
-function Tile({ t, value, showTrend = true }) {
+function Tile({ t, value, showTrend = true, onClick, selected = false }) {
+  const clickable = !!onClick
   return (
-    <div style={{ background: heat(value, t.scale), borderRadius: 4, padding: '8px 10px', minHeight: 70 }} title={`${t.ticker} ${t.name}`}>
+    <div
+      style={{
+        background: heat(value, t.scale), borderRadius: 4, padding: '8px 10px', minHeight: 70,
+        cursor: clickable ? 'pointer' : undefined,
+        outline: selected ? '2px solid var(--accent)' : undefined, outlineOffset: selected ? -2 : undefined,
+      }}
+      title={clickable ? `${t.ticker} ${t.name} · click for its chart and top holdings` : `${t.ticker} ${t.name}`}
+      {...(clickable ? {
+        role: 'button', tabIndex: 0, 'aria-pressed': selected, onClick,
+        onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } },
+      } : {})}
+    >
       <div style={{ fontWeight: 800, fontSize: '0.86rem' }}>{t.ticker}</div>
       <div style={{ fontSize: '0.7rem', opacity: 0.85 }}>{t.name}</div>
       <div style={{ fontWeight: 800, fontSize: '1rem' }}>{signed(value, 1, '%')}</div>
@@ -356,13 +369,12 @@ function Global({ gl, onHelp }) {
 
 const PERIODS = [{ k: 'chg_1d', l: '1D', s: 3 }, { k: 'chg_1w', l: '1W', s: 6 }, { k: 'chg_1m', l: '1M', s: 10 }, { k: 'chg_3m', l: '3M', s: 18 }, { k: 'chg_6m', l: '6M', s: 25 }, { k: 'chg_1y', l: '1Y', s: 35 }]
 
-function Sectors({ sectors, bench }) {
-  const [p, setP] = useState('chg_1d')
+function Sectors({ sectors, bench, p, setP, selected, onPick }) {
   const per = PERIODS.find(x => x.k === p)
   return (
     <div style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={label}>Sectors</div>
+        <div style={label}>Sectors <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>· click a tile for its chart and top holdings</span></div>
         <div style={{ display: 'flex', gap: 4 }}>
           {PERIODS.map(x => (
             <button key={x.k} onClick={() => setP(x.k)} style={{
@@ -373,11 +385,200 @@ function Sectors({ sectors, bench }) {
         </div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4, marginTop: 8 }}>
-        {sectors.map(t => <Tile key={t.ticker} t={{ ...t, scale: per.s }} value={t[p]} />)}
+        {sectors.map(t => <Tile key={t.ticker} t={{ ...t, scale: per.s }} value={t[p]} selected={selected === t.ticker} onClick={() => onPick(t)} />)}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginTop: 4 }}>
-        {bench.map(t => <Tile key={t.ticker} t={{ ...t, scale: per.s }} value={t[p]} showTrend={false} />)}
+        {bench.map(t => <Tile key={t.ticker} t={{ ...t, scale: per.s }} value={t[p]} showTrend={false} selected={selected === t.ticker} onClick={() => onPick(t)} />)}
       </div>
+    </div>
+  )
+}
+
+// ─── Sector drill-down: full analysis chart + top holdings ──────────────────
+
+// The Sectors timeframe opens the chart at the matching window, always on
+// daily bars. 1D, 1W and 1M open three months so there are enough candles to
+// read; intraday bars are still one click away on the chart's own menus.
+const CHART_WINDOW = {
+  chg_1d: { period: '3mo', interval: '' },
+  chg_1w: { period: '3mo', interval: '' },
+  chg_1m: { period: '3mo', interval: '' },
+  chg_3m: { period: '3mo', interval: '' },
+  chg_6m: { period: '6mo', interval: '' },
+  chg_1y: { period: '1y', interval: '' },
+}
+const SOURCE_LABEL = { ssga: 'State Street daily holdings file', ishares: 'iShares holdings file', invesco: 'Invesco holdings file', vanguard: 'Vanguard', stockanalysis: 'stockanalysis.com (top holdings only)', yahoo: 'Yahoo (top holdings only)' }
+
+function money(v) {
+  if (v == null) return '--'
+  return Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function RangeBar({ pos }) {
+  if (pos == null) return <span style={dim}>--</span>
+  const x = Math.max(0, Math.min(1, pos)) * 100
+  const c = pos >= 0.8 ? POS : pos <= 0.2 ? NEG : '#ffb74d'
+  return (
+    <div title={`${Math.round(x)}% of the way from the 52-week low to the high`} style={{ position: 'relative', height: 6, minWidth: 70, background: 'rgba(128,128,128,0.22)', borderRadius: 3 }}>
+      <div style={{ position: 'absolute', top: -2, left: `calc(${x}% - 2px)`, width: 4, height: 10, borderRadius: 2, background: c }} />
+    </div>
+  )
+}
+
+function HoldingsTable({ rows, p, charted, owned, onPick }) {
+  const per = PERIODS.find(x => x.k === p)
+  const [sort, setSort] = useState({ key: 'weight', dir: -1 })
+  const sorted = useMemo(() => {
+    const out = [...rows]
+    const { key, dir } = sort
+    out.sort((a, b) => {
+      const av = a[key], bv = b[key]
+      if (av == null && bv == null) return 0
+      if (av == null) return 1
+      if (bv == null) return -1
+      if (typeof av === 'string') return av.localeCompare(bv) * dir
+      return (av - bv) * dir
+    })
+    return out
+  }, [rows, sort])
+  const cols = [
+    { key: 'ticker', l: 'Ticker', left: true },
+    { key: 'name', l: 'Description', left: true },
+    { key: 'weight', l: 'Weight' },
+    { key: 'price', l: 'Price' },
+    { key: 'chg_1d', l: 'Day' },
+    ...(p !== 'chg_1d' ? [{ key: p, l: per.l }] : []),
+    { key: 'low_52w', l: '52-wk low' },
+    { key: 'range_pos', l: '52-wk range', title: "Where today's price sits between the 52-week low and high" },
+    { key: 'high_52w', l: '52-wk high' },
+    { key: 'off_high', l: 'From high', title: 'Percent below the 52-week high' },
+    { key: 'above_50', l: '50d', title: 'Price above or below its 50-day average' },
+    { key: 'above_200', l: '200d', title: 'Price above or below its 200-day average' },
+  ]
+  const clickSort = key => setSort(prev => (prev.key === key ? { key, dir: -prev.dir } : { key, dir: key === 'ticker' || key === 'name' ? 1 : -1 }))
+  const ab = v => (v == null ? <span style={dim}>--</span> : <span style={{ color: v ? POS : NEG }}>{v ? '▲' : '▼'}</span>)
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead>
+          <tr>
+            {cols.map(c => (
+              <th key={c.key} style={{ ...(c.left ? thl : th), cursor: 'pointer', whiteSpace: 'nowrap', ...(c.key === 'range_pos' ? { textAlign: 'center' } : {}) }}
+                title={c.title || 'Sort'} onClick={() => clickSort(c.key)} aria-sort={sort.key === c.key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}>
+                {c.l}{sort.key === c.key ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map(r => {
+            const on = charted === r.ticker
+            return (
+              <tr key={r.ticker} style={{ background: on ? 'rgba(92,143,214,0.16)' : undefined, borderTop: '1px solid var(--grid-line)' }}>
+                <td style={tdl}>
+                  <button onClick={() => onPick(r.ticker)} title={`Chart ${r.ticker}`} style={{
+                    background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--accent)', fontWeight: 700, fontSize: '0.8rem',
+                    textDecoration: on ? 'underline' : 'none',
+                  }}>{r.ticker}</button>
+                  {owned.has(r.ticker) && <span title="You hold this" style={{ color: WARN, marginLeft: 5, fontSize: '0.62rem' }}>●</span>}
+                </td>
+                <td style={{ ...tdl, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</td>
+                <td style={td}>{n(r.weight, 2, '%')}</td>
+                <td style={{ ...td, fontWeight: 600 }}>{money(r.price)}</td>
+                <td style={{ ...td, color: tone(r.chg_1d) }}>{signed(r.chg_1d, 2, '%')}</td>
+                {p !== 'chg_1d' && <td style={{ ...td, color: tone(r[p]) }}>{signed(r[p], 1, '%')}</td>}
+                <td style={td}>{money(r.low_52w)}</td>
+                <td style={{ ...td, padding: '4px 10px' }}><RangeBar pos={r.range_pos} /></td>
+                <td style={td}>{money(r.high_52w)}</td>
+                <td style={{ ...td, color: r.off_high != null && r.off_high <= -20 ? NEG : undefined }}>{signed(r.off_high, 1, '%')}</td>
+                <td style={td}>{ab(r.above_50)}</td>
+                <td style={td}>{ab(r.above_200)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function SectorDetail({ fund, p, pf, onClose }) {
+  const boxRef = useRef(null)
+  const nonceRef = useRef(0)
+  const nextNonce = () => { nonceRef.current += 1; return nonceRef.current }
+  const [request, setRequest] = useState(() => ({ ticker: fund.ticker, ...CHART_WINDOW[p], nonce: nextNonce() }))
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  const [owned, setOwned] = useState(() => new Set())
+
+  // A different tile opens the chart for that fund at the current timeframe.
+  // (`p` is read when the fund changes; the chart has its own timeframe buttons.)
+  const openedRef = useRef(fund.ticker)
+  useEffect(() => {
+    if (openedRef.current === fund.ticker) return
+    openedRef.current = fund.ticker
+    setRequest({ ticker: fund.ticker, ...CHART_WINDOW[p], nonce: nextNonce() })
+  }, [fund.ticker]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let live = true
+    setData(null)
+    setError(null)
+    pf(`/api/macro/breadth/holdings/${encodeURIComponent(fund.ticker)}?limit=20`)
+      .then(r => r.json())
+      .then(d => { if (live) { if (d.error) setError(d.error); else setData(d) } })
+      .catch(e => { if (live) setError(e.message) })
+    return () => { live = false }
+  }, [pf, fund.ticker])
+
+  useEffect(() => {
+    pf('/api/etf-screen/tickers')
+      .then(r => r.json())
+      .then(d => setOwned(new Set((d.tickers || []).map(t => String(t.ticker || '').toUpperCase()))))
+      .catch(() => {})
+  }, [pf])
+
+  useEffect(() => { boxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [fund.ticker])
+
+  // A holding keeps whatever timeframe the chart is on now.
+  const chart = ticker => {
+    setRequest({ ticker, nonce: nextNonce() })
+    boxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const src = data?.source ? (SOURCE_LABEL[data.source] || data.source) : null
+  return (
+    <div ref={boxRef} style={{ ...card, scrollMarginTop: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontWeight: 800, fontSize: '1rem' }}>{fund.ticker}</span>
+          <span style={{ color: 'var(--text-dim)', fontSize: '0.85rem' }}>{fund.name}</span>
+          {request.ticker !== fund.ticker && (
+            <button className="btn btn-secondary" style={{ fontSize: '0.7rem', padding: '1px 8px' }} onClick={() => chart(fund.ticker)}>
+              Back to {fund.ticker} chart
+            </button>
+          )}
+        </div>
+        <button onClick={onClose} aria-label="Close sector detail" title="Close" style={{ background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: '1.2rem', cursor: 'pointer' }}>×</button>
+      </div>
+      <ETFScreen embedded request={request} />
+      <div style={{ ...label, marginTop: 10 }}>Top holdings {data ? `· ${data.holdings.length} largest, ${n(data.top_weight, 1, '%')} of the fund` : ''}</div>
+      {error ? (
+        <p style={{ color: 'var(--neg-2)', fontSize: '0.8rem' }}>Could not load the holdings: {error}</p>
+      ) : !data ? (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', ...dim, padding: '10px 0' }}>
+          <span className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} aria-hidden="true" /> Loading {fund.ticker} holdings and prices...
+        </div>
+      ) : (
+        <>
+          <HoldingsTable rows={data.holdings} p={p} charted={request.ticker} owned={owned} onPick={chart} />
+          <p style={note}>
+            Click a ticker to chart it above; click a column to sort. Prices through {data.as_of || '--'} (Yahoo, not adjusted for dividends); the 52-week range uses
+            intraday highs and lows. {owned.size ? <><span style={{ color: WARN }}>●</span> = you hold it. </> : null}
+            Holdings{src ? `: ${src}` : ''}{data.holdings_as_of ? `, as of ${data.holdings_as_of}` : ''}{data.coverage_pct != null && data.coverage_pct < 95 ? ` (only ${n(data.coverage_pct, 0, '%')} of the fund is disclosed there)` : ''}.
+          </p>
+        </>
+      )}
     </div>
   )
 }
@@ -487,6 +688,8 @@ export default function BreadthTab({ pf }) {
   const [error, setError] = useState(null)
   const [data, setData] = useState(null)
   const [help, setHelp] = useState(false)
+  const [sectorPeriod, setSectorPeriod] = useState('chg_1d')
+  const [fund, setFund] = useState(null) // the clicked sector / index tile
 
   const load = useCallback((force = false) => {
     setLoading(true)
@@ -537,7 +740,9 @@ export default function BreadthTab({ pf }) {
       <Members m={data.members} spx={data.spx} flags={data.divergences || []} log={data.log} onHelp={openHelp} />
       <Positioning pos={data.positioning} pc={data.put_call} onHelp={openHelp} />
       <Global gl={data.global_} onHelp={openHelp} />
-      <Sectors sectors={data.sectors} bench={data.benchmarks} />
+      <Sectors sectors={data.sectors} bench={data.benchmarks} p={sectorPeriod} setP={setSectorPeriod}
+        selected={fund?.ticker} onPick={t => setFund(prev => (prev?.ticker === t.ticker ? null : { ticker: t.ticker, name: t.name }))} />
+      {fund && <SectorDetail fund={fund} p={sectorPeriod} pf={pf} onClose={() => setFund(null)} />}
       <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
         {data.gauges.map(g => <Gauge key={g.key} g={g} />)}
       </div>
