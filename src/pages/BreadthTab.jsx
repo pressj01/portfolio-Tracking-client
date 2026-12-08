@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Plot from '../components/ThemedPlot'
+import { useSearchParams } from 'react-router-dom'
 import ETFScreen from './ETFScreen'
 
 // Breadth tab: S&P 500 participation stock by stock, futures positioning and
@@ -704,7 +705,18 @@ export default function BreadthTab({ pf }) {
   const [data, setData] = useState(null)
   const [help, setHelp] = useState(false)
   const [sectorPeriod, setSectorPeriod] = useState('chg_1d')
-  const [fund, setFund] = useState(null) // the clicked sector / index tile
+  // The clicked sector / index tile, kept in the address (&fund=XLK) so it is
+  // still open after visiting another tab or reloading.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const fundParam = (searchParams.get('fund') || '').toUpperCase()
+  const setFundParam = useCallback((ticker) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      if (ticker) next.set('fund', ticker)
+      else next.delete('fund')
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
 
   const load = useCallback((force = false) => {
     setLoading(true)
@@ -742,6 +754,8 @@ export default function BreadthTab({ pf }) {
   }
 
   const openHelp = () => setHelp(true)
+  const fundTile = fundParam ? [...data.sectors, ...data.benchmarks].find(t => t.ticker === fundParam) : null
+  const fund = fundTile ? { ticker: fundTile.ticker, name: fundTile.name } : null
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, fontSize: '0.72rem', ...dim, marginBottom: 6 }}>
@@ -756,8 +770,8 @@ export default function BreadthTab({ pf }) {
       <Positioning pos={data.positioning} pc={data.put_call} onHelp={openHelp} />
       <Global gl={data.global_} onHelp={openHelp} />
       <Sectors sectors={data.sectors} bench={data.benchmarks} p={sectorPeriod} setP={setSectorPeriod}
-        selected={fund?.ticker} onPick={t => setFund(prev => (prev?.ticker === t.ticker ? null : { ticker: t.ticker, name: t.name }))} />
-      {fund && <SectorDetail fund={fund} p={sectorPeriod} pf={pf} onClose={() => setFund(null)} />}
+        selected={fund?.ticker} onPick={t => setFundParam(fund?.ticker === t.ticker ? null : t.ticker)} />
+      {fund && <SectorDetail fund={fund} p={sectorPeriod} pf={pf} onClose={() => setFundParam(null)} />}
       <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
         {data.gauges.map(g => <Gauge key={g.key} g={g} />)}
       </div>

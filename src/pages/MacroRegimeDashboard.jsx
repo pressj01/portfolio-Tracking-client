@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import Plot from '../components/ThemedPlot'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { formatMoney } from '../utils/money'
 import { fitReading } from '../utils/readingLabels'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
@@ -3041,10 +3041,38 @@ function QuadrantTab({ pf }) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
+const TABS = [
+  { id: 'conditions', label: 'Macro Conditions' },
+  { id: 'exposure', label: 'Portfolio Exposure' },
+  { id: 'tilts', label: 'Rebalancing Tilts' },
+  { id: 'income', label: 'Income Benchmark' },
+  { id: 'classifications', label: 'Classifications' },
+  { id: 'quadrants', label: 'Regime Quadrants' },
+  { id: 'consensus', label: 'Risk Consensus' },
+  { id: 'pulse', label: 'Macro Pulse' },
+  { id: 'orca', label: 'Orca' },
+  { id: 'vix', label: 'VIX' },
+  { id: 'breadth', label: 'Breadth' },
+  { id: 'liquidity', label: 'Liquidity' },
+  { id: 'fundamentals', label: 'Fundamentals' },
+]
+const TAB_IDS = new Set(TABS.map(t => t.id))
+const LAST_TAB_KEY = 'macro_lastTab'
+
 export default function MacroRegimeDashboard() {
   const pf = useProfileFetch()
   const { selection } = useProfile()
-  const [activeTab, setActiveTab] = useState('conditions')
+  // The open tab lives in the address (?tab=breadth) so it survives a reload and
+  // can be bookmarked; with none there, the tab used last opens.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlTab = searchParams.get('tab')
+  const activeTab = TAB_IDS.has(urlTab) ? urlTab
+    : (TAB_IDS.has(localStorage.getItem(LAST_TAB_KEY)) ? localStorage.getItem(LAST_TAB_KEY) : 'conditions')
+  useEffect(() => { localStorage.setItem(LAST_TAB_KEY, activeTab) }, [activeTab])
+  const setActiveTab = useCallback((id) => {
+    // A new tab drops the old tab's own parameters (Breadth's open fund).
+    setSearchParams({ tab: id }, { replace: true })
+  }, [setSearchParams])
 
   return (
     <div className="page">
@@ -3062,58 +3090,11 @@ export default function MacroRegimeDashboard() {
       </p>
 
       <div className="tabs macro-regime-tabs">
-        <button className={`tab ${activeTab === 'conditions' ? 'active' : ''}`}
-          onClick={() => setActiveTab('conditions')}>
-          Macro Conditions
-        </button>
-        <button className={`tab ${activeTab === 'exposure' ? 'active' : ''}`}
-          onClick={() => setActiveTab('exposure')}>
-          Portfolio Exposure
-        </button>
-        <button className={`tab ${activeTab === 'tilts' ? 'active' : ''}`}
-          onClick={() => setActiveTab('tilts')}>
-          Rebalancing Tilts
-        </button>
-        <button className={`tab ${activeTab === 'income' ? 'active' : ''}`}
-          onClick={() => setActiveTab('income')}>
-          Income Benchmark
-        </button>
-        <button className={`tab ${activeTab === 'classifications' ? 'active' : ''}`}
-          onClick={() => setActiveTab('classifications')}>
-          Classifications
-        </button>
-        <button className={`tab ${activeTab === 'quadrants' ? 'active' : ''}`}
-          onClick={() => setActiveTab('quadrants')}>
-          Regime Quadrants
-        </button>
-        <button className={`tab ${activeTab === 'consensus' ? 'active' : ''}`}
-          onClick={() => setActiveTab('consensus')}>
-          Risk Consensus
-        </button>
-        <button className={`tab ${activeTab === 'pulse' ? 'active' : ''}`}
-          onClick={() => setActiveTab('pulse')}>
-          Macro Pulse
-        </button>
-        <button className={`tab ${activeTab === 'orca' ? 'active' : ''}`}
-          onClick={() => setActiveTab('orca')}>
-          Orca
-        </button>
-        <button className={`tab ${activeTab === 'vix' ? 'active' : ''}`}
-          onClick={() => setActiveTab('vix')}>
-          VIX
-        </button>
-        <button className={`tab ${activeTab === 'breadth' ? 'active' : ''}`}
-          onClick={() => setActiveTab('breadth')}>
-          Breadth
-        </button>
-        <button className={`tab ${activeTab === 'liquidity' ? 'active' : ''}`}
-          onClick={() => setActiveTab('liquidity')}>
-          Liquidity
-        </button>
-        <button className={`tab ${activeTab === 'fundamentals' ? 'active' : ''}`}
-          onClick={() => setActiveTab('fundamentals')}>
-          Fundamentals
-        </button>
+        {TABS.map(t => (
+          <button key={t.id} className={`tab ${activeTab === t.id ? 'active' : ''}`} onClick={() => setActiveTab(t.id)}>
+            {t.label}
+          </button>
+        ))}
       </div>
 
       {activeTab === 'conditions' && <ConditionsTab pf={pf} key={selection?.id || 'cond'} />}
