@@ -67428,6 +67428,107 @@ def macro_breadth_report():
             return jsonify({"error": str(e)}), 502
 
 
+_breadth_holdings_cache = {}
+_breadth_holdings_lock = threading.Lock()
+_BREADTH_FUND_PAT = re.compile(r"^[A-Z]{1,6}$")
+
+
+@app.route("/api/macro/breadth/holdings/<fund>", methods=["GET"])
+def macro_breadth_holdings(fund):
+    """Top holdings of a sector or index fund for the Breadth tab drill-down.
+
+    Holdings come from the look-through cache (issuer files first, see
+    diversification.resolve_fund); prices are one unadjusted daily download
+    of those names, so the 52-week range matches a quote page. Cached ten
+    minutes per fund.
+    """
+    import macro_breadth as mb
+    import diversification as dv
+
+    fund = (fund or "").strip().upper()
+    if not _BREADTH_FUND_PAT.match(fund):
+        return jsonify({"error": "Unknown fund ticker"}), 400
+    try:
+        limit = max(5, min(30, int(request.args.get("limit", 20))))
+    except (TypeError, ValueError):
+        limit = 20
+    key = (fund, limit)
+    with _breadth_holdings_lock:
+        hit = _breadth_holdings_cache.get(key)
+        if hit and time.monotonic() < hit["expires"]:
+            return jsonify(hit["data"])
+
+    conn = get_connection()
+    try:
+        dv._ensure_bootstrapped(conn)
+        try:
+            dv.resolve_fund(fund, conn)
+        except Exception:
+            app.logger.warning("Breadth holdings: could not refresh %s", fund, exc_info=True)
+        meta = conn.execute(
+            "SELECT source, coverage_pct, as_of, COALESCE(fetched_at, updated_at) "
+            "FROM fund_holdings_meta WHERE fund_ticker=?", (fund,)).fetchone()
+        raw = conn.execute(
+            "SELECT symbol, name, weight_pct FROM fund_holdings WHERE fund_ticker=?", (fund,)).fetchall()
+    finally:
+        conn.close()
+
+    # Same-company rows (share classes listed twice, cash, swaps) are merged
+    # or dropped the way the overlap screen does it.
+    merged = {}
+    for sym, name, weight in raw:
+        sym = dv._norm_symbol(sym or "")
+        name = name or sym
+        if not sym or not weight or weight <= 0:
+            continue
+        if dv._CASH_PAT.search(name) or dv._BILL_SYM_PAT.match(sym):
+            continue
+        if dv._DERIV_PAT.search(name) or dv._DERIV_SYM_PAT.search(sym):
+            continue
+        item = merged.setdefault(sym, {"symbol": sym, "name": name, "weight": 0.0})
+        item["weight"] += weight
+    top = sorted(merged.values(), key=lambda r: -r["weight"])[:limit]
+    if not top:
+        return jsonify({"error": f"No holdings are available for {fund} right now."}), 404
+
+    known = {}
+    try:
+        known = {dv._norm_symbol(s): s for s in _sp500_member_symbols()}
+    except Exception:
+        pass
+    for h in top:
+        h["yahoo"] = mb.yahoo_symbol(h["symbol"], known)
+
+    start = (datetime.date.today() - datetime.timedelta(days=400)).isoformat()
+    symbols = [h["yahoo"] for h in top]
+    try:
+        bars = _chunked_yf_download(symbols, start=start, auto_adjust=False, progress=False)
+    except Exception:
+        app.logger.warning("Breadth holdings: price download failed for %s", fund, exc_info=True)
+        bars = None
+
+    def field(name):
+        if not isinstance(bars, pd.DataFrame) or bars.empty or name not in bars:
+            return pd.DataFrame()
+        f = bars[name]
+        return f.to_frame(symbols[0]) if isinstance(f, pd.Series) else f
+
+    close = field("Close")
+    rows = mb.holdings_table(top, field("High"), field("Low"), close)
+    data = {
+        "fund": fund,
+        "holdings": rows,
+        "as_of": close.dropna(how="all").index[-1].strftime("%Y-%m-%d") if len(close.dropna(how="all")) else None,
+        "source": meta[0] if meta else None,
+        "coverage_pct": meta[1] if meta else None,
+        "holdings_as_of": (meta[2] or (meta[3] or "")[:10]) if meta else None,
+        "top_weight": round(sum(h["weight"] for h in top), 2),
+    }
+    with _breadth_holdings_lock:
+        _breadth_holdings_cache[key] = {"data": data, "expires": time.monotonic() + 600}
+    return jsonify(data)
+
+
 @app.route("/api/macro/breadth/collect", methods=["POST"])
 def macro_breadth_collect():
     """Daily collector for the backtest logs, polled by the app every 10 minutes.

@@ -105,3 +105,27 @@ def test_log_upsert_keeps_final_rows(monkeypatch):
     mb.write_log_rows(conn, pd.DataFrame({"pct_above_200": [55.0]}, index=idx), "backfill", True)
     info = mb.log_info(conn)
     assert info["live_days"] == 1 and info["backfill_days"] == 1 and info["live_final"] == 1
+
+
+def test_yahoo_symbol_maps_share_classes():
+    assert mb.yahoo_symbol("BRKB", {"BRKB": "BRK-B"}) == "BRK-B"
+    assert mb.yahoo_symbol("BF.B") == "BF-B"
+    assert mb.yahoo_symbol("aapl") == "AAPL"
+
+
+def test_holdings_table_range_trend_and_missing_prices():
+    idx = pd.bdate_range(end="2026-12-04", periods=300)
+    close = pd.DataFrame({"UP": np.linspace(50, 100, 300)}, index=idx)
+    high, low = close + 1, close - 1
+    high.iloc[-100, 0] = 130.0  # an intraday spike inside the last 252 sessions
+    low.iloc[0, 0] = 10.0       # older than 52 weeks: ignored
+    rows = mb.holdings_table(
+        [{"yahoo": "UP", "name": "Up Co", "weight": 12.345}, {"yahoo": "GONE", "name": "Gone", "weight": 1}],
+        high, low, close)
+    up, gone = rows
+    assert up["price"] == 100 and up["weight"] == 12.35
+    assert up["high_52w"] == 130 and up["low_52w"] == pytest.approx(close["UP"].iloc[-252] - 1, abs=0.01)
+    assert up["off_high"] == pytest.approx(-23.1, abs=0.1)
+    assert 0 < up["range_pos"] < 1
+    assert up["above_50"] is True and up["above_200"] is True and up["chg_1d"] > 0
+    assert gone["ticker"] == "GONE" and gone["price"] is None and gone["high_52w"] is None

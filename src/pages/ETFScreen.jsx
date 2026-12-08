@@ -2149,7 +2149,11 @@ function lastVisibleIndex(dates, start, end) {
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
-export default function ETFScreen() {
+// `embedded` drops the page title for use inside another screen (the Breadth
+// tab's sector drill-down). `request` ({ ticker, period, interval, nonce }) loads
+// a ticker on the Technical tab from outside; each new nonce is one load. Leave
+// period out to keep the chart's current timeframe.
+export default function ETFScreen({ embedded = false, request = null } = {}) {
   const pf = useProfileFetch()
   const { selection } = useProfile()
   const { isDark } = useTheme()
@@ -2188,6 +2192,8 @@ export default function ETFScreen() {
   const [portfolioTickers, setPortfolioTickers] = useState([])
   const [ivData, setIvData] = useState(null) // { atm_iv, call_iv, put_iv, expiration }
   const requestedTickerLoadedRef = useRef('')
+  // Embedded, the studies sidebar starts folded away so the chart gets the full width.
+  const [studiesOpen, setStudiesOpen] = useState(false)
 
   const prefillRequestedTicker = useCallback((nextTicker) => {
     setTicker(nextTicker)
@@ -2572,15 +2578,20 @@ export default function ETFScreen() {
   }, [pf, selection])
 
   // Load OHLCV for technical tab
+  // Counts technical loads so a slow earlier response (an earlier ticker clicked
+  // in quick succession) can't replace the chart the user asked for last.
+  const techRequestSeqRef = useRef(0)
   const loadTechnical = useCallback(() => {
     if (!ticker.trim()) return
     setLoading(true)
     setError('')
     const intParam = interval ? `&interval=${interval}` : ''
     const requested = ticker.trim()
+    const seq = ++techRequestSeqRef.current
     pf(`/api/etf-screen/data?ticker=${encodeURIComponent(requested)}&period=${period}&mode=ohlcv${intParam}`)
       .then(r => r.json())
       .then(d => {
+        if (seq !== techRequestSeqRef.current) return
         if (d.error) { setError(d.error); setRecords([]); setRecordsSource(null); setTickerName(''); setIvData(null) }
         else {
           setRecords(d.records)
@@ -2590,8 +2601,8 @@ export default function ETFScreen() {
           setIvData(d.iv || null)
         }
       })
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false))
+      .catch(e => { if (seq === techRequestSeqRef.current) setError(e.message) })
+      .finally(() => { if (seq === techRequestSeqRef.current) setLoading(false) })
   }, [ticker, period, interval])
 
   // Poll Yahoo's quote for the loaded ticker while the chart is showing, so the last
@@ -2780,11 +2791,39 @@ export default function ETFScreen() {
     if (tab === 'returns' && returnData) loadReturns()
   }, [debouncedReinvest]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A load requested from outside (the `request` prop): set the ticker and
+  // timeframe, then load once the state has them (the effect after this one).
+  const externalLoadRef = useRef(null)
+  useEffect(() => {
+    if (!request?.ticker) return
+    const next = String(request.ticker).trim().toUpperCase()
+    // No period in the request keeps the timeframe the chart is on.
+    const nextPeriod = request.period ?? period
+    const nextInterval = request.interval ?? (request.period ? '' : interval)
+    externalLoadRef.current = { ticker: next, period: nextPeriod, interval: nextInterval }
+    setTab('technical')
+    setTicker(next)
+    setPeriod(nextPeriod)
+    setInterval_(nextInterval)
+    setDrawnShapes([])
+    setFibSets([])
+    setFibClicks([])
+  }, [request?.nonce]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Auto-reload chart when period or interval changes (only if data already loaded)
   useEffect(() => {
+    if (externalLoadRef.current) return // the external load below covers it
     if (tab !== 'returns' && records.length) loadTechnical()
     else if (tab === 'returns' && returnData) loadReturns()
   }, [period, interval]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const want = externalLoadRef.current
+    if (!want || tab !== 'technical') return
+    if (ticker !== want.ticker || period !== want.period || interval !== want.interval) return
+    externalLoadRef.current = null
+    loadTechnical()
+  }, [loadTechnical, tab, ticker, period, interval])
 
   const loadChart = tab === 'returns' ? loadReturns : loadTechnical
   const isLoading = tab === 'returns' ? returnLoading : loading
@@ -2985,7 +3024,9 @@ export default function ETFScreen() {
     const hasVolume = showVolume && records.some(r => r.volume > 0)
     const lowerCount = subplots.length + (hasVolume ? 1 : 0)
     const baseChartHeight = TECH_CHART_BASE_PX + lowerCount * TECH_CHART_PANE_PX
-    const chartHeight = Math.max(baseChartHeight, techFitHeight)
+    // Embedded below other content, the chart keeps its base height rather than
+    // stretching to the bottom of the screen.
+    const chartHeight = Math.max(baseChartHeight, embedded ? 0 : techFitHeight)
     const totalRows = 1 + lowerCount
     const priceWeight = 3, volWeight = 1, subWeight = 1
     const totalWeight = priceWeight + (hasVolume ? volWeight : 0) + subplots.length * subWeight
@@ -3781,7 +3822,7 @@ export default function ETFScreen() {
     const extraAnnotations = [...levelAnnotations, ...hiLoAnnotations, ...patternAnnotations, ...candleAnnotations, ...pctGutter, ...srGutter, ...axisTagAnnotations, ...fibAnnotations]
     if (extraAnnotations.length) layout.annotations = [...(layout.annotations || []), ...extraAnnotations]
     return { data: traces, layout, regimeShapes, levelShapes }
-  }, [records, chartType, chartScale, yExpandTopNum, yExpandBotNum, xExpandNum, tickerName, mainTraces, maTraces, subplots, showVolume, indicatorShapes, regimeRuns, drawColor, drawDash, drawMode, drawnShapes, fibSets, showPctLevels, pctLevelKeys, pctLevelBase, pctLevelColors, pctLevelCustom, srShown, srColors, showOffHigh, showHighLow, patternsShown, candlesShown, techPlotWidth, techFitHeight, isDark, liveQuote, recordsSource])
+  }, [records, chartType, chartScale, yExpandTopNum, yExpandBotNum, xExpandNum, tickerName, mainTraces, maTraces, subplots, showVolume, indicatorShapes, regimeRuns, drawColor, drawDash, drawMode, drawnShapes, fibSets, showPctLevels, pctLevelKeys, pctLevelBase, pctLevelColors, pctLevelCustom, srShown, srColors, showOffHigh, showHighLow, patternsShown, candlesShown, techPlotWidth, techFitHeight, embedded, isDark, liveQuote, recordsSource])
 
   // ── Return chart traces ────────────────────────────────────────────────────
 
@@ -4292,9 +4333,9 @@ export default function ETFScreen() {
   ]
 
   return (
-    <div className="page etf-screen">
-      <NotFinancialAdviceNotice />
-      <h2>Stock and ETF Analysis</h2>
+    <div className={`page etf-screen${embedded ? ' etf-screen-embedded' : ''}`}>
+      {!embedded && <NotFinancialAdviceNotice />}
+      {!embedded && <h2>Stock and ETF Analysis</h2>}
 
       {/* Tab bar */}
       <div className="etf-tabs">
@@ -4627,9 +4668,21 @@ export default function ETFScreen() {
 
       {error && <div className="etf-error">{error}</div>}
 
+      {embedded && (
+        <div style={{ margin: '0 0 0.4rem' }}>
+          <button type="button" className={`btn btn-sm${studiesOpen ? ' btn-active' : ''}`} onClick={() => {
+              setStudiesOpen(v => !v)
+              // Plotly resizes on window resize only; tell it the chart's column changed.
+              setTimeout(() => window.dispatchEvent(new Event('resize')), 0)
+            }}
+            title={studiesOpen ? 'Hide the studies panel so the chart uses the full width' : 'Show the studies panel'}>
+            {tab === 'returns' ? 'Stats' : 'Studies'} {studiesOpen ? '◂' : '▸'}
+          </button>
+        </div>
+      )}
       <div className="etf-body">
         {/* Sidebar: TOS-style studies (technical/markov) or stats (returns) */}
-        <aside className="etf-indicators">
+        <aside className="etf-indicators" style={embedded && !studiesOpen ? { display: 'none' } : undefined}>
           {tab !== 'returns' ? (
             <>
               {/* Added Studies panel */}
@@ -4874,7 +4927,9 @@ export default function ETFScreen() {
                     {fibClicks.length === 0 ? 'Click the first point (swing high or low)' : 'Click the second point to complete Fibonacci retracement'}
                   </div>
                 )}
-                <div ref={techPlotBoxRef} style={{ position: 'relative' }}>
+                {/* Plotly's responsive mode sizes to this box, which has no height of its own;
+                    embedded, content follows the chart, so the box takes the chart's height. */}
+                <div ref={techPlotBoxRef} style={{ position: 'relative', ...(embedded && techLayout.height ? { height: techLayout.height } : {}) }}>
                   <Plot data={techData} layout={themedPlotlyLayout(techLayout, isDark)} config={{
                     responsive: true, displayModeBar: true, displaylogo: false,
                     modeBarButtonsToAdd: ['eraseshape'],
