@@ -14,6 +14,7 @@ import BreadthTab from './BreadthTab'
 import LiquidityTab from './LiquidityTab'
 import FundamentalsTab from './FundamentalsTab'
 import { DataHealthButton } from '../components/DataHealth'
+import MacroVerdictStrip from '../components/MacroVerdictStrip'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -3088,6 +3089,8 @@ export default function MacroRegimeDashboard() {
         This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.{' '}
         <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noreferrer">FRED API Terms of Use</a>
       </p>
+
+      <MacroVerdictStrip pf={pf} activeTab={activeTab} onOpen={setActiveTab} refreshKey={activeTab} />
 
       <div className="tabs macro-regime-tabs">
         {TABS.map(t => (

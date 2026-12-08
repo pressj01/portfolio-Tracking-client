@@ -14777,3 +14777,55 @@ body.ctb-maximized-open {
 
 /* Stock and ETF Analysis embedded in the Breadth tab's sector drill-down */
 .etf-screen.etf-screen-embedded { padding: 0.5rem 0 0; }
+
+/* Macro Regime Dashboard: latest verdict from each market tab, above the tabs */
+.macro-verdict-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+  margin: 0 0 0.9rem;
+}
+.macro-verdict {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+  background: var(--p-0e1525, var(--surface));
+  border: 1px solid var(--grid-line);
+  border-top: 3px solid var(--grid-line);
+  border-radius: 6px;
+  padding: 6px 9px 7px;
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+  min-width: 0;
+}
+.macro-verdict:hover { border-color: var(--accent); }
+.macro-verdict.is-active { outline: 1px solid var(--accent); outline-offset: -1px; }
+.macro-verdict.is-empty .macro-verdict-value { color: var(--text-dim-2); }
+.macro-verdict-label {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-dim-2);
+}
+.macro-verdict-new { color: var(--accent); margin-left: 5px; font-size: 0.6rem; }
+.macro-verdict-value {
+  font-size: 0.86rem;
+  font-weight: 800;
+  line-height: 1.25;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.macro-verdict-sub {
+  font-size: 0.66rem;
+  color: var(--text-dim);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
