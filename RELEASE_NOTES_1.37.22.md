@@ -125,6 +125,7 @@ The breakdown is built by the same code that assigns the grade, so the two alway
 ## Holdings, imports and options
 
 - Bonds import under their CUSIP, priced from your broker's trades and positions, and matured or called bonds close as sales (see Before you update).
+- **Transaction History flags a missing sale.** Shares that were bought but never sold, in an account that no longer holds them, used to be labelled "Closed position". They showed up neither in Holdings nor in realized gains. This happens when a closed position's history is deleted, which also deletes the broker's sale, and only the older buys are imported again. These rows now read **No sale on file**, and a banner lists each one with an **Add sale** button. Transaction imports report them too. To fix one, re-import the broker transactions file that has the sale, or add the sale.
 - **Specific Lots** has an **All** checkbox to sell a whole lot without typing its share count.
 - The **General Option Scanner** shows each result's expected move to expiration and where each strike sits against it, shaded on the P/L chart.
 - Fixed the scanner's Strategy dropdown sliding under the Run Scan button.
