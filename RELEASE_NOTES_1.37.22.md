@@ -83,6 +83,8 @@ The breakdown is built by the same code that assigns the grade, so the two alway
 
 - **One-time distributions:** tick **One-time distribution** in a holding's edit dialog for a fund whose payment won't repeat. The app suggests it when Div/Share is 15% or more of the price. Forward income, the calendar, the Action Center and every projection stop counting the fund, and income already received is kept. Flagged holdings show a 1x badge.
 - The dividend calendar counts a declared special distribution once, instead of repeating it in every month of the following year.
+- A fund that pays a small special a few days before each regular distribution, such as OTF, no longer shows on the dividend calendar every week. The short gap between the two payments was read as a weekly schedule, so the quarterly payment was repeated every week. These funds now show once per cycle, on their regular pay date, and the Dashboard's income cards count them correctly.
+- A fund that pays on the same day of the month is projected on that day. A chance pattern no longer moves it: two of OTF's payments on the 15th fell on a third Wednesday, which moved April's payment to the 21st.
 - **Dividend Analysis** works on aggregates, combining each ticker across the member accounts. Category picks clear when you switch accounts. A non-payer shows no dividends instead of $0. *(Sean Scott)*
 - Holdings without an imported pay schedule are projected into the months they actually pay, taken from their latest payment, instead of spread evenly over the year. *(Sean Scott)*
 - Dividend History's weekly summary treats the current week as partial on Sundays too. *(Sean Scott)*
