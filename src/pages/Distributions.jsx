@@ -5,6 +5,7 @@ import { useCurrency } from '../context/CurrencyContext'
 import ThemedPlot from '../components/ThemedPlot'
 import DistributionIncomeFloor from './DistributionIncomeFloor'
 import DistributionDripLedger from './DistributionDripLedger'
+import DistributionChanges from './DistributionChanges'
 import DistributionSortHeader from '../components/DistributionSortHeader'
 import BuilderModelSelect from '../components/BuilderModelSelect'
 import useTableSort from '../utils/useTableSort'
@@ -13,7 +14,7 @@ import { formatMoney, formatMoneyDelta } from '../utils/money'
 import './Distributions.css'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const TABS = [['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['portfolio', 'Portfolio Income'], ['floor', 'Income Floor'], ['drip', 'DRIP Ledger']]
+const TABS = [['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'], ['portfolio', 'Portfolio Income'], ['floor', 'Income Floor'], ['drip', 'DRIP Ledger']]
 const DASH = '—'
 const SHOW_SOLD_KEY = 'distributions.showSoldHoldings'
 // Testing a Builder model lasts for this app session; the chosen model is remembered.
@@ -522,7 +523,7 @@ export default function Distributions() {
   const symbols = [...new Set([...(allHoldings ? holdings : incomeHoldings).map(h => h.ticker), ...custom])].sort()
   const symbolKey = symbols.join(',')
   const marketKey = `${snapshotKey}:${marketRefresh}:${symbolKey}`
-  const marketEnabled = (tab === 'analyzer' || tab === 'portfolio') && Boolean(currentSnapshot)
+  const marketEnabled = (tab === 'analyzer' || tab === 'changes' || tab === 'portfolio') && Boolean(currentSnapshot)
   const marketReady = marketState?.key === marketKey
 
   useEffect(() => {
@@ -551,6 +552,7 @@ export default function Distributions() {
   const marketRows = marketReady ? marketState.rows : []
   const market = new Map(marketRows.map(row => [row.ticker, row]))
   const loadingMarket = marketEnabled && Boolean(symbolKey) && !marketReady
+  const marketRowsFor = list => list.map(ticker => market.get(ticker) || { ticker, status: marketReady ? 'unavailable' : 'loading', message: marketReady ? 'No market history returned for this symbol.' : 'Loading…' })
   const loading = !sourceReady || !currentSnapshot || !currentHistory
   const error = currentSnapshot?.error || currentHistory?.error
   const data = currentHistory?.data
@@ -569,7 +571,8 @@ export default function Distributions() {
     {loading && <div className="dist-loading" role="status"><span className="spinner" /> {activeModel ? `Modeling ${activeModel.name}'s distributions from each fund's history…` : 'Loading portfolio distributions…'}</div>}
     {!loading && !error && data && <>
       {tab === 'monthly' && <MonthlyIncome history={data} holdings={holdings} year={year} setYear={setYear} includeEstimates={includeEstimates} setIncludeEstimates={setIncludeEstimates} query={monthlyQuery} setQuery={setMonthlyQuery} showSold={model ? true : showSold} setShowSold={setShowSold} heldTickers={heldTickers} model={model} />}
-      {tab === 'analyzer' && <Analyzer rows={symbols.map(ticker => market.get(ticker) || { ticker, status: marketReady ? 'unavailable' : 'loading', message: marketReady ? 'No market history returned for this symbol.' : 'Loading…' })} loading={loadingMarket} holdings={incomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
+      {tab === 'changes' && <DistributionChanges rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={holdings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
+      {tab === 'analyzer' && <Analyzer rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={incomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
       {tab === 'portfolio' && <PortfolioIncome holdings={incomeHoldings} history={data} market={market} loading={loadingMarket} model={model} />}
       {tab === 'drip' && <DistributionDripLedger key={viewKey} refreshKey={refresh} showSold={model ? true : showSold} setShowSold={model ? null : setShowSold} heldTickers={heldTickers} dripStatus={dripStatus} model={model} />}
       {tab === 'floor' && <DistributionIncomeFloor key={viewKey} history={data} holdings={holdings} year={year} setYear={setYear} includeEstimates={floorIncludeEstimates} setIncludeEstimates={setFloorIncludeEstimates} model={model} />}

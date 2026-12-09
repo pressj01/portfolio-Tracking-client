@@ -192,7 +192,8 @@ def _special_payouts(pay_days, payouts):
     """Payouts that are not the fund's regular distribution.
 
     A special is either far above its neighbours (over twice the largest of
-    the three payouts on each side, or over twice their median when those are
+    the three payouts on each side, ignoring the single largest when there
+    are three or more, or over twice their median when those are
     steady), or an extra payment between two regular ones: both gaps around it
     are short and together make about one regular gap. Annualizing a special
     at the regular cadence turns a year-end capital-gains payout into a
@@ -205,7 +206,11 @@ def _special_payouts(pay_days, payouts):
         if len(neighbours) < 2:
             continue
         steady = max(neighbours) <= 1.5 * min(neighbours)
-        if (amounts[i] > SPECIAL_PAYOUT_MULTIPLE * max(neighbours)
+        # With three or more neighbours, compare against the second largest:
+        # two specials a few payouts apart (a fund paying capital gains in
+        # September and December) would otherwise hide each other.
+        ceiling = sorted(neighbours)[-2] if len(neighbours) >= 3 else max(neighbours)
+        if (amounts[i] > SPECIAL_PAYOUT_MULTIPLE * ceiling
                 or (steady and amounts[i] > SPECIAL_PAYOUT_MULTIPLE * median(neighbours))):
             specials.add(day)
     regular = [d for d in pay_days if d not in specials]

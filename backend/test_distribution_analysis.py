@@ -216,6 +216,19 @@ def test_an_extra_payment_between_regular_ones_does_not_make_the_fund_look_weekl
     assert [e["date"] for e in result["events"] if e["special"]] == ["2025-12-22"]
 
 
+def test_two_specials_a_few_payouts_apart_are_both_specials():
+    # BST-like: $0.25 monthly, with capital-gains specials three months apart.
+    payouts = [(d, 2.5 if d in ("2025-09-10", "2025-12-10") else 0.25) for d, _ in REGULAR]
+    result = analyze_distribution_market(monthly_market(payouts), TODAY)
+    assert [e["date"] for e in result["events"] if e["special"]] == ["2025-09-10", "2025-12-10"]
+    assert result["high"] == pytest.approx(30)
+    # The second special is the latest payout, with neighbours on one side only.
+    latest = [(d, a) for d, a in payouts if d <= "2025-12-10"]
+    result = analyze_distribution_market(monthly_market(latest), TODAY)
+    assert [e["date"] for e in result["events"] if e["special"]] == ["2025-09-10", "2025-12-10"]
+    assert result["latest_date"] == "2025-11-10"
+
+
 def test_a_fund_that_varies_its_payout_has_no_specials():
     amounts = [0.1, 0.25, 0.12, 0.3, 0.15, 0.22, 0.4, 0.18, 0.3, 0.2, 0.35, 0.15]
     payouts = [(f"2025-{m:02d}-10", a) for m, a in zip(range(1, 13), amounts)]

@@ -146,3 +146,13 @@
 .dist-source-hint a, .dist-model-banner a { color: var(--accent-bright); }
 .dist-model-banner { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-left: 4px solid var(--accent); border-radius: 6px;
   background: color-mix(in srgb, var(--accent) 7%, var(--surface)); color: var(--text); font-size: .85rem; line-height: 1.5; padding: .6rem .85rem; margin: 0 0 1rem; }
+/* Distribution Changes tab: raises and cuts over a chosen period. */
+.dist-change-view { display: flex; gap: 0; margin: 0 0 0 auto; align-self: flex-end; }
+.dist-change-view .tab { margin-bottom: 0; white-space: nowrap; }
+.dist-change-status { color: var(--text-dim); font-weight: 500; }
+.dist-changes-table td { white-space: nowrap; }
+.dist-table .dist-change-raised td:first-child { box-shadow: inset 3px 0 var(--pos), 3px 0 5px #0002; }
+.dist-table .dist-change-cut td:first-child { box-shadow: inset 3px 0 var(--neg), 3px 0 5px #0002; }
+.dist-change-detail { display: grid; grid-template-columns: minmax(280px, auto) minmax(0, 1fr); gap: 1rem; align-items: start; white-space: normal; }
+.dist-change-detail .dist-note { margin: .4rem 0; max-width: 520px; }
+@media (max-width: 900px) { .dist-change-detail { grid-template-columns: 1fr; } }
