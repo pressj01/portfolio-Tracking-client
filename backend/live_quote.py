@@ -94,6 +94,51 @@ def fetch_live_quote(symbol, request_json):
     )
 
 
+def day_change(quote):
+    """``{'change', 'change_pct'}`` versus the previous close, or Nones."""
+    price = (quote or {}).get("price")
+    prev = (quote or {}).get("previous_close")
+    if not price or not prev:
+        return {"change": None, "change_pct": None}
+    return {"change": price - prev, "change_pct": price / prev - 1}
+
+
+# One Yahoo v7 call answers up to this many symbols; the holdings table asks
+# for every open ticker at once.
+LIVE_QUOTES_BATCH = 50
+
+
+def fetch_live_quotes(symbols, request_json):
+    """``(quotes, meta)`` for many Yahoo symbols, ``quotes`` keyed by symbol.
+
+    Batched like the price refresh so a 60-ticker portfolio costs two Yahoo
+    calls, not sixty. Each batch goes through the gateway with the same short
+    TTL as the single-symbol chart poll, so two open tabs share one call. A
+    batch served from the last-good cache marks ``meta['stale']``.
+    """
+    wanted = sorted({str(s or "").strip().upper() for s in symbols or [] if str(s or "").strip()})
+    quotes = {}
+    meta = {"stale": False, "cooling_down": False, "error": None}
+    for start in range(0, len(wanted), LIVE_QUOTES_BATCH):
+        batch = wanted[start:start + LIVE_QUOTES_BATCH]
+        key = ",".join(batch)
+        params = {"symbols": key, "fields": LIVE_QUOTE_FIELDS}
+
+        def produce(batch=batch, params=params):
+            payload = request_json(params)
+            parsed = {sym: parse_live_quote(payload, sym) for sym in batch}
+            return {sym: q for sym, q in parsed.items() if q}
+
+        rows, batch_meta = yahoo_gateway.fetch(
+            "live_quotes", key, produce, ttl=LIVE_QUOTE_TTL_SEC, attempts=1,
+        )
+        quotes.update(rows or {})
+        meta["stale"] = meta["stale"] or bool(batch_meta.get("stale"))
+        meta["cooling_down"] = meta["cooling_down"] or bool(batch_meta.get("cooling_down"))
+        meta["error"] = meta["error"] or batch_meta.get("error")
+    return quotes, meta
+
+
 def _yahoo_request(params):
     from yfinance.data import YfData
 
@@ -115,3 +160,29 @@ def register_routes(app):
                 cooling_down=bool(meta.get("cooling_down")),
             ), 404
         return jsonify({**quote, "ticker": ticker, "stale": bool(meta.get("stale"))})
+
+    @app.route("/api/live-quotes")
+    def live_quotes():
+        """Day change for many tickers: ``?tickers=QQQ,SPY,...``.
+
+        Keyed by the ticker as the caller spelled it (broker spelling, not the
+        Yahoo symbol), with ``change`` = price − previous close per share and
+        ``change_pct`` as a ratio (0.0123 = +1.23%).
+        """
+        raw = request.args.get("tickers", "")
+        tickers = sorted({t.strip().upper() for t in raw.split(",") if t.strip()})[:500]
+        if not tickers:
+            return jsonify(quotes={}, stale=False, cooling_down=False)
+        symbol_for = {t: yahoo_symbol_for_ticker(t) for t in tickers}
+        rows, meta = fetch_live_quotes(symbol_for.values(), _yahoo_request)
+        quotes = {}
+        for ticker, symbol in symbol_for.items():
+            quote = rows.get(str(symbol).upper())
+            if not quote:
+                continue
+            quotes[ticker] = {**quote, **day_change(quote)}
+        return jsonify(
+            quotes=quotes,
+            stale=bool(meta.get("stale")),
+            cooling_down=bool(meta.get("cooling_down")),
+        )

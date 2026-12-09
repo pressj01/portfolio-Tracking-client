@@ -101,3 +101,53 @@ def test_an_unknown_symbol_is_not_remembered():
     quote, meta = fetch_live_quote("NOPE", lambda params: {"quoteResponse": {"result": []}})
     assert quote is None
     assert meta["stale"] is False
+
+
+def test_day_change_is_price_minus_previous_close():
+    change = live_quote.day_change({"price": 652.26, "previous_close": 608.45})
+    assert round(change["change"], 2) == 43.81
+    assert round(change["change_pct"], 6) == round(652.26 / 608.45 - 1, 6)
+
+
+def test_day_change_is_empty_without_a_previous_close():
+    assert live_quote.day_change({"price": 10.0, "previous_close": None}) == {"change": None, "change_pct": None}
+    assert live_quote.day_change(None) == {"change": None, "change_pct": None}
+
+
+def test_fetch_live_quotes_batches_symbols_into_one_call(monkeypatch):
+    calls = []
+
+    def fake_fetch(kind, key, producer, **kwargs):
+        return producer(), {"stale": False, "cooling_down": False, "error": None}
+
+    monkeypatch.setattr(live_quote.yahoo_gateway, "fetch", fake_fetch)
+
+    def request_json(params):
+        calls.append(params["symbols"])
+        rows = []
+        for sym in params["symbols"].split(","):
+            row = _payload(symbol=sym)["quoteResponse"]["result"][0]
+            rows.append(row)
+        return {"quoteResponse": {"result": rows}}
+
+    quotes, meta = live_quote.fetch_live_quotes(["spy", "QQQ", "SPY", ""], request_json)
+    assert calls == ["QQQ,SPY"]
+    assert set(quotes) == {"QQQ", "SPY"}
+    assert meta["stale"] is False
+
+
+def test_fetch_live_quotes_splits_large_lists(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        live_quote.yahoo_gateway, "fetch",
+        lambda kind, key, producer, **kw: (producer(), {"stale": False}),
+    )
+    monkeypatch.setattr(live_quote, "LIVE_QUOTES_BATCH", 2)
+
+    def request_json(params):
+        calls.append(params["symbols"])
+        return {"quoteResponse": {"result": []}}
+
+    quotes, _ = live_quote.fetch_live_quotes(["A", "B", "C"], request_json)
+    assert calls == ["A,B", "C"]
+    assert quotes == {}

@@ -23,12 +23,26 @@ import GradeBreakdownModal, { GradeButton } from '../components/GradeBreakdownMo
 const COLUMN_LAYOUT_KEY = view => `common_info_columns_${view}_v1`
 const LOCKED_COLUMNS = ['holding']
 
+// Today's move per ticker. Offered in every view's Columns picker but off until
+// the user checks it, so they sit beside Current value and start hidden.
+const DAY_CHANGE_COLUMNS = ['dayChange', 'dayChangePct']
+const DAY_CHANGE_ADOPTED = [
+  { key: 'dayChange', after: 'currentValue', hidden: true },
+  { key: 'dayChangePct', after: 'dayChange', hidden: true },
+]
+
+// Poll the live quotes fast while the regular session trades, slowly otherwise
+// (pre-market, after hours, weekends: the day's change is not moving).
+const DAY_CHANGE_POLL_MS = 30000
+const DAY_CHANGE_IDLE_MS = 300000
+
 // Where a column added after a user saved their order should land. Without
 // this a new column joins the end of that saved order, far from the column it
 // belongs beside. Only applied to layouts the user actually saved.
 const ADOPTED_COLUMNS = {
   common: [
     { key: 'trVsUnd', after: 'totalProfit' },
+    ...DAY_CHANGE_ADOPTED,
   ],
   general: [
     { key: 'unrealizedGain', after: 'currentValue' },
@@ -36,20 +50,23 @@ const ADOPTED_COLUMNS = {
     { key: 'beta', after: 'unrealizedPct' },
     { key: 'alpha', after: 'beta' },
     { key: 'trVsUnd', after: 'nav', hidden: true },
+    ...DAY_CHANGE_ADOPTED,
   ],
   dividends: [
     { key: 'trVsUnd', after: 'nav', hidden: true },
+    ...DAY_CHANGE_ADOPTED,
   ],
   returns: [
     { key: 'realizedAllTime', after: 'realizedProfit' },
     { key: 'trVsUnd', after: 'totalProfit', hidden: true },
+    ...DAY_CHANGE_ADOPTED,
   ],
 }
 
 // Columns every view can add from the Columns picker, even when they are not
 // in that view's default set. Common shows TR/Und; the other views hide it
 // until the user checks it.
-const OPTIONAL_COLUMNS = ['trVsUnd']
+const OPTIONAL_COLUMNS = ['trVsUnd', ...DAY_CHANGE_COLUMNS]
 
 const VIEW_COLUMNS = {
   common: [
@@ -125,6 +142,8 @@ const COLUMN_HELP = {
   dividendGrowth: 'Column: five-year dividend growth when available from the source data.',
   totalProfit: 'Column: current price gain or loss plus dividends received plus realized profit from sold shares. Dividends and realized profit both count from when your oldest remaining lot was bought, so an earlier position you sold out of before buying back does not carry over.',
   trVsUnd: 'Column: TR/Und is the fund total return divided by its underlying\'s total return over the Shared Performance Date Range, both with distributions reinvested and on the same dates. Changing YTD, 1Y, 5Y, or another market window recomputes it. 100% means the fund matched its underlying (QQQI vs QQQ, for example). The underlying is the fund\'s documented exposure (SOXX for CHPY, a semiconductor fund), not the NAV benchmark box; the box is used only for a fund with no known underlying. The hover says how close a match the underlying is. When the underlying fell or rose less than 2%, a ratio would flip sign or explode, so the cell shows the gap in points instead (+6.8 pts = the fund returned 6.8 points more). N/A with a hover note means the ETF has not been around long enough for that window. Blank for stocks, BDCs and mortgage REITs (companies, not funds tracking an underlying), skipped funds, and Open G/L. This is not Capture Ratio, which is upside vs downside against SPY.',
+  dayChange: 'Column: how much the share price has moved today — live price minus yesterday’s close, per share. The lower line is what that move means for your position (change × shares held). Refreshes every 30 seconds while the market is open. The footer is the whole visible portfolio’s dollar move today. Sold rows show a dash.',
+  dayChangePct: 'Column: today’s price move as a percent of yesterday’s close. Refreshes every 30 seconds while the market is open. The footer is the visible portfolio’s move today as a percent of its value at yesterday’s close. Sold rows show a dash.',
   shareOfPortfolio: 'Column: the holding current value as a percentage of the visible open portfolio value. Sold rows are 0%.',
   paidForItself: 'Column: distributions received on the position you hold now, counted from when its oldest remaining lot was bought, as a percent of original cost. 100% means dividends have paid back the amount invested.',
   nav: 'Column: NAV assessment over the shared date range: published NAV where available, otherwise a price-based estimate, against the reference shown. Funds outside the reviewed list get an inferred type and reference ("auto, inferred"). Include screens the holding automatically; Include (manual) screens it against the benchmark you type in the box, even when its type was not recognized; Skip leaves it out. When the app cannot tell from the fund\'s holdings, name or category whether it sells options, the cell asks "Sells call options?". Details opens the reference guide, where the detected strategy can be corrected. A market decline or reference shortfall alone does not prove destructive erosion.',
@@ -172,6 +191,8 @@ const HELP_ITEMS = [
   { kind: 'Table column', label: 'Dividend growth (5Y)', body: COLUMN_HELP.dividendGrowth.replace('Column: ', '') },
   { kind: 'Table column', label: 'Total profit', body: COLUMN_HELP.totalProfit.replace('Column: ', '') },
   { kind: 'Table column', label: 'TR/Und', body: COLUMN_HELP.trVsUnd.replace('Column: ', '') },
+  { kind: 'Table column', label: 'Day change $', body: COLUMN_HELP.dayChange.replace('Column: ', '') },
+  { kind: 'Table column', label: 'Day change %', body: COLUMN_HELP.dayChangePct.replace('Column: ', '') },
   { kind: 'Table column', label: 'Share in portfolio', body: COLUMN_HELP.shareOfPortfolio.replace('Column: ', '') },
   { kind: 'Table column', label: 'Paid for itself', body: COLUMN_HELP.paidForItself.replace('Column: ', '') },
   { kind: 'Table column', label: 'Next payment', body: COLUMN_HELP.nextPayment.replace('Column: ', '') },
@@ -732,6 +753,21 @@ function soldRows(realizedRows, openTickers, categoryLookup, dividendGrowth = {}
   })
 }
 
+function dayChangeTitle(row) {
+  const lines = [
+    `Price ${money(row.livePrice, { digits: 4 })} vs previous close ${money(row.previousClose, { digits: 4 })}`,
+  ]
+  if (row.quoteTime) lines.push(`Last trade ${row.quoteTime} New York time`)
+  if (row.quoteStale) lines.push('Yahoo is not answering right now; this is the last quote received.')
+  return lines.join('\n')
+}
+
+function DayChangePending({ row }) {
+  const label = row.dayChangeStatus === 'loading' ? 'Loading…' : '--'
+  const title = row.dayChangeStatus === 'loading' ? 'Fetching today’s quote' : 'No quote available for this ticker'
+  return <span className="ci-muted" title={title}>{label}</span>
+}
+
 const COLUMN_DEFS = {
   holding: {
     label: 'Holding',
@@ -876,6 +912,37 @@ const COLUMN_DEFS = {
           tone={valueTone(gap)}
           title={capture.note}
         />
+      )
+    },
+  },
+  dayChange: {
+    label: 'Day change $',
+    align: 'right',
+    sortValue: row => (row.sold ? -1e15 : finite(row.dayChangePosition) ?? -1e15),
+    render: row => {
+      if (row.sold) return <span className="ci-muted">--</span>
+      if (finite(row.dayChange) === null) return <DayChangePending row={row} />
+      return (
+        <StackValue
+          primary={signedMoney(row.dayChange, { digits: Math.abs(row.dayChange) < 1 ? 4 : 2 })}
+          secondary={`${signedMoney(row.dayChangePosition)} position`}
+          tone={valueTone(row.dayChange)}
+          title={dayChangeTitle(row)}
+        />
+      )
+    },
+  },
+  dayChangePct: {
+    label: 'Day change %',
+    align: 'right',
+    sortValue: row => (row.sold ? -1e15 : finite(row.dayChangePct) ?? -1e15),
+    render: row => {
+      if (row.sold) return <span className="ci-muted">--</span>
+      if (finite(row.dayChangePct) === null) return <DayChangePending row={row} />
+      return (
+        <span className={valueTone(row.dayChangePct)} title={dayChangeTitle(row)}>
+          {pct(row.dayChangePct, { signed: true })}
+        </span>
       )
     },
   },
@@ -1048,6 +1115,8 @@ function footerValue(key, index, totals, filteredRows) {
     case 'estimatedYield': return pct(totals.passiveYield)
     case 'unrealizedGain': return signedMoney(totals.unrealizedGain)
     case 'unrealizedPct': return pct(totals.unrealizedPct, { signed: true })
+    case 'dayChange': return signedMoney(totals.dayChange)
+    case 'dayChangePct': return pct(totals.dayChangePct, { signed: true })
     case 'totalProfit': return signedMoney(totals.visibleTotalProfit)
     case 'realizedProfit': return signedMoney(totals.realizedOurs)
     case 'realizedAllTime': return signedMoney(totals.realizedAllTime)
@@ -1141,6 +1210,8 @@ function HoldingsOverviewTable({ view, columns, rows, filteredRows, totals, sort
                           : column.key === 'paidForItself' ? pfiTone(totals.paidForItself)
                             : column.key === 'unrealizedGain' || column.key === 'unrealizedPct'
                               ? valueTone(totals.unrealizedGain)
+                              : column.key === 'dayChange' || column.key === 'dayChangePct'
+                                ? valueTone(totals.dayChange)
                               : column.key === 'realizedProfit' ? valueTone(totals.realizedOurs)
                                 : column.key === 'realizedAllTime' ? valueTone(totals.realizedAllTime)
                                   : ''
@@ -1245,6 +1316,57 @@ export function CommonInfoPanel({
     return () => { alive = false }
   }, [pf, growthTickers])
 
+  // Today's move for every open ticker, for the Day change columns. One batched
+  // request per poll; every 30 s while the regular session trades, every 5 min
+  // otherwise, and skipped while the window is hidden.
+  const [liveQuotes, setLiveQuotes] = useState({})
+  const [liveQuotesStatus, setLiveQuotesStatus] = useState('loading')
+  const [liveQuotesStale, setLiveQuotesStale] = useState(false)
+  const openTickers = useMemo(() => Array.from(new Set(
+    holdings.map(holding => String(holding.ticker || '').trim().toUpperCase()).filter(Boolean),
+  )).sort().join(','), [holdings])
+
+  useEffect(() => {
+    if (!openTickers) {
+      setLiveQuotes({})
+      return undefined
+    }
+    let cancelled = false
+    let timer = null
+    let ctrl = null
+    const schedule = ms => { if (!cancelled) timer = setTimeout(poll, ms) }
+    function poll() {
+      if (typeof document !== 'undefined' && document.hidden) { schedule(DAY_CHANGE_POLL_MS); return }
+      ctrl = new AbortController()
+      pf(`/api/live-quotes?tickers=${encodeURIComponent(openTickers)}`, { signal: ctrl.signal })
+        .then(response => (response.ok ? response.json() : null))
+        .then(data => {
+          if (cancelled) return
+          const quotes = data?.quotes || {}
+          if (data) {
+            // Keep the last good quote for a ticker Yahoo skipped this round.
+            setLiveQuotes(prev => ({ ...prev, ...quotes }))
+            setLiveQuotesStale(!!data.stale)
+          }
+          setLiveQuotesStatus('ready')
+          const trading = Object.values(quotes).some(quote => quote?.market_state === 'REGULAR')
+          schedule(trading ? DAY_CHANGE_POLL_MS : DAY_CHANGE_IDLE_MS)
+        })
+        .catch(() => {
+          if (cancelled) return
+          setLiveQuotesStatus('ready')
+          schedule(DAY_CHANGE_IDLE_MS)
+        })
+    }
+    setLiveQuotesStatus('loading')
+    poll()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      ctrl?.abort()
+    }
+  }, [pf, openTickers])
+
   const refreshCoverage = useCallback(() => invalidateNavAssessment(), [])
 
   const updateNavScope = useCallback((ticker, scope, benchmark = '') => {
@@ -1287,8 +1409,18 @@ export function CommonInfoPanel({
       const ticker = row.ticker
       const meta = coverageMeta[ticker] || {}
       const risk = tickerRisk[ticker] || {}
+      const quote = row.sold ? null : liveQuotes[ticker]
+      const dayChange = finite(quote?.change)
       return {
         ...row,
+        livePrice: finite(quote?.price),
+        previousClose: finite(quote?.previous_close),
+        quoteTime: quote?.time || '',
+        quoteStale: liveQuotesStale,
+        dayChange,
+        dayChangePct: finite(quote?.change_pct),
+        dayChangePosition: dayChange === null ? null : dayChange * row.quantity,
+        dayChangeStatus: liveQuotesStatus,
         onTickerClick,
         onGradeClick: setGradeTicker,
         grade: tickerGrades[ticker]?.grade || null,
@@ -1311,7 +1443,7 @@ export function CommonInfoPanel({
     }
     const rows = showSold ? [...openRows, ...closedRows] : openRows
     return rows.map(withNav)
-  }, [holdings, gainsLosses, categoryLookup, dividendGrowth, showSold, coverageMeta, navStatus, navEnabled, navAssessment, onTickerClick, tickerGrades, tickerRisk, updateNavScope])
+  }, [holdings, gainsLosses, categoryLookup, dividendGrowth, showSold, coverageMeta, navStatus, navEnabled, navAssessment, onTickerClick, tickerGrades, tickerRisk, updateNavScope, liveQuotes, liveQuotesStatus, liveQuotesStale])
 
   const selectedCategory = useMemo(() => {
     if (!categoryId) return null
@@ -1346,7 +1478,11 @@ export function CommonInfoPanel({
     const hasSubcategory = filteredRows.some(hasDefinedSubcategory)
     const keys = [...VIEW_COLUMNS[view]]
     OPTIONAL_COLUMNS.forEach(key => {
-      if (!keys.includes(key)) keys.push(key)
+      if (keys.includes(key)) return
+      const anchor = DAY_CHANGE_ADOPTED.find(item => item.key === key)?.after
+      const at = anchor ? keys.indexOf(anchor) : -1
+      if (at >= 0) keys.splice(at + 1, 0, key)
+      else keys.push(key)
     })
     return keys
       .filter(key => key !== 'category' || hasCategory)
@@ -1379,6 +1515,12 @@ export function CommonInfoPanel({
     const realizedOurs = activeRows.reduce((sum, row) => sum + row.realizedProfit, 0)
     const realizedAllTime = activeRows.reduce((sum, row) => sum + row.realizedAllTime, 0)
     const profitBasis = activeRows.reduce((sum, row) => sum + (row.profitBasis || row.costBasis), 0)
+    // Day change over the open rows that have a quote. The percent is against
+    // those rows' value at yesterday's close, so a ticker without a quote does
+    // not dilute it.
+    const quoted = activeRows.filter(row => finite(row.dayChangePosition) !== null && finite(row.previousClose) !== null)
+    const dayChange = quoted.length ? quoted.reduce((sum, row) => sum + row.dayChangePosition, 0) : null
+    const priorValue = quoted.reduce((sum, row) => sum + row.previousClose * row.quantity, 0)
     const visibleTotalProfit = filteredRows.reduce((sum, row) => sum + row.totalProfit, 0)
     const passiveYield = currentValue > 0 ? annualIncome / currentValue : null
     const profitPct = profitBasis > 0 ? totalProfit / profitBasis : null
@@ -1392,6 +1534,8 @@ export function CommonInfoPanel({
       annualIncome,
       unrealizedGain,
       unrealizedPct: costBasis > 0 ? unrealizedGain / costBasis : null,
+      dayChange,
+      dayChangePct: dayChange !== null && priorValue > 0 ? dayChange / priorValue : null,
       totalProfit,
       visibleTotalProfit,
       realizedOurs,
