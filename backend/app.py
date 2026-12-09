@@ -47934,6 +47934,54 @@ def _calendar_frequency_pinned(row):
     return bool(value)
 
 
+def _intra_cycle_extra_gaps(gaps):
+    """Indexes of short gaps that are an extra payment inside one cycle.
+
+    A special paid a few days before or after a regular distribution (OTF
+    pays a $0.05 special ~8 days ahead of each quarterly $0.35) leaves an
+    isolated short gap between two cycle-length ones. Half of all gaps then
+    look weekly, the median lands on that short gap, and the calendar drew the
+    quarterly payment every week. Real weekly payers show runs of short gaps,
+    so only a short gap whose neighbours are all at least three weeks long
+    counts as an extra.
+    """
+    extras = set()
+    for index, gap in enumerate(gaps):
+        if gap > 11:
+            continue
+        neighbours = gaps[max(0, index - 1):index] + gaps[index + 1:index + 2]
+        if neighbours and all(other > 20 for other in neighbours):
+            extras.add(index)
+    return extras
+
+
+def _cycle_payment_dates(history, anchor_date=None):
+    """One payment date per cycle, dropping the extra in each close pair.
+
+    The date projectors read the day of month from history, so OTF's specials
+    on the ~7th pulled its quarterly 15th to the 11th. Of each pair, keep the
+    payment whose day of month is nearer the holding's own declared pay date
+    (its regular distribution), or the later one when there is none.
+    """
+    history = list(history or [])
+    if len(history) < 3:
+        return history
+    gaps = [(current - previous).days for previous, current in zip(history, history[1:])]
+    extras = _intra_cycle_extra_gaps(gaps)
+    if not extras:
+        return history
+    dropped = set()
+    for index in extras:
+        earlier, later = history[index], history[index + 1]
+        if anchor_date is not None and (
+            abs(earlier.day - anchor_date.day) < abs(later.day - anchor_date.day)
+        ):
+            dropped.add(index + 1)
+        else:
+            dropped.add(index)
+    return [value for index, value in enumerate(history) if index not in dropped]
+
+
 def _payment_history_frequency(history, fallback=None):
     """Infer cadence from actual payment spacing, matching the Month calendar."""
     fallback = str(fallback or "").strip().upper()
@@ -47946,7 +47994,9 @@ def _payment_history_frequency(history, fallback=None):
     ]
     if not gaps:
         return fallback or "M"
-    typical_gap = statistics.median(gaps[-12:])
+    extras = _intra_cycle_extra_gaps(gaps)
+    cycle_gaps = [gap for index, gap in enumerate(gaps) if index not in extras]
+    typical_gap = statistics.median(cycle_gaps[-12:])
     if typical_gap <= 11:
         return "W"
     if typical_gap <= 50:
@@ -48450,8 +48500,11 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             continue
 
         predicted = None
+        # The weekly branch above needs every date; the day-of-month patterns
+        # below need one payment per cycle, not a special paid beside it.
+        cycle_history = _cycle_payment_dates(schedule_history, event_pay_date)
         if frequency == "M":
-            predicted = _monthly_payment_pattern_date(schedule_history, year, month)
+            predicted = _monthly_payment_pattern_date(cycle_history, year, month)
             if predicted is None and event_pay_date is not None:
                 cursor = pd.Timestamp(event_pay_date)
                 guard = 0
@@ -48468,7 +48521,7 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             ex_ts = _parse_timestamp_value(item.get("date") or item.get("ex_div_date"))
             anchor = event_pay_date or (ex_ts.date() if ex_ts is not None else None)
             predicted = _project_cyclical_payment_date(
-                schedule_history, anchor, frequency, year, month
+                cycle_history, anchor, frequency, year, month
             )
 
         add_payment(predicted, "projected")

@@ -220,6 +220,71 @@ class BlueOwlTechnologyDistributionTests(unittest.TestCase):
             ],
         )
 
+    def test_specials_beside_quarterly_payments_do_not_make_otf_weekly(self):
+        # OTF pays a $0.05 special about eight days before each quarterly
+        # $0.35, so half the gaps between recorded payments look weekly.
+        history = [
+            "2026-01-07", "2026-01-15", "2026-04-07", "2026-04-15",
+            "2026-07-07", "2026-07-15", "2026-10-06", "2026-10-15",
+        ]
+        holding = {
+            "ticker": "OTF",
+            "date": "2026-12-31",
+            "pay_date": "2027-01-15",
+            "amount": 0.35,
+            "freq": "Q",
+            "quantity": 607.0,
+            "current_price": 11.18,
+            "current_value": 6786.26,
+            "annual_income": 850.0,
+            "payment_income": 212.45,
+            "payment_history": history,
+        }
+        declared = {**holding, "pay_estimated": False, "amount_estimated": False}
+
+        self.assertEqual(
+            app_module._payment_history_frequency(
+                app_module._payment_history_dates(history), "Q"
+            ),
+            "Q",
+        )
+
+        def pay_dates(month):
+            return [
+                row["calendar_pay_date"]
+                for row in app_module._project_dividend_payments_for_month(
+                    [holding], [declared], month
+                )
+            ]
+
+        self.assertEqual(pay_dates("2026-12"), [])
+        self.assertEqual(pay_dates("2027-01"), ["2027-01-15"])
+        self.assertEqual(pay_dates("2027-02"), [])
+        self.assertEqual(pay_dates("2027-03"), [])
+        self.assertEqual(len(pay_dates("2027-04")), 1)
+
+    def test_cycle_dates_keep_the_payment_matching_the_declared_day(self):
+        history = [
+            datetime.date(2026, 4, 7), datetime.date(2026, 4, 15),
+            datetime.date(2026, 7, 7), datetime.date(2026, 7, 15),
+            datetime.date(2026, 10, 6), datetime.date(2026, 10, 15),
+        ]
+
+        self.assertEqual(
+            app_module._cycle_payment_dates(history, datetime.date(2027, 1, 15)),
+            [datetime.date(2026, 4, 15), datetime.date(2026, 7, 15),
+             datetime.date(2026, 10, 15)],
+        )
+
+    def test_true_weekly_history_still_reads_weekly(self):
+        start = datetime.date(2026, 9, 1)
+        weekly = [start + datetime.timedelta(days=7 * week) for week in range(10)]
+        # A missing import week leaves one long gap but no isolated short one.
+        weekly.remove(start + datetime.timedelta(days=35))
+
+        self.assertEqual(app_module._payment_history_frequency(weekly, "W"), "W")
+        self.assertEqual(app_module._cycle_payment_dates(weekly), weekly)
+
     def test_refresh_prefers_yahoo_announced_date_over_completed_history(self):
         class YahooOTF:
             ticker = "OTF"
