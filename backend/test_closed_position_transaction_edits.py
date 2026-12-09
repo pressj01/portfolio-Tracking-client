@@ -278,7 +278,10 @@ class ClosedPositionTransactionEditTest(unittest.TestCase):
         googl = [event for event in response.get_json()["events"] if event["ticker"] == "GOOGL"]
         self.assertEqual(len(googl), len(GOOGL_HISTORY))
         for event in googl:
-            self.assertTrue(event["closed_position"])
+            # The bad 2-share lot leaves the ledger long a ticker the account
+            # doesn't hold: no sale explains it, so it is flagged, not closed.
+            self.assertTrue(event["missing_sale"])
+            self.assertFalse(event["closed_position"])
             self.assertEqual(event["profile_id"], 2)
             self.assertIsInstance(event["transaction_id"], int)
 

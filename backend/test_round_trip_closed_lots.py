@@ -232,13 +232,21 @@ class RoundTripClosedLotsTest(unittest.TestCase):
         self.assertEqual(len(events), 4)
         self.assertFalse(any(e["closed_position"] for e in events))
 
-    def test_history_still_closes_a_ticker_no_longer_held(self):
+    def test_history_never_calls_a_ticker_no_longer_held_open(self):
         conn = self._get_connection()
         self._insert_txn(conn, "GONE", "BUY", "2025-01-10", 10, 10.0)
+        self._insert_txn(conn, "SOLD", "BUY", "2025-01-10", 10, 10.0)
+        self._insert_txn(conn, "SOLD", "SELL", "2025-03-10", 10, 12.0)
         conn.commit()
         conn.close()
-        gone = [e for e in self._history()["events"] if e["ticker"] == "GONE"]
-        self.assertTrue(gone[0]["closed_position"])
+        events = self._history()["events"]
+        # Bought, never sold, not held: the closing sale is missing.
+        gone = [e for e in events if e["ticker"] == "GONE"]
+        self.assertTrue(gone[0]["missing_sale"])
+        self.assertFalse(gone[0]["closed_position"])
+        # Sold out and not held: closed.
+        sold = [e for e in events if e["ticker"] == "SOLD"]
+        self.assertTrue(all(e["closed_position"] and not e["missing_sale"] for e in sold))
 
     # ── Bulk delete ─────────────────────────────────────────────────────────
 

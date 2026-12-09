@@ -12857,6 +12857,7 @@ def _import_portfolio_export_workbook(
     original_basis_mismatches = []
     account_activity_inserted = 0
     account_activity_duplicates = 0
+    missing_sales = []
 
     conn = get_connection()
     try:
@@ -13073,6 +13074,8 @@ def _import_portfolio_export_workbook(
         for pid in dict.fromkeys(imported_profiles):
             _preserve_standalone_owner_import(pid, conn)
         conn.commit()
+        for profile_id, tickers in transaction_tickers_by_profile.items():
+            missing_sales.extend(_missing_sale_positions(conn, profile_id, tickers))
     finally:
         conn.close()
 
@@ -13144,10 +13147,13 @@ def _import_portfolio_export_workbook(
             f"Restored {account_activity_inserted} deposit, withdrawal, and other account "
             f"activity record{'s' if account_activity_inserted != 1 else ''}."
         )
+    if missing_sales:
+        parts.append(_missing_sale_message(missing_sales))
 
     _clear_dividend_event_caches()
     return jsonify({
         "message": " ".join(parts),
+        "missing_sales": missing_sales,
         "details": holding_messages,
         "inserted_buys": inserted_buys,
         "inserted_sells": inserted_sells,
@@ -15001,6 +15007,7 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
         "trades_applied": 0,
     }
     broker_count_settled = []
+    missing_sales = []
 
     from collections import Counter
 
@@ -15266,6 +15273,9 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
 
         _preserve_standalone_owner_import(profile_id, conn)
         conn.commit()
+        missing_sales = _missing_sale_positions(
+            conn, profile_id, tickers_seen_txns | tickers_with_txns,
+        )
 
         # Run standard post-import chain
         populate_holdings(profile_id)
@@ -15352,10 +15362,14 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
                 f"export doesn't go back far enough to cover the full position: {ticker_list}."
             )
 
+    if missing_sales:
+        parts.append(_missing_sale_message(missing_sales))
+
     # Imported actual payments can immediately change the recurring pay-date
     # pattern, so no caller should continue serving the pre-import schedule.
     _clear_dividend_event_caches()
     return jsonify({
+        "missing_sales": missing_sales,
         "inserted_buys": inserted_buys,
         "inserted_sells": inserted_sells,
         "dividends_applied": dividends_applied,
@@ -28513,6 +28527,11 @@ def _dividend_transaction_events(conn, profile_ids, ticker=None):
 # can replay to a few ten-thousandths of a share rather than to zero.
 _ROUND_TRIP_CLOSED_TOLERANCE = 1e-3
 
+# Unsold shares the account no longer holds, above which the ledger is missing
+# the sale (or transfer out) that closed the position. Smaller remainders are
+# DRIP rounding on a position that really was sold out.
+_MISSING_SALE_MIN_SHARES = 0.01
+
 
 def _mark_closed_position_events(equity_events, dividend_events, current_positions):
     """Set ``closed_position`` on every ledger event, one round trip at a time.
@@ -28527,13 +28546,21 @@ def _mark_closed_position_events(equity_events, dividend_events, current_positio
     ticker. A dividend belongs to the round trip that was open, or most
     recently open, on its payment date -- the last distribution of a sold-out
     position usually pays after the sale.
+
+    A last round trip that still has shares the account does not hold is not
+    a closed position: nothing in the ledger sold them. Calling it closed hid
+    it everywhere -- no holding, since the account doesn't hold it, and no
+    realized gain, since there is no sale. Its events get ``missing_sale``
+    instead, and the positions come back as a list of
+    ``{profile_id, ticker, shares}``.
     """
     grouped = {}
     for event in equity_events:
         key = (int(event.get("profile_id") or 1), str(event.get("ticker") or "").upper())
         grouped.setdefault(key, []).append(event)
 
-    # (profile, ticker) -> [(first trade date, closed?)] oldest first
+    missing_sales = []
+    # (profile, ticker) -> [(first trade date, closed?, missing sale?)] oldest first
     round_trips = {}
     for key, rows in grouped.items():
         held_now = key in current_positions
@@ -28559,31 +28586,105 @@ def _mark_closed_position_events(equity_events, dividend_events, current_positio
                 continue
             if running <= _ROUND_TRIP_CLOSED_TOLERANCE and deficit <= 1e-9:
                 running = 0.0
-                trips.append((current, True))
+                trips.append((current, True, False))
                 current = []
         if current:
             # Whatever follows the last full exit is the live position, unless
-            # the account no longer holds the ticker at all.
-            trips.append((current, not held_now))
+            # the account no longer holds the ticker at all -- and then it is
+            # closed only if a sale emptied it.
+            missing_sale = not held_now and running >= _MISSING_SALE_MIN_SHARES
+            trips.append((current, not held_now and not missing_sale, missing_sale))
+            if missing_sale:
+                missing_sales.append({
+                    "profile_id": key[0],
+                    "ticker": key[1],
+                    "shares": round(running, 6),
+                })
         round_trips[key] = []
-        for trip_events, closed in trips:
+        for trip_events, closed, missing_sale in trips:
             for event in trip_events:
                 event["closed_position"] = closed
-            round_trips[key].append((str(trip_events[0].get("transaction_date") or ""), closed))
+                event["missing_sale"] = missing_sale
+            round_trips[key].append(
+                (str(trip_events[0].get("transaction_date") or ""), closed, missing_sale)
+            )
 
     for event in dividend_events:
         key = (int(event.get("profile_id") or 1), str(event.get("ticker") or "").upper())
         trips = round_trips.get(key)
         if not trips:
             event["closed_position"] = key not in current_positions
+            event["missing_sale"] = False
             continue
         paid = str(event.get("transaction_date") or "")
-        closed = trips[0][1]
-        for started, trip_closed in trips:
+        _, closed, missing_sale = trips[0]
+        for started, trip_closed, trip_missing_sale in trips:
             if started and paid and started > paid:
                 break
-            closed = trip_closed
+            closed, missing_sale = trip_closed, trip_missing_sale
         event["closed_position"] = closed
+        event["missing_sale"] = missing_sale
+    return missing_sales
+
+
+def _current_position_keys(conn, profile_ids):
+    """``{(profile_id, TICKER)}`` the accounts hold shares of right now."""
+    if not profile_ids:
+        return set()
+    placeholders = ",".join("?" * len(profile_ids))
+    return {
+        (int(row["profile_id"]), str(row["ticker"] or "").upper())
+        for row in conn.execute(
+            "SELECT profile_id, ticker FROM all_account_info "
+            f"WHERE profile_id IN ({placeholders}) AND quantity > 0",
+            list(profile_ids),
+        ).fetchall()
+    }
+
+
+def _missing_sale_positions(conn, profile_id, tickers=None):
+    """Tickers whose ledger has unsold shares the account doesn't hold.
+
+    Deleting a closed position's whole history and re-importing only its buys
+    leaves exactly this: in a broker-fed account no holding (the positions
+    file has none), and no realized gain (no sale), so the position shows up
+    nowhere but Transaction History. Imports report it so it is caught then.
+    """
+    query = "SELECT * FROM transactions WHERE profile_id = ?"
+    params = [profile_id]
+    wanted = sorted({str(t or "").upper() for t in (tickers or []) if t})
+    if tickers is not None:
+        if not wanted:
+            return []
+        query += f" AND UPPER(ticker) IN ({','.join('?' * len(wanted))})"
+        params.extend(wanted)
+    query += f" ORDER BY {_transaction_order_by(conn)}"
+    events = [dict(row) for row in conn.execute(query, params).fetchall()]
+    return _mark_closed_position_events(
+        events, [], _current_position_keys(conn, [profile_id]),
+    )
+
+
+def _missing_sale_message(missing_sales):
+    """One plain-English sentence naming the positions with no sale on file."""
+    if not missing_sales:
+        return ""
+    listed = ", ".join(
+        f"{item['ticker']} ({item['shares']:g} shares)" for item in missing_sales[:8]
+    )
+    more = len(missing_sales) - 8
+    if more > 0:
+        listed += f", +{more} more"
+    plural = len(missing_sales) != 1
+    return (
+        f"{'These positions have' if plural else 'This position has'} shares that were bought "
+        f"but never sold, yet the account doesn't hold {'them' if plural else 'it'}: {listed}. "
+        "The sale or transfer out that closed "
+        f"{'them is' if plural else 'it is'} missing, so "
+        f"{'they appear' if plural else 'it appears'} in neither Holdings nor realized gains. "
+        "Re-import the broker transactions file that has the sale, or add it with "
+        "+ Add Trade in Transaction History."
+    )
 
 
 @app.route("/api/transactions/history", methods=["GET"])
@@ -28625,25 +28726,19 @@ def transaction_history():
             conn, dividend_pids, ticker=ticker_filter or None,
         )
         all_pids = list(dict.fromkeys([*equity_pids, *dividend_pids]))
-        current_positions = set()
-        if all_pids:
-            current_placeholders = ",".join("?" * len(all_pids))
-            current_positions = {
-                (int(row["profile_id"]), str(row["ticker"] or "").upper())
-                for row in conn.execute(
-                    "SELECT profile_id, ticker FROM all_account_info "
-                    f"WHERE profile_id IN ({current_placeholders}) AND quantity > 0",
-                    all_pids,
-                ).fetchall()
-            }
+        current_positions = _current_position_keys(conn, all_pids)
 
         events = [*equity_events, *dividend_events]
-        _mark_closed_position_events(equity_events, dividend_events, current_positions)
+        missing_sales = _mark_closed_position_events(
+            equity_events, dividend_events, current_positions,
+        )
 
         # The full ledger has an Account column even for a single-account view.
         # ``include_account_note`` controls whether that label is also prefixed
         # to Notes; it should not suppress the structured account name.
         profile_names = _load_profile_name_map(conn, all_pids)
+        for item in missing_sales:
+            item["account"] = profile_names.get(item["profile_id"]) or f"Account {item['profile_id']}"
         events = _add_transaction_source_notes(events, profile_names, include_account_note)
         events.sort(key=_transaction_event_sort_key, reverse=True)
         summary = {
@@ -28652,9 +28747,10 @@ def transaction_history():
             "sells": sum(1 for event in events if event.get("transaction_type") == "SELL"),
             "dividends": sum(1 for event in events if event.get("transaction_type") == "DIVIDEND"),
             "closed_position_events": sum(1 for event in events if event.get("closed_position")),
+            "missing_sale_events": sum(1 for event in events if event.get("missing_sale")),
             "tickers": len({event.get("ticker") for event in events if event.get("ticker")}),
         }
-        return jsonify({"events": events, "summary": summary})
+        return jsonify({"events": events, "summary": summary, "missing_sales": missing_sales})
     finally:
         conn.close()
 

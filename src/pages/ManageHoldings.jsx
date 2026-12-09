@@ -1758,6 +1758,14 @@ const historyEventType = event => String(event.transaction_type || 'BUY').toUppe
 // A dividend's share, price and fee cells read 0, so it sorts as 0 there too.
 const historyTradeValue = key => event => (historyEventType(event) === 'DIVIDEND' ? 0 : Number(event[key]) || 0)
 
+// A position the account no longer holds is closed only when a sale emptied
+// it. Unsold shares with no holding mean the closing sale is missing, and
+// such a position shows up in neither Holdings nor realized gains.
+function historyEventStatus(event) {
+  if (event.missing_sale) return 'No sale on file'
+  return event.closed_position ? 'Closed position' : 'Open'
+}
+
 // Sort values follow what each cell displays: a blank Realized G/L shows
 // $0.00, so it sorts as 0 rather than last. Only an undated row sorts last.
 const TRANSACTION_HISTORY_COLUMNS = [
@@ -1771,7 +1779,7 @@ const TRANSACTION_HISTORY_COLUMNS = [
   { key: 'cash_amount', label: 'Cash Amount', type: 'number', value: event => transactionCashAmount(event) },
   { key: 'realized_gain', label: 'Realized G/L', type: 'number', value: event => Number(event.realized_gain) || 0 },
   { key: 'account', label: 'Account', type: 'string', value: event => event.source_account_name || '' },
-  { key: 'status', label: 'Status', type: 'string', value: event => (event.closed_position ? 'Closed position' : 'Open') },
+  { key: 'status', label: 'Status', type: 'string', value: historyEventStatus },
   { key: 'notes', label: 'Notes', type: 'string', value: event => event.raw_notes || event.notes || '' },
 ]
 // Newest first is the order the server sends, so this default changes nothing.
@@ -1975,6 +1983,12 @@ export function TransactionHistoryModal({ onClose, pf, basisMode, onChanged, ini
   }, [payload, tickerFilter])
 
   const summary = payload?.summary || {}
+  const missingSales = payload?.missing_sales || []
+  const addMissingSale = item => {
+    setActionFeedback(null)
+    setTickerFilter(String(item.ticker || '').toUpperCase())
+    setAdding(true)
+  }
   const fmtNumber = (value, digits = 3) => value == null
     ? '-'
     : Number(value).toLocaleString(undefined, {
@@ -2017,6 +2031,7 @@ export function TransactionHistoryModal({ onClose, pf, basisMode, onChanged, ini
                 ['Sells', summary.sells || 0, 'var(--p-ef9a9a)'],
                 ['Dividends', summary.dividends || 0, 'var(--p-4fc3f7)'],
                 ['Closed-position rows', summary.closed_position_events || 0, 'var(--p-ffb74d)'],
+                ...(summary.missing_sale_events ? [['No-sale-on-file rows', summary.missing_sale_events, 'var(--p-ef9a9a)']] : []),
               ].map(([label, value, color]) => (
                 <span key={label} style={{
                   padding: '0.25rem 0.55rem', borderRadius: 999,
@@ -2076,6 +2091,29 @@ export function TransactionHistoryModal({ onClose, pf, basisMode, onChanged, ini
               </span>
             )}
           </div>
+          {!loading && !error && missingSales.length > 0 && (
+            <div className="alert alert-warning" role="status" style={{ margin: '0.75rem 0 0', fontSize: '0.82rem' }}>
+              <div style={{ marginBottom: '0.35rem' }}>
+                <strong>No sale on file.</strong> These shares were bought but never sold, yet the account
+                doesn't hold them, so they appear in neither Holdings nor realized gains. Add the sale (or
+                transfer out) that closed each one, or re-import the broker transactions file that has it.
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {missingSales.map(item => (
+                  <span key={`${item.profile_id}-${item.ticker}`} style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                    <span>
+                      <strong>{item.ticker}</strong> in {item.account}: {fmtNumber(item.shares)} shares
+                    </span>
+                    <button type="button" className="btn btn-secondary" disabled={busyId != null || bulkDeleting}
+                      title={`Add the sale that closed ${item.ticker} in ${item.account}`}
+                      onClick={() => addMissingSale(item)}>
+                      Add sale
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {actionFeedback && (
             <div className={`alert ${actionFeedback.type === 'error' ? 'alert-error' : 'alert-success'}`}
               role={actionFeedback.type === 'error' ? 'alert' : 'status'} style={{ margin: '0.75rem 0 0' }}>
@@ -2164,9 +2202,16 @@ export function TransactionHistoryModal({ onClose, pf, basisMode, onChanged, ini
                       </td>
                       <td>{event.source_account_name || '-'}</td>
                       <td>
-                        {event.closed_position
-                          ? <span style={{ color: 'var(--p-ffb74d)', whiteSpace: 'nowrap' }}>Closed position</span>
-                          : <span style={{ color: 'var(--p-81c784)' }}>Open</span>}
+                        {event.missing_sale
+                          ? (
+                            <span style={{ color: 'var(--p-ef9a9a)', whiteSpace: 'nowrap' }}
+                              title={`${event.ticker} still has unsold shares in this ledger, but the account doesn't hold it. The sale or transfer out that closed it is missing.`}>
+                              No sale on file
+                            </span>
+                          )
+                          : event.closed_position
+                            ? <span style={{ color: 'var(--p-ffb74d)', whiteSpace: 'nowrap' }}>Closed position</span>
+                            : <span style={{ color: 'var(--p-81c784)' }}>Open</span>}
                       </td>
                       <td title={event.raw_notes || event.notes || ''} style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {event.raw_notes || event.notes || '-'}
