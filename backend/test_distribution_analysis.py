@@ -199,6 +199,7 @@ def test_a_special_is_not_annualized_but_stays_in_trailing_cash():
     special = next(e for e in result["events"] if e["date"] == "2025-12-10")
     assert special["special"] and special["annualized_yield"] is None
     assert result["ttm_per_share"] == pytest.approx(0.1 * 11 + 1.5)
+    assert result["last_close"] == 10
 
 
 def test_a_special_as_the_latest_payout_leaves_latest_at_the_regular_rate():

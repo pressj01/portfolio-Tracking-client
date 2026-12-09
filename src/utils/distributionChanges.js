@@ -64,7 +64,7 @@ export function paymentsPerYearOf(event) {
 export function regularPayouts(events) {
   return (events || [])
     .filter(e => e && !e.special && e.date && finite(e.amount) && Number(e.amount) > 0)
-    .map(e => ({ date: String(e.date).slice(0, 10), amount: Number(e.amount), perYear: paymentsPerYearOf(e) }))
+    .map(e => ({ date: String(e.date).slice(0, 10), amount: Number(e.amount), perYear: paymentsPerYearOf(e), close: finite(e.close) && Number(e.close) > 0 ? Number(e.close) : null }))
     .sort((a, b) => a.date.localeCompare(b.date))
 }
 
@@ -108,6 +108,24 @@ function specialsIn(events, start, end) {
     .sort((a, b) => b.date.localeCompare(a.date))
 }
 
+// Annual cash per share at a payout's own frequency, when that is known.
+const annualRate = p => p?.perYear != null ? p.amount * p.perYear : null
+
+/**
+ * One payout against an earlier one. Payments at the same frequency compare
+ * per payment (change in $/share per payment). Across a change in frequency
+ * (quarterly a year ago, monthly now) the amounts per payment mean nothing,
+ * so the annual rates compare instead (change in $/share per year,
+ * `annualized`). Null when the frequency changed but is not known for both.
+ */
+function comparePayouts(from, to, frequencyChanged) {
+  if (!from || !to) return null
+  if (!frequencyChanged) return { pct: (to.amount / from.amount - 1) * 100, change: to.amount - from.amount, annualized: false }
+  const before = annualRate(from), after = annualRate(to)
+  if (!(before > 0) || after == null) return null
+  return { pct: (after / before - 1) * 100, change: after - before, annualized: true }
+}
+
 /**
  * How one fund's distribution changed over [start, end].
  *
@@ -115,14 +133,23 @@ function specialsIn(events, start, end) {
  * - baseline: the payout in effect when the period began (the latest regular
  *   payout before `start`), or the first one in the period for a fund that
  *   started paying during it.
- * - net: current versus baseline, unless the fund changed how often it pays
- *   in between (then null, with `cadenceChanged`).
+ * - net: current versus baseline; across a change in payment frequency it
+ *   compares annual rates (`netAnnualized`, `cadenceChanged`).
  * - changes: each raise or cut in the period at or above the threshold,
  *   newest first. latestChange is the first of them.
- * - incomeImpact: the net change per payment × shares × payments per year,
- *   for funds held (shares > 0) with a known payment frequency.
+ * - incomeImpact: the change in annual income on today's shares (the net
+ *   change per payment × shares × payments per year, or the change in annual
+ *   rate × shares), for held funds; incomeBefore is the annual income at the
+ *   baseline payout, so incomeImpact / incomeBefore is the percent change.
+ * - yearAgo / yearChange / yearPct: the current payout against the one in
+ *   effect a year before it, whatever the period, annualized like net when
+ *   the frequency changed; null for a fund with under a year of payouts.
+ * - distRate: the current payout × its payments per year ($/share/yr).
+ *   distPct: distRate ÷ price, using the latest close (`price`, dated
+ *   `priceDate`) when the period runs to it, else the close before the
+ *   current payout's ex-date, so a past period is not priced at today's close.
  */
-export function summarizeFund({ ticker, events, paymentsPerYear = null, shares = null }, { start, end, threshold = 0 }) {
+export function summarizeFund({ ticker, events, paymentsPerYear = null, shares = null, price = null, priceDate = null }, { start, end, threshold = 0 }) {
   const payouts = regularPayouts(events).filter(p => p.date <= end)
   const specials = specialsIn(events, start, end)
   if (!payouts.length) return { ticker, status: 'no_payouts', changes: [], specials, direction: 'unchanged', latestDirection: 'unchanged' }
@@ -135,25 +162,80 @@ export function summarizeFund({ ticker, events, paymentsPerYear = null, shares =
     .filter(c => !c.cadenceChange && direction(c.pct, threshold) !== 'unchanged')
     .map(c => ({ ...c, direction: direction(c.pct, threshold) }))
     .reverse()
-  const hasNet = baseline && baseline.date !== current.date && !cadenceChanged
-  const netChange = hasNet ? current.amount - baseline.amount : null
-  const netPct = hasNet ? (current.amount / baseline.amount - 1) * 100 : null
+  const net = baseline && baseline.date !== current.date ? comparePayouts(baseline, current, cadenceChanged) : null
   const held = finite(shares) && Number(shares) > 0
   const perYear = finite(paymentsPerYear) && Number(paymentsPerYear) > 0 ? Number(paymentsPerYear) : null
+  const yearBack = new Date(parse(current.date))
+  yearBack.setUTCFullYear(yearBack.getUTCFullYear() - 1)
+  const yearAgo = payouts.filter(p => p.date <= iso(yearBack)).at(-1) || null
+  const yearFrequencyChanged = yearAgo != null && yearAgo.perYear != null && current.perYear != null && yearAgo.perYear !== current.perYear
+  const year = comparePayouts(yearAgo, current, yearFrequencyChanged)
+  const ratePerYear = current.perYear ?? perYear
+  const distRate = ratePerYear ? current.amount * ratePerYear : null
+  const latestPrice = finite(price) && Number(price) > 0 && (!priceDate || end >= priceDate) ? Number(price) : null
+  const distPrice = latestPrice ?? current.close
+  let incomeImpact = null, incomeBefore = null
+  if (held && net) {
+    if (net.annualized) {
+      incomeImpact = net.change * Number(shares)
+      incomeBefore = annualRate(baseline) * Number(shares)
+    } else if (perYear) {
+      incomeImpact = net.change * Number(shares) * perYear
+      incomeBefore = baseline.amount * Number(shares) * perYear
+    }
+  }
   return {
     ticker, status: 'ok',
     current: current.amount, currentDate: current.date,
-    baseline: hasNet ? baseline.amount : null, baselineDate: hasNet ? baseline.date : null,
-    netChange, netPct, cadenceChanged,
-    direction: direction(netPct, threshold),
+    baseline: net ? baseline.amount : null, baselineDate: net ? baseline.date : null,
+    netChange: net && !net.annualized ? net.change : null, netPct: net?.pct ?? null,
+    netAnnualized: Boolean(net?.annualized), cadenceChanged,
+    direction: direction(net?.pct ?? null, threshold),
     changes, latestChange: changes[0] || null,
     latestDirection: changes[0]?.direction || 'unchanged',
     raises: changes.filter(c => c.direction === 'raised').length,
     cuts: changes.filter(c => c.direction === 'cut').length,
     specials,
     stale: daysBetween(current.date, end) > 400,
-    incomeImpact: held && perYear && netChange != null ? netChange * Number(shares) * perYear : null,
+    incomeImpact, incomeBefore,
+    yearAgo: year ? yearAgo.amount : null, yearAgoDate: year ? yearAgo.date : null,
+    yearChange: year?.change ?? null, yearPct: year?.pct ?? null,
+    yearAnnualized: Boolean(year?.annualized),
+    distRate, distPrice, distPriceIsLatest: latestPrice != null,
+    distPct: distRate != null && distPrice > 0 ? distRate / distPrice * 100 : null,
   }
+}
+
+/**
+ * Annual income your shares would earn at the payouts in effect on each date
+ * in [start, end]: for every held fund, its latest regular payout on or
+ * before the date × its payments per year × shares. A fund that started
+ * paying during the period counts at its first payout from the start, the
+ * same baseline summarizeFund uses, so the line's start-to-end change matches
+ * the summed income impact instead of counting a new fund as a raise from
+ * zero. A fund adds nothing more than 400 days after its last payout.
+ * Returns one point at `start`, one at each payout date in the period and
+ * one at `end`.
+ */
+export function incomeRunRate(funds, { start, end }) {
+  const series = funds
+    .filter(f => finite(f.shares) && Number(f.shares) > 0)
+    .map(f => {
+      const fallback = finite(f.paymentsPerYear) && Number(f.paymentsPerYear) > 0 ? Number(f.paymentsPerYear) : null
+      const payouts = regularPayouts(f.events).filter(p => p.date <= end)
+        .map(p => ({ date: p.date, rate: p.amount * (p.perYear ?? fallback ?? 0) * Number(f.shares) }))
+      return { ticker: f.ticker, payouts }
+    })
+    .filter(f => f.payouts.length)
+  const dates = [...new Set([start, ...series.flatMap(f => f.payouts.map(p => p.date)).filter(d => d > start && d <= end), end])].sort()
+  return dates.map(date => {
+    let income = 0
+    for (const f of series) {
+      const inEffect = f.payouts.filter(p => p.date <= date).at(-1) || (f.payouts[0].date >= start ? f.payouts[0] : null)
+      if (inEffect && daysBetween(inEffect.date, date) <= 400) income += inEffect.rate
+    }
+    return { date, income }
+  })
 }
 
 /**
@@ -166,10 +248,12 @@ export function fundDirection(fund, basis = 'latest') {
   return (basis === 'net' ? fund?.direction : fund?.latestDirection) || 'unchanged'
 }
 
-/** How many funds were raised, cut or unchanged on the chosen basis, and the summed annual income impact of held funds. */
+/** How many funds were raised, cut or unchanged on the chosen basis, and the summed annual income impact of held funds in dollars and percent. */
 export function summarizeChanges(funds, basis = 'latest') {
   const ok = funds.filter(f => f.status === 'ok')
-  const impacts = ok.map(f => f.incomeImpact).filter(v => v != null)
+  const withImpact = ok.filter(f => f.incomeImpact != null)
+  const impacts = withImpact.map(f => f.incomeImpact)
+  const before = withImpact.reduce((s, f) => s + (f.incomeBefore || 0), 0)
   return {
     raised: ok.filter(f => fundDirection(f, basis) === 'raised').length,
     cut: ok.filter(f => fundDirection(f, basis) === 'cut').length,
@@ -177,5 +261,73 @@ export function summarizeChanges(funds, basis = 'latest') {
     withData: ok.length,
     incomeImpact: impacts.length ? impacts.reduce((s, v) => s + v, 0) : null,
     impactCount: impacts.length,
+    // The change as a share of what those funds paid a year at the start of the period.
+    incomeImpactPct: impacts.length && before > 0 ? impacts.reduce((s, v) => s + v, 0) / before * 100 : null,
   }
+}
+
+/**
+ * How a fund's payout has moved with its price: for each regular payout in
+ * the `lookbackDays` before `end`, the % change in payout against the % change
+ * in price (the close before each ex-date) since the payout about
+ * `windowDays` earlier. A window of a few months rather than payout-to-payout
+ * lets a fund that resets its rate a month or two after NAV moves show the
+ * link, and smooths weekly noise. A window across a change in payment
+ * frequency is left out: that is a policy change, not a price response.
+ *
+ * Price falls and rises are measured separately, as the average payout move
+ * per unit of price move (payout % ÷ price %) over spans where the price
+ * moved at least `minMove`. Each span's ratio is capped at ±`cap`, so one
+ * uneven payout (a fund that pays $0.12, then $0.55, then $0.14) cannot
+ * swamp the rest, while occasional real cuts still count; trimming the
+ * extremes instead would throw those away. `down` 0.8
+ * means a 5% price drop has come with about a 4% lower payout; `up` 0.2
+ * means a 5% rise with only about 1% more. Null on a side with fewer than
+ * `minPairs` spans. Specials are left out.
+ */
+export function payoutSensitivity(events, { end, lookbackDays = 730, windowDays = 90, minPairs = 4, minMove = 0.02, cap = 2 } = {}) {
+  const from = iso(new Date(parse(end).getTime() - lookbackDays * DAY))
+  const earliest = iso(new Date(parse(from).getTime() - 2 * windowDays * DAY))
+  const payouts = regularPayouts(events).filter(p => p.close != null && p.date <= end && p.date >= earliest)
+  const sides = { down: [], up: [] }
+  for (let i = 0; i < payouts.length; i += 1) {
+    const now = payouts[i]
+    if (now.date < from) continue
+    const cutoff = iso(new Date(parse(now.date).getTime() - windowDays * DAY))
+    let j = -1
+    for (let k = i - 1; k >= 0; k -= 1) if (payouts[k].date <= cutoff) { j = k; break }
+    if (j < 0) continue
+    const then = payouts[j]
+    // A long gap (a fund that paused) is not a like-for-like window.
+    if (daysBetween(then.date, now.date) > 2 * windowDays) continue
+    // A switch in how often the fund pays (quarterly to monthly, say) is a
+    // policy change, not a response to price: leave that window out.
+    if (then.perYear !== now.perYear) continue
+    const a = then.amount, b = now.amount
+    const x = now.close / then.close - 1
+    const y = b / a - 1
+    if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) < minMove) continue
+    sides[x < 0 ? 'down' : 'up'].push(Math.max(-cap, Math.min(cap, y / x)))
+  }
+  const average = values => values.length >= minPairs ? values.reduce((s, v) => s + v, 0) / values.length : null
+  return { down: average(sides.down), up: average(sides.up), downCount: sides.down.length, upCount: sides.up.length, from }
+}
+
+/**
+ * Portfolio payout sensitivity: each held fund's down/up sensitivity weighted
+ * by its annual income on your shares (distRate × shares). `coverage` is the
+ * share of that income from funds with enough history on that side.
+ */
+export function portfolioSensitivity(funds) {
+  const held = funds.filter(f => f.status === 'ok' && f.distRate > 0 && f.shares > 0)
+  const total = held.reduce((s, f) => s + f.distRate * f.shares, 0)
+  const side = key => {
+    const known = held.filter(f => f.sensitivity?.[key] != null)
+    const weight = known.reduce((s, f) => s + f.distRate * f.shares, 0)
+    return {
+      beta: weight > 0 ? known.reduce((s, f) => s + f.sensitivity[key] * f.distRate * f.shares, 0) / weight : null,
+      income: weight, funds: known.length, coverage: total > 0 ? weight / total : null,
+    }
+  }
+  return { down: side('down'), up: side('up'), totalIncome: total }
 }

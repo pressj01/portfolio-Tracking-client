@@ -308,6 +308,7 @@ def analyze_distribution_market(market, today=None, frequency_hint=None):
     down_avg, up_avg = (mean(down) if down else None), (mean(up) if up else None)
     return {
         **provider, "status": "ok", "frequency": current_frequency, "payments_per_year": per_year,
+        "last_close": prices[last_day],
         "low": min(rates) if rates else None, "average": mean(rates) if rates else None,
         "median": median(rates) if rates else None, "high": max(rates) if rates else None,
         "latest": latest["annualized_yield"], "latest_amount": latest["amount"], "latest_date": latest["date"],
