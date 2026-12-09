@@ -261,7 +261,10 @@ class BlueOwlTechnologyDistributionTests(unittest.TestCase):
         self.assertEqual(pay_dates("2027-01"), ["2027-01-15"])
         self.assertEqual(pay_dates("2027-02"), [])
         self.assertEqual(pay_dates("2027-03"), [])
-        self.assertEqual(len(pay_dates("2027-04")), 1)
+        # Two of the four regular dates fell on a 3rd Wednesday, which used to
+        # outrank the 15th all four share and project April 21.
+        self.assertEqual(pay_dates("2027-04"), ["2027-04-15"])
+        self.assertEqual(pay_dates("2027-07"), ["2027-07-15"])
 
     def test_cycle_dates_keep_the_payment_matching_the_declared_day(self):
         history = [

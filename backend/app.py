@@ -48077,10 +48077,30 @@ def _monthly_payment_pattern_date(history, year, month):
         typical_offset = max(0, round(statistics.median(offsets) if offsets else 0))
         return _shift_business_dates(_last_business_date(year, month), -typical_offset)
 
+    typical_day = max(1, round(statistics.median(value.day for value in usable)))
+
+    def on_typical_day(value):
+        # A fixed-day payer moves to a neighbouring business day at weekends.
+        day = datetime.date(
+            value.year, value.month,
+            min(typical_day, calendar.monthrange(value.year, value.month)[1]),
+        )
+        return value in (day, _next_business_date(day), _previous_business_date(day))
+
+    day_matching_count = sum(1 for value in usable if on_typical_day(value))
+
     weekday_ordinals = [(value.weekday(), math.ceil(value.day / 7)) for value in usable]
     common_pattern = _payment_mode(weekday_ordinals)
     matching_count = weekday_ordinals.count(common_pattern) if common_pattern else 0
-    if common_pattern and matching_count >= max(2, math.ceil(len(usable) * 0.5)):
+    # A quarterly payer has only a handful of dates, so two of four landing on
+    # the same "3rd Wednesday" by chance used to beat a fund that pays on the
+    # 15th every time (OTF's 4/15 drawn as 4/21). The weekday rule now has to
+    # explain more of the history than the fixed day of month does.
+    if (
+        common_pattern
+        and matching_count >= max(2, math.ceil(len(usable) * 0.5))
+        and matching_count > day_matching_count
+    ):
         weekday, ordinal = common_pattern
         first = datetime.date(year, month, 1)
         offset = (weekday - first.weekday() + 7) % 7
@@ -48088,7 +48108,6 @@ def _monthly_payment_pattern_date(history, year, month):
         if day <= calendar.monthrange(year, month)[1]:
             return datetime.date(year, month, day)
 
-    typical_day = max(1, round(statistics.median(value.day for value in usable)))
     last_day = calendar.monthrange(year, month)[1]
     return _next_business_date(datetime.date(year, month, min(typical_day, last_day)))
 
