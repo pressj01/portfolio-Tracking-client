@@ -17,6 +17,10 @@ _SHARE_CLASS_SYMBOLS = {
     "BRKB": "BRK-B",
 }
 _SHARE_CLASS_SEPARATORS = re.compile(r"[/.\- ]")
+# A share class written with a dot or a space (BRK.B, BF.B, HEI.A, BRK B):
+# Yahoo spells it with a hyphen. Only classes A-C, so an exchange suffix such
+# as PGDC.V (TSX Venture), VOD.L (London) or SHOP.TO is left alone.
+_DOTTED_SHARE_CLASS = re.compile(r"^([A-Z]{1,5})[. ]([ABC])$")
 
 
 def accounting_symbol_for_ticker(ticker):
@@ -68,5 +72,9 @@ def yahoo_symbol_for_ticker(ticker):
     preferred = re.match(r"^([A-Z]+)-?PR([A-Z])$", symbol)
     if preferred:
         return f"{preferred.group(1)}-P{preferred.group(2)}"
+
+    share_class = _DOTTED_SHARE_CLASS.match(symbol)
+    if share_class:
+        return f"{share_class.group(1)}-{share_class.group(2)}"
 
     return symbol

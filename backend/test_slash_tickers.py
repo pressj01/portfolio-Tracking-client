@@ -39,6 +39,20 @@ class StoredSymbolTest(unittest.TestCase):
         for ticker in ("BRK.B", "BRK-B", "BRK B", "BRK-A", "BRK.A"):
             self.assertEqual(stored_symbol_for_ticker(ticker), ticker)
 
+    def test_dotted_and_spaced_share_classes_are_priced_under_yahoos_hyphen(self):
+        # Stored as written (above), but asked of Yahoo the way Yahoo spells it.
+        cases = {
+            "BRK.B": "BRK-B", "brk.a": "BRK-A", "BRK B": "BRK-B",
+            "BF.B": "BF-B", "HEI.A": "HEI-A", "LEN.B": "LEN-B",
+        }
+        for ticker, expected in cases.items():
+            self.assertEqual(yahoo_symbol_for_ticker(ticker), expected, ticker)
+
+    def test_exchange_suffixes_are_not_taken_for_share_classes(self):
+        for ticker in ("PGDC.V", "VOD.L", "SHOP.TO", "7203.T", "BTC-USD", "BRK-B", "CIM-PRB"):
+            expected = "CIM-PB" if ticker == "CIM-PRB" else ticker
+            self.assertEqual(yahoo_symbol_for_ticker(ticker), expected, ticker)
+
     def test_any_other_slash_becomes_yahoos_hyphen(self):
         self.assertEqual(stored_symbol_for_ticker("BF/B"), "BF-B")
         self.assertEqual(stored_symbol_for_ticker("LEN/B"), "LEN-B")
