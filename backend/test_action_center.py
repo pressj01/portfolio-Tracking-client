@@ -246,6 +246,53 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
         self.assertIn("META", item["detail"])
         self.assertFalse(item.get("can_complete"))
 
+    def _insert_payments(self, rows):
+        conn = self._get_connection()
+        conn.executemany(
+            """INSERT INTO dividend_payments
+               (ticker, profile_id, payment_date, amount, source)
+               VALUES (?, 1, ?, ?, ?)""",
+            rows,
+        )
+        conn.commit()
+        conn.close()
+
+    def test_estimate_inside_imported_history_is_not_awaiting_confirmation(self):
+        # The account's imports run across the projected date (real payments
+        # before and after it) yet never paid it: the position was gone.
+        pay = date.today() - timedelta(days=60)
+        self._insert_payments([
+            ("AAA", (pay - timedelta(days=5)).isoformat(), 10.0, "schwab_transactions"),
+            ("AAA", (pay + timedelta(days=9)).isoformat(), 10.0, "schwab_transactions"),
+            ("ZZZ", pay.isoformat(), 4.25, "refresh_estimate"),
+        ])
+        payload = self._action_center()
+        self.assertNotIn("estimated-dividends-unconfirmed", self._ids(payload))
+
+    def test_estimate_past_the_end_of_imported_history_still_surfaces(self):
+        # Nothing has been imported since the projected date, so the deposit
+        # may simply not be imported yet.
+        pay = date.today() - timedelta(days=4)
+        self._insert_payments([
+            ("AAA", (pay - timedelta(days=5)).isoformat(), 10.0, "schwab_transactions"),
+            ("ZZZ", pay.isoformat(), 4.25, "refresh_estimate"),
+        ])
+        payload = self._action_center()
+        item = next(item for item in payload["items"] if item["id"] == "estimated-dividends-unconfirmed")
+        self.assertIn("ZZZ", item["detail"])
+
+    def test_estimate_before_the_start_of_imported_history_still_surfaces(self):
+        # Imports only begin after the projected date, so they don't show
+        # whether it was paid.
+        pay = date.today() - timedelta(days=60)
+        self._insert_payments([
+            ("AAA", (pay + timedelta(days=9)).isoformat(), 10.0, "schwab_transactions"),
+            ("ZZZ", pay.isoformat(), 4.25, "refresh_estimate"),
+        ])
+        payload = self._action_center()
+        item = next(item for item in payload["items"] if item["id"] == "estimated-dividends-unconfirmed")
+        self.assertIn("ZZZ", item["detail"])
+
     def test_owner_view_includes_estimates_from_linked_refresh_accounts(self):
         past = (date.today() - timedelta(days=2)).isoformat()
         conn = self._get_connection()

@@ -11,8 +11,15 @@ writer deduped only on an exact (ticker, profile_id, payment_date) match, so:
 
 The result is one distribution recorded two or three times. This script clusters
 each holding's payments into distribution periods and, within a period, keeps a
-real payment over any projection and at most one projection otherwise. It only
-ever deletes ``refresh_estimate`` rows; recorded broker payments are untouched.
+real payment over any projection and at most one projection otherwise.
+
+It also removes past projections that the account's own imported history shows
+were never paid: Refresh projects a payment for every holding row with shares,
+so a stale row (a position already sold, or bought after the ex-date) leaves a
+projection that no broker payment will ever replace.
+
+It only ever deletes ``refresh_estimate`` rows; recorded broker payments are
+untouched.
 
 Usage:
     py repair_dividend_estimates.py --dry-run
@@ -22,7 +29,6 @@ Usage:
 import argparse
 import datetime
 import os
-import shutil
 import sqlite3
 import sys
 from collections import defaultdict
@@ -186,6 +192,67 @@ def find_duplicates(conn):
     return doomed, stats
 
 
+# Sources that are projections rather than recorded cash, and the coverage
+# window: mirror _DISTRIBUTION_NON_ACTUAL_SOURCES, _ESTIMATE_COVERAGE_WINDOW_DAYS
+# and _ESTIMATE_COVERAGE_SETTLE_DAYS in app.py, which the Action Center uses to
+# leave these projections out. test_dividend_estimate_dedupe.py keeps them in sync.
+NON_ACTUAL_SOURCES = ("refresh_estimate", "projection", "estimate", "estimated")
+COVERAGE_WINDOW_DAYS = 35
+COVERAGE_SETTLE_DAYS = 3
+
+
+def import_covers(actual_dates, pay):
+    """True when an account's recorded payments run across ``pay``.
+
+    ``actual_dates`` is the account's sorted real payment dates. Real payments
+    both shortly before the pay date and a few days after it mean the imported
+    history spans that date, so a projection still standing there was never
+    paid: the import would have replaced it with the real payment.
+    """
+    window = datetime.timedelta(days=COVERAGE_WINDOW_DAYS)
+    settle = datetime.timedelta(days=COVERAGE_SETTLE_DAYS)
+    has_before = any(pay - window <= d <= pay for d in actual_dates)
+    has_after = any(pay + settle <= d <= pay + window for d in actual_dates)
+    return has_before and has_after
+
+
+def find_unpaid_estimates(conn, today):
+    """Past projections the account's own imports show were never paid.
+
+    Refresh projects a payment for every holding row with shares, so a stale
+    row (the position was sold, or bought after the ex-date) leaves behind a
+    projection no broker payment will ever replace, and nothing else prunes it.
+    """
+    actual_dates = defaultdict(list)
+    estimates = []
+    for r in conn.execute(
+        "SELECT id, ticker, profile_id, payment_date, amount, source "
+        "FROM dividend_payments ORDER BY payment_date, id"
+    ):
+        d = parse_date(r["payment_date"])
+        if d is None:
+            continue
+        source = str(r["source"] or "").strip().lower()
+        if source == ESTIMATE_SOURCE:
+            if d < today:
+                estimates.append((r, d))
+        elif source not in NON_ACTUAL_SOURCES:
+            actual_dates[r["profile_id"]].append(d)
+
+    unpaid = []
+    for r, d in estimates:
+        if import_covers(actual_dates.get(r["profile_id"], ()), d):
+            unpaid.append({
+                "id": r["id"],
+                "profile_id": r["profile_id"],
+                "ticker": str(r["ticker"]).upper(),
+                "date": d.isoformat(),
+                "amount": float(r["amount"] or 0),
+                "reason": "never paid (imports cover this date)",
+            })
+    return unpaid
+
+
 def summarise(conn, doomed):
     names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM profiles")}
     by_month = defaultdict(float)
@@ -217,11 +284,15 @@ def main():
     conn = sqlite3.connect(args.db)
     conn.row_factory = sqlite3.Row
     doomed, stats = find_duplicates(conn)
+    doomed_ids = {r["id"] for r in doomed}
+    unpaid = [r for r in find_unpaid_estimates(conn, datetime.date.today()) if r["id"] not in doomed_ids]
+    doomed.extend(unpaid)
 
     total = sum(r["amount"] for r in doomed)
-    print("Found %d duplicate projected payments totalling $%.2f" % (len(doomed), total))
+    print("Found %d phantom projected payments totalling $%.2f" % (len(doomed), total))
     print("  superseded by a recorded payment: %d" % stats["superseded_by_real"])
     print("  duplicate projections:            %d" % stats["duplicate_estimates"])
+    print("  never paid (imports cover date):  %d" % len(unpaid))
     if stats["inferred_frequency"]:
         print("  holdings with frequency inferred: %d" % stats["inferred_frequency"])
     if stats["narrowed_by_observed"]:
@@ -245,8 +316,12 @@ def main():
 
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     backup = "%s.before_estimate_repair_%s" % (args.db, stamp)
+    # SQLite's backup API, not a file copy: the app runs the database in WAL
+    # mode, so recent writes can still be sitting in portfolio.db-wal.
+    target = sqlite3.connect(backup)
+    conn.backup(target)
+    target.close()
     conn.close()
-    shutil.copy2(args.db, backup)
     print("\nBacked up database to %s" % backup)
 
     conn = sqlite3.connect(args.db)

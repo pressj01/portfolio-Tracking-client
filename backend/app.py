@@ -24428,11 +24428,45 @@ def _action_center_option_followups(conn, is_agg, pids, today):
     return expired, upcoming
 
 
+_ESTIMATE_COVERAGE_WINDOW_DAYS = 35
+_ESTIMATE_COVERAGE_SETTLE_DAYS = 3
+
+
+def _broker_import_covers_pay_date(actual_dates, pay_iso):
+    """True when an account's imported payments span ``pay_iso``.
+
+    ``actual_dates`` is the sorted ISO dates of the account's real (imported)
+    payments. Real payments both shortly before the pay date and a few days
+    after it mean the imported history runs across that date, so a projection
+    still standing there was never paid rather than still on its way.
+    """
+    if not actual_dates:
+        return False
+    pay = datetime.date.fromisoformat(pay_iso)
+    window = datetime.timedelta(days=_ESTIMATE_COVERAGE_WINDOW_DAYS)
+    before_lo = (pay - window).isoformat()
+    after_lo = (pay + datetime.timedelta(days=_ESTIMATE_COVERAGE_SETTLE_DAYS)).isoformat()
+    after_hi = (pay + window).isoformat()
+    i = bisect.bisect_left(actual_dates, before_lo)
+    has_before = i < len(actual_dates) and actual_dates[i] <= pay_iso
+    j = bisect.bisect_left(actual_dates, after_lo)
+    has_after = j < len(actual_dates) and actual_dates[j] <= after_hi
+    return has_before and has_after
+
+
 def _action_center_unconfirmed_estimates(conn, pids, today):
-    """Refresh-estimate dividend rows whose pay date has already passed."""
+    """Refresh-estimate dividend rows whose pay date has already passed.
+
+    A projection whose date the account's broker imports already cover is
+    left out: the imports would have replaced it with the real payment, so
+    the broker never paid it (the position was sold before it went ex, or
+    the holding row was stale when Refresh projected it). Those are not
+    deposits waiting to be confirmed.
+    """
     if not pids:
         return []
     placeholders = ",".join("?" * len(pids))
+    non_actual = ",".join("?" * len(_DISTRIBUTION_NON_ACTUAL_SOURCES))
     try:
         rows = conn.execute(
             f"""SELECT ticker, profile_id, payment_date, amount
@@ -24441,13 +24475,29 @@ def _action_center_unconfirmed_estimates(conn, pids, today):
                    AND LOWER(COALESCE(source, '')) = 'refresh_estimate'""",
             pids,
         ).fetchall()
+        actual_rows = conn.execute(
+            f"""SELECT DISTINCT profile_id, payment_date
+                  FROM dividend_payments
+                 WHERE profile_id IN ({placeholders})
+                   AND LOWER(COALESCE(source, '')) NOT IN ({non_actual})""",
+            [*pids, *_DISTRIBUTION_NON_ACTUAL_SOURCES],
+        ).fetchall()
     except sqlite3.OperationalError:
         return []
+    actual_dates_by_pid = {}
+    for row in actual_rows:
+        iso = _action_iso_date(row["payment_date"])
+        if iso:
+            actual_dates_by_pid.setdefault(row["profile_id"], []).append(iso)
+    for dates in actual_dates_by_pid.values():
+        dates.sort()
     today_iso = today.isoformat()
     past = []
     for row in rows:
         iso = _action_iso_date(row["payment_date"])
         if iso and iso < today_iso:
+            if _broker_import_covers_pay_date(actual_dates_by_pid.get(row["profile_id"]), iso):
+                continue
             past.append({
                 "ticker": row["ticker"],
                 "profile_id": row["profile_id"],

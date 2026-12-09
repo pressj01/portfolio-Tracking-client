@@ -183,6 +183,34 @@ class DividendEstimateDedupeTest(unittest.TestCase):
         self.assertEqual(stats["duplicate_estimates"], 1)
         self.assertEqual(doomed[0]["date"], "2026-07-07")
 
+    def test_unpaid_rule_matches_app(self):
+        self.assertEqual(repair.NON_ACTUAL_SOURCES, app_module._DISTRIBUTION_NON_ACTUAL_SOURCES)
+        self.assertEqual(repair.COVERAGE_WINDOW_DAYS, app_module._ESTIMATE_COVERAGE_WINDOW_DAYS)
+        self.assertEqual(repair.COVERAGE_SETTLE_DAYS, app_module._ESTIMATE_COVERAGE_SETTLE_DAYS)
+
+    def test_repair_removes_a_projection_the_imports_show_was_never_paid(self):
+        # The account's imports run across the projected date, but the
+        # position was gone, so no real payment ever replaced it.
+        self.add_payment("AAA", "2026-03-02", 10.0, "schwab_transactions")
+        self.add_payment("AAA", "2026-03-20", 10.0, "schwab_transactions")
+        self.add_payment("ZZZ", "2026-03-10", 4.25, "refresh_estimate")
+
+        unpaid = repair.find_unpaid_estimates(self.conn, datetime.date(2026, 5, 1))
+        self.assertEqual([(r["ticker"], r["date"]) for r in unpaid], [("ZZZ", "2026-03-10")])
+
+    def test_repair_keeps_projections_outside_the_imported_history(self):
+        self.add_payment("AAA", "2026-03-02", 10.0, "schwab_transactions")
+        # Nothing imported since: the deposit may just not be imported yet.
+        self.add_payment("ZZZ", "2026-03-10", 4.25, "refresh_estimate")
+        # Before the imports begin: they can't say whether it was paid.
+        self.add_payment("YYY", "2026-01-05", 3.5, "refresh_estimate")
+        # Another account's imports say nothing about this one.
+        self.add_payment("AAA", "2026-03-20", 10.0, "schwab_transactions", profile_id=7)
+        # Not yet due.
+        self.add_payment("XXX", "2026-05-08", 2.0, "refresh_estimate")
+
+        self.assertEqual(repair.find_unpaid_estimates(self.conn, datetime.date(2026, 5, 1)), [])
+
     def test_repair_keeps_clean_history_untouched(self):
         """Twelve real monthly payments and no projections: nothing to remove."""
         self.add_holding("MO", "Q")
