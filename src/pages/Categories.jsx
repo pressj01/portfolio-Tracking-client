@@ -1140,8 +1140,10 @@ export default function Categories() {
     }))
     orderSaveChain.current = run.catch(() => {})
     return run.catch(async (e) => {
-      setError(e.message || 'Could not save the new order.')
+      // Reload first: a successful reload clears the error, which would wipe
+      // this message before anyone saw it.
       await reload({ refreshMarketData: false })
+      setError(e.message || 'Could not save the new order.')
     })
   }
 
