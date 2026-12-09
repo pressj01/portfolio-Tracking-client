@@ -1133,7 +1133,7 @@ function footerValue(key, index, totals, filteredRows) {
  * reads its saved order once, on mount, and a live component would otherwise
  * carry the previous view's order into the new view's storage key.
  */
-function HoldingsOverviewTable({ view, columns, rows, filteredRows, totals, sortKey, sortDir, onSort }) {
+function HoldingsOverviewTable({ view, columns, rows, filteredRows, totals, sortKey, sortDir, onSort, onDayChangeShown }) {
   const defaultVisible = new Set(VIEW_COLUMNS[view])
   const layout = useColumnLayout({
     storageKey: COLUMN_LAYOUT_KEY(view),
@@ -1146,6 +1146,9 @@ function HoldingsOverviewTable({ view, columns, rows, filteredRows, totals, sort
     adoptNewKeys: saved => insertMissingKeysAfter(saved, ADOPTED_COLUMNS[view] || []),
   })
   const activeColumns = layout.activeColumns
+  // The panel only polls live quotes while a Day change column is on screen.
+  const dayChangeShown = activeColumns.some(column => DAY_CHANGE_COLUMNS.includes(column.key))
+  useEffect(() => { onDayChangeShown?.(dayChangeShown) }, [dayChangeShown, onDayChangeShown])
 
   return (
     <>
@@ -1318,7 +1321,9 @@ export function CommonInfoPanel({
 
   // Today's move for every open ticker, for the Day change columns. One batched
   // request per poll; every 30 s while the regular session trades, every 5 min
-  // otherwise, and skipped while the window is hidden.
+  // otherwise, skipped while the window is hidden, and not at all unless a Day
+  // change column is showing (both start hidden).
+  const [dayChangeShown, setDayChangeShown] = useState(false)
   const [liveQuotes, setLiveQuotes] = useState({})
   const [liveQuotesStatus, setLiveQuotesStatus] = useState('loading')
   const [liveQuotesStale, setLiveQuotesStale] = useState(false)
@@ -1331,6 +1336,7 @@ export function CommonInfoPanel({
       setLiveQuotes({})
       return undefined
     }
+    if (!dayChangeShown) return undefined
     let cancelled = false
     let timer = null
     let ctrl = null
@@ -1365,7 +1371,7 @@ export function CommonInfoPanel({
       clearTimeout(timer)
       ctrl?.abort()
     }
-  }, [pf, openTickers])
+  }, [pf, openTickers, dayChangeShown])
 
   const refreshCoverage = useCallback(() => invalidateNavAssessment(), [])
 
@@ -1687,6 +1693,7 @@ export function CommonInfoPanel({
           sortKey={sortKey}
           sortDir={sortDir}
           onSort={handleSort}
+          onDayChangeShown={setDayChangeShown}
         />
       )}
 
