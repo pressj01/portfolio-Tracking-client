@@ -783,10 +783,6 @@ function ConstraintSlider({ label, value, min, max, step = 1, unit = '%', prefix
 function enrichCategoryData(categoryData, holdings = [], navCoverage = null) {
   const activeHoldings = holdings.filter(h => Number(h.quantity || 0) > 0)
   const holdingMap = Object.fromEntries(activeHoldings.map(h => [String(h.ticker || '').toUpperCase(), h]))
-  const navCoverageMap = Object.fromEntries((navCoverage?.results || []).map(row => [
-    String(row.ticker || '').toUpperCase(),
-    row,
-  ]))
   const totalValue = Number(categoryData.total_value || 0) || activeHoldings.reduce((s, h) => s + Number(h.current_value || 0), 0)
   const totalMonthlyIncome = activeHoldings.reduce((s, h) => s + Number(h.approx_monthly_income || 0), 0)
   const totalAnnualIncome = activeHoldings.reduce((s, h) => s + Number(h.estim_payment_per_year || 0), 0) || totalMonthlyIncome * 12
@@ -800,11 +796,7 @@ function enrichCategoryData(categoryData, holdings = [], navCoverage = null) {
     const value = Number(tickerRow.current_value ?? holding.current_value ?? 0)
     const monthlyIncome = Number(tickerRow.monthly_income ?? holding.approx_monthly_income ?? 0)
     const freq = tickerRow.div_frequency ?? holding.div_frequency
-    const navMeta = navCoverageMap[key] || {}
-    const navCoverageRatio = Number(navMeta.coverage_ratio)
-    const hasNavCoverageRatio = Number.isFinite(navCoverageRatio)
     const navScope = String(tickerRow.nav_erosion_scope ?? holding.nav_erosion_scope ?? 'auto').trim().toLowerCase()
-    const navCandidate = Boolean(tickerRow.nav_risk) || navScope === 'test' || Boolean(navMeta.nav_tested)
     return {
       ...tickerRow,
       classification_type: tickerRow.classification_type ?? holding.classification_type,
@@ -814,11 +806,8 @@ function enrichCategoryData(categoryData, holdings = [], navCoverage = null) {
       div_frequency: freq,
       weekly: tickerRow.weekly ?? isWeekly(freq),
       nav_erosion_scope: tickerRow.nav_erosion_scope ?? holding.nav_erosion_scope,
-      nav_candidate: navCandidate,
-      nav_coverage_ratio: hasNavCoverageRatio ? navCoverageRatio : null,
-      nav_tested: Boolean(navMeta.nav_tested),
-      nav_benchmark: navMeta.benchmark,
-      nav_risk: hasNavCoverageRatio && navCoverageRatio > 0.75,
+      // The coverage-backed NAV fields are filled in by applyNavCoverage.
+      nav_candidate: Boolean(tickerRow.nav_risk) || navScope === 'test',
       gain_or_loss_percentage: Number(tickerRow.gain_or_loss_percentage ?? holding.gain_or_loss_percentage ?? 0),
     }
   }
@@ -829,7 +818,6 @@ function enrichCategoryData(categoryData, holdings = [], navCoverage = null) {
     const catMonthlyIncome = tickers.reduce((s, t) => s + Number(t.monthly_income || 0), 0)
     const catWeeklyValue = tickers.reduce((s, t) => s + (t.weekly ? Number(t.current_value || 0) : 0), 0)
     const catWeeklyIncome = tickers.reduce((s, t) => s + (t.weekly ? Number(t.monthly_income || 0) : 0), 0)
-    const catNavRiskValue = tickers.reduce((s, t) => s + (t.nav_risk ? Number(t.current_value || 0) : 0), 0)
     const largestHoldingPct = catValue > 0 ? Math.max(0, ...tickers.map(t => Number(t.current_value || 0))) / catValue * 100 : 0
     const incomeConcentrationPct = catMonthlyIncome > 0 ? Math.max(0, ...tickers.map(t => Number(t.monthly_income || 0))) / catMonthlyIncome * 100 : 0
     const weightedGainLoss = catValue > 0
@@ -848,8 +836,6 @@ function enrichCategoryData(categoryData, holdings = [], navCoverage = null) {
       weekly_value: catWeeklyValue,
       weekly_income: catWeeklyIncome,
       weekly_value_pct: catValue > 0 ? catWeeklyValue / catValue * 100 : 0,
-      nav_risk_value_pct: catValue > 0 ? catNavRiskValue / catValue * 100 : 0,
-      nav_risk_count: tickers.filter(t => t.nav_risk).length,
       largest_holding_pct: largestHoldingPct,
       income_concentration_pct: incomeConcentrationPct,
       weighted_gain_loss_pct: weightedGainLoss,
@@ -864,7 +850,7 @@ function enrichCategoryData(categoryData, holdings = [], navCoverage = null) {
     ? categoryData.unallocated.map(enrichTicker)
     : unallocatedFromHoldings
 
-  return {
+  return applyNavCoverage({
     ...categoryData,
     categories,
     unallocated,
@@ -874,6 +860,45 @@ function enrichCategoryData(categoryData, holdings = [], navCoverage = null) {
     weekly_value: weeklyValue,
     weekly_income: weeklyIncome,
     weekly_value_pct: totalValue > 0 ? weeklyValue / totalValue * 100 : 0,
+  }, navCoverage)
+}
+
+// Fills the NAV-erosion fields (/api/portfolio-coverage) into data built by
+// enrichCategoryData. Coverage can take tens of seconds, so the page renders
+// without it (navCoverage null) and patches it in when it arrives; that patch
+// keeps any reorder made in the meantime.
+function applyNavCoverage(data, navCoverage) {
+  const navCoverageMap = Object.fromEntries((navCoverage?.results || []).map(row => [
+    String(row.ticker || '').toUpperCase(),
+    row,
+  ]))
+  const patchTicker = (ticker) => {
+    const navMeta = navCoverageMap[String(ticker.ticker || '').toUpperCase()] || {}
+    const navCoverageRatio = Number(navMeta.coverage_ratio)
+    const hasNavCoverageRatio = Number.isFinite(navCoverageRatio)
+    return {
+      ...ticker,
+      nav_candidate: Boolean(ticker.nav_candidate) || Boolean(navMeta.nav_tested),
+      nav_coverage_ratio: hasNavCoverageRatio ? navCoverageRatio : null,
+      nav_tested: Boolean(navMeta.nav_tested),
+      nav_benchmark: navMeta.benchmark,
+      nav_risk: hasNavCoverageRatio && navCoverageRatio > 0.75,
+    }
+  }
+  return {
+    ...data,
+    categories: (data.categories || []).map(cat => {
+      const tickers = (cat.tickers || []).map(patchTicker)
+      const catValue = tickers.reduce((s, t) => s + Number(t.current_value || 0), 0)
+      const catNavRiskValue = tickers.reduce((s, t) => s + (t.nav_risk ? Number(t.current_value || 0) : 0), 0)
+      return {
+        ...cat,
+        tickers,
+        nav_risk_value_pct: catValue > 0 ? catNavRiskValue / catValue * 100 : 0,
+        nav_risk_count: tickers.filter(t => t.nav_risk).length,
+      }
+    }),
+    unallocated: (data.unallocated || []).map(patchTicker),
   }
 }
 
@@ -912,6 +937,10 @@ export default function Categories() {
   const [flashId, setFlashId] = useState(null)
   const catRefs = useRef({})
   const reloadSeq = useRef(0)
+  const reloadAbort = useRef(null)
+  const coverageAbort = useRef(null)
+  const coverageSeq = useRef(0)
+  const [navCoverageLoading, setNavCoverageLoading] = useState(false)
   // How the category / sub-category cards are listed, and how the holdings
   // inside them are sorted. Both are remembered per viewer.
   const [groupOrder, setGroupOrder] = useState(() => normalizeGroupOrder(readStoredJson(GROUP_ORDER_STORAGE_KEY, null)))
@@ -932,49 +961,100 @@ export default function Categories() {
   // selection so a create/delete/assign only waits on /api/categories/data.
   const marketCache = useRef({ selection: null, holdings: [], navCoverage: null })
 
+  // Switching accounts swaps the previous account's categories for the
+  // spinner in the same render, before the effect below starts the new load,
+  // so the old account's data never sits on screen under the new selection.
+  const [shownSelection, setShownSelection] = useState(selection)
+  if (shownSelection !== selection) {
+    setShownSelection(selection)
+    setData({ categories: [], unallocated: [], total_value: 0 })
+    setError(null)
+    setLoading(true)
+  }
+
   const reload = useCallback(async ({ refreshMarketData = true } = {}) => {
     const seq = reloadSeq.current + 1
     reloadSeq.current = seq
+    // A newer load supersedes this one: cancel the older requests (the market
+    // data calls can run tens of seconds) and let the seq checks drop anything
+    // that still resolves.
+    reloadAbort.current?.abort()
+    const controller = new AbortController()
+    reloadAbort.current = controller
+    const { signal } = controller
+    // NAV coverage is the slowest call and only feeds the NAV-risk fields, so
+    // it runs on its own: the page shows as soon as categories and holdings
+    // arrive, and coverage is patched in later. Only a load that refetches
+    // market data replaces it; a category edit's reload must not cancel it.
+    const startCoverage = () => {
+      coverageAbort.current?.abort()
+      const coverageController = new AbortController()
+      coverageAbort.current = coverageController
+      coverageSeq.current += 1
+      setNavCoverageLoading(true)
+      return {
+        token: coverageSeq.current,
+        promise: pf(withSignalFormula('/api/portfolio-coverage'), { signal: coverageController.signal })
+          .then(res => (res.ok ? res.json() : null))
+          .catch(() => null),
+      }
+    }
     if (isAggregate) {
+      coverageAbort.current?.abort()
+      coverageSeq.current += 1
       setData({ categories: [], unallocated: [], total_value: 0, _selection: selection })
       setError(null)
+      setNavCoverageLoading(false)
       setLoading(false)
       return
     }
-    const cached = marketCache.current
-    const useCache = !refreshMarketData && cached.selection === selection
+    const useCache = !refreshMarketData && marketCache.current.selection === selection
+    const coverage = useCache ? null : startCoverage()
     try {
-      const [catRes, holdingsRes, navCoverageRes, ownerTargetRefRes] = await Promise.all([
-        pf('/api/categories/data'),
-        useCache ? null : pf('/api/holdings').catch(() => null),
-        useCache ? null : pf(withSignalFormula('/api/portfolio-coverage')).catch(() => null),
-        isOwnerProfile ? pf('/api/categories/owner-target-reference').catch(() => null) : Promise.resolve(null),
+      const [catRes, holdingsRes, ownerTargetRefRes] = await Promise.all([
+        pf('/api/categories/data', { signal }),
+        useCache ? null : pf('/api/holdings', { signal }).catch(() => null),
+        isOwnerProfile ? pf('/api/categories/owner-target-reference', { signal }).catch(() => null) : Promise.resolve(null),
       ])
+      if (!catRes.ok) throw new Error(`Request failed (${catRes.status})`)
       const d = await catRes.json()
       const holdings = useCache
-        ? cached.holdings
+        ? marketCache.current.holdings
         : (holdingsRes ? await holdingsRes.json() : [])
-      const navCoverage = useCache
-        ? cached.navCoverage
-        : (navCoverageRes ? await navCoverageRes.json() : null)
       const ownerTargetReference = ownerTargetRefRes ? await ownerTargetRefRes.json() : null
-      if (seq !== reloadSeq.current) return
-      const safeHoldings = Array.isArray(holdings) ? holdings : []
-      if (!useCache) marketCache.current = { selection, holdings: safeHoldings, navCoverage }
-      setData({
-        ...enrichCategoryData(d, safeHoldings, navCoverage),
-        owner_target_reference: ownerTargetReference,
-        _selection: selection,
-      })
-      setError(null)
+      // A superseded load still falls through to settle its coverage request
+      // below, since that request already replaced any earlier one.
+      if (seq === reloadSeq.current) {
+        const safeHoldings = Array.isArray(holdings) ? holdings : []
+        if (!useCache) marketCache.current = { selection, holdings: safeHoldings, navCoverage: null }
+        // Read the cache now rather than before the await: coverage may have
+        // landed while this reload was waiting.
+        setData({
+          ...enrichCategoryData(d, safeHoldings, marketCache.current.navCoverage),
+          owner_target_reference: ownerTargetReference,
+          _selection: selection,
+        })
+        setError(null)
+      }
     } catch (e) {
       if (seq === reloadSeq.current) setError('Failed to load categories')
     } finally {
       if (seq === reloadSeq.current) setLoading(false)
     }
+    if (!coverage) return
+    const navCoverage = await coverage.promise
+    if (coverage.token !== coverageSeq.current) return
+    setNavCoverageLoading(false)
+    if (marketCache.current.selection !== selection) return
+    marketCache.current = { ...marketCache.current, navCoverage }
+    setData(prev => (prev._selection === selection ? applyNavCoverage(prev, navCoverage) : prev))
   }, [pf, selection, isOwnerProfile, isAggregate])
 
   useEffect(() => { reload() }, [reload, selection])
+  useEffect(() => () => {
+    reloadAbort.current?.abort()
+    coverageAbort.current?.abort()
+  }, [])
 
   // Bring a freshly created category into view and flash it, so the create is
   // visible even though it sorts to the bottom of a long page.
@@ -1872,6 +1952,12 @@ export default function Categories() {
               <p style={{ color: 'var(--text-dim-2)', margin: '0.25rem 0 0', fontSize: '0.85rem' }}>
                 Use this to set target weights before rebalancing. Suggestions start with your current allocation, then adjust for income, concentration, weekly-payer exposure, NAV-risk flags, and the limits you set.
               </p>
+              {navCoverageLoading && (
+                <p style={{ color: 'var(--text-dim-2)', margin: '0.35rem 0 0', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span className="spinner" style={{ width: 14, height: 14 }} aria-hidden="true" />
+                  Checking NAV erosion… suggestions will update when it finishes.
+                </p>
+              )}
             </div>
             <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
               <select value={assistantMode} onChange={e => setAssistantMode(e.target.value)}>
@@ -1879,8 +1965,8 @@ export default function Categories() {
                 <option value="preserve_income">Preserve income</option>
                 <option value="reduce_drift">Reduce target drift</option>
               </select>
-              <button className="btn btn-success" onClick={() => applySuggestedTargets(false)}>Save Targets</button>
-              <button className="btn btn-primary" onClick={() => applySuggestedTargets(true)}>Save & Build Trades</button>
+              <button className="btn btn-success" onClick={() => applySuggestedTargets(false)} disabled={navCoverageLoading} title={navCoverageLoading ? 'Waiting for the NAV erosion check' : undefined}>Save Targets</button>
+              <button className="btn btn-primary" onClick={() => applySuggestedTargets(true)} disabled={navCoverageLoading} title={navCoverageLoading ? 'Waiting for the NAV erosion check' : undefined}>Save & Build Trades</button>
             </div>
           </div>
 
