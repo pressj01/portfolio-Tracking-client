@@ -55,6 +55,15 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
 - **Two special distributions a few months apart are both recognized as specials.** A fund that paid capital-gains specials close together, such as BST in September and December, had each special hide the other, so one could be treated as a regular payout. That inflated the fund's yield range on the Distribution Analyzer and showed a large raise on the new Distribution Changes tab. Both are now treated as specials.
 - **Share classes written with a dot or a space now get a price.** Tickers such as BRK.B, BF.B, HEI.A or BRK B used to find no price on Yahoo, which writes them with a hyphen (BRK-B). The app now asks Yahoo for the hyphen form wherever it fetches prices. Your stored tickers are not renamed. Exchange suffixes keep their dot, so PGDC.V (TSX Venture), VOD.L and SHOP.TO price as before.
 
+## Help
+
+- **Settings help now explains the FRED API key.** A new **FRED Economic Data (API Key)** section in Help → Settings explains:
+  - how to get a free key from FRED;
+  - how to test it and save it in **Settings → FRED Economic Data**. Testing doesn't save the key, and a key FRED rejects is never stored;
+  - what the masked saved key means, how to replace or remove it, and what to check if FRED rejects a key;
+  - which Macro Regime Dashboard features need the key: the Regime tab's FRED indicators, Risk Consensus, Macro Pulse and Liquidity. Everything else keeps working without one.
+- The opening of the Settings help now lists all of the page's cards, including the Tiingo and FRED key cards, price freshness and display currency.
+
 ## Installers
 
 - Windows PC: signed x64 `.exe` installer.
