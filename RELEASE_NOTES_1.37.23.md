@@ -1,6 +1,6 @@
 # Portfolio Tracking Client v1.37.23
 
-Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
+Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own, and the Risk Consensus tab charts the stock market above its weekly votes. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
 
 ## New: Distribution Changes tab
 
@@ -50,6 +50,22 @@ Monthly Income, Distribution Analyzer, Portfolio Income and Income Floor have a 
 
 **Holdings you no longer own** are now left out of all four tabs by default: their payments, their share of the yearly and lifetime income, and their realized gains. A note names the ones that paid in the selected year. Tick **Include holdings I no longer own**, at the right of the bar, to count them again; they then appear in the grid marked *sold*, so you can still switch them off one at a time. This replaces the "Show holdings I no longer own" box that was on Monthly Income only, and it is the same remembered setting as the DRIP Ledger's box.
 
+## New: Market chart on Risk Consensus
+
+On **Analysis → Macro Regime Dashboard → Risk Consensus**, the **Last 3 years, week by week** strip now has a chart of the stock market above the model votes, drawn on exactly the same week columns. Look straight down from any week to see what every model said then, and which ones turned before a sell-off or back near the low.
+
+- **Solid white line: S&P 500.** **Dashed blue line: equal-weight S&P 500 (RSP),** which shows how the average stock did. Both are shown as the % change since the first week on the strip, so they start together at 0%.
+- **Shaded bands: S&P 500 sell-offs of 10% or more,** from the peak to the lowest weekly close, labeled with their depth ("so far" while one is still under way). These are the same sell-offs that **Which rules have worked** scores the models against.
+- **Orange dashed line, "down 10%":** the first week the S&P 500 closed 10% below its peak. **Grey dotted line, "low":** the week of the lowest close. Both run down through every row of votes, and a tag says when they fall in the same week.
+- A **How to read it** note explains the idea: a model that turned red before the orange line got you out before the S&P 500 was down 10%, and one that turned green soon after the grey line got you back in near the low.
+- **Hover any week** on the chart or the strip to outline its column and see the date, both index levels, whether it was inside a sell-off, and every model's vote.
+
+**Every row is now explained.** Point at a row's name (marked ⓘ) for what it measures and what its colors mean. The rows have clearer names and three labeled groups:
+
+- **His 4 models, then the 2 this app adds:** Hidden Markov model and Jump model (marked *hindsight*), Market quadrant rule (ORCA-based) and Hedged HYG credit, then Scorecard and App regime (marked *in your 6 only*).
+- **Combined votes:** **His Blend (his 4 models, layered)** and **Your Consensus (all 6 models, averaged)**. Their descriptions explain how each is worked out: the Blend in layers (risk-off if Hedged HYG credit or the Jump model says so, caution if the Market quadrant rule or the Hidden Markov model does), the Consensus as an equal average with ±0.33 bands.
+- **Context, not votes, and the real-time readings the votes use:** S&P 500 stocks above their 200-day average, the weekly market quadrant, SPX dealer gamma (not collected), and the real-time Hidden Markov and Jump model readings.
+
 ## New: Day change columns
 
 The Dashboard holdings table has two new columns. They are off by default: open **Columns** in any view (Common, General, Dividends or Returns), tick them, and they appear beside Current value.
@@ -63,6 +79,7 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
 
 ## Fixes
 
+- **IQQI's weekly distributions update on their own.** When Quantify Funds has not yet posted an IQQI payout, the app now fills it in from the distributions declared on Nasdaq, IQQI's listing exchange, so the next ex-date, pay date and amount appear without waiting. A manual amount you entered for the previous week's payment no longer blocks a newly declared one: it gives way once a later payout is declared, unless you also pinned the dates.
 - **Payments whose date has passed are no longer called "projected".** Monthly Income could show orange *Projected* income in a finished month, such as November. These are estimated payments whose pay date has passed but that no import has confirmed yet, usually because that account has not been imported since; they were most likely paid. They are now labeled **Not yet imported** on Monthly Income and Income Floor, the checkbox is **Include payments not yet imported**, and a note explains them. The account's next transactions import replaces them with the broker's figures.
 - **Two special distributions a few months apart are both recognized as specials.** A fund that paid capital-gains specials close together, such as BST in September and December, had each special hide the other, so one could be treated as a regular payout. That inflated the fund's yield range on the Distribution Analyzer and showed a large raise on the new Distribution Changes tab. Both are now treated as specials.
 - **Share classes written with a dot or a space now get a price.** Tickers such as BRK.B, BF.B, HEI.A or BRK B used to find no price on Yahoo, which writes them with a hyphen (BRK-B). The app now asks Yahoo for the hyphen form wherever it fetches prices. Your stored tickers are not renamed. Exchange suffixes keep their dot, so PGDC.V (TSX Venture), VOD.L and SHOP.TO price as before.
@@ -86,6 +103,8 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
   - DRIP Ledger
 
   A new **Choosing which holdings count** section, with two screenshots, explains the include / exclude bar and **Include holdings I no longer own**. Each tab's section says how they affect it, and the Monthly Income, Distribution Analyzer, Portfolio Income and Income Floor screenshots show the bar and the new labels.
+
+- **Risk Consensus help covers the new market chart.** Help → Risk Consensus explains each line, band and tag on the chart, how to read it against the votes, the three groups of rows and what His Blend and Your Consensus mean, with a screenshot.
 
 ## Installers
 
