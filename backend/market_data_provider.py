@@ -603,6 +603,63 @@ def _assemble_frames(frames, symbols, group_by=None):
     return combined.sort_index()
 
 
+# NYSE opens 09:30 ET. Before that, yesterday's close is the latest price anyway.
+_SESSION_OPEN = (9, 30)
+
+
+def _now_et():
+    from market_calendar import eastern_now
+    return eastern_now()
+
+
+def _today_bar_due(frame, kwargs, now_et):
+    """Whether a Tiingo daily frame is missing today's session.
+
+    Tiingo's daily prices are end-of-day only, so during the session (and until
+    Tiingo publishes the close that evening) its history stops at yesterday.
+    Yahoo's daily download includes today's live bar, and every screen built on
+    "latest close vs the one before" relies on that.
+    """
+    from market_calendar import is_nyse_trading_day
+
+    if str(kwargs.get("interval") or "1d").lower() != "1d" or frame is None or frame.empty:
+        return False
+    today = pd.Timestamp(now_et.date())
+    if not is_nyse_trading_day(now_et.date()) or (now_et.hour, now_et.minute) < _SESSION_OPEN:
+        return False
+    end = kwargs.get("end")
+    if end is not None:
+        end = pd.Timestamp(end)
+        end = end.tz_localize(None) if end.tzinfo else end
+        if end.normalize() <= today:  # yfinance's end is exclusive: today was not asked for
+            return False
+    return pd.Timestamp(frame.index.max()).normalize() < today
+
+
+def _add_today_from_yahoo(frames, sources, symbols, kwargs, yahoo_fetch, now_et):
+    """Append today's bar from one batched Yahoo request for the given symbols."""
+    today = pd.Timestamp(now_et.date())
+    fetch = {key: value for key, value in kwargs.items() if key not in ("start", "end", "period")}
+    fetch.update(period="5d", interval="1d")
+    try:
+        live = yahoo_fetch(symbols, fetch)
+    except Exception:
+        return
+    for symbol, part in _split_frame(live, symbols).items():
+        index = pd.DatetimeIndex(part.index)
+        if index.tz is not None:
+            index = index.tz_localize(None)
+        part = part.set_axis(index.normalize())
+        row = part.loc[part.index == today]
+        if row.empty or row.get("Close") is None or row["Close"].isna().all():
+            continue
+        base = frames[symbol]
+        row = row.reindex(columns=base.columns)
+        row.index.name = base.index.name
+        frames[symbol] = pd.concat([base, row.iloc[-1:]])
+        sources[symbol] = "tiingo+yahoo_today"
+
+
 def _default_yahoo_fetch(symbols, kwargs):
     import yfinance as yf
     return yf.download(symbols if len(symbols) > 1 else symbols[0], **kwargs)
@@ -655,6 +712,16 @@ def download(tickers, *, yahoo_fetch: Callable | None = None, provider_override=
             sources[symbol] = "yahoo_fallback"
         for reason, count in Counter(failures.values()).items():
             _note_fallback(reason, count)
+
+    # Tiingo's daily history ends at yesterday during the session; take today's
+    # live bar from Yahoo for those symbols so "today's change" is today's.
+    try:
+        now_et = _now_et()
+        missing_today = [s for s, f in frames.items() if sources.get(s) == "tiingo" and _today_bar_due(f, kwargs, now_et)]
+    except Exception:
+        missing_today = []
+    if missing_today:
+        _add_today_from_yahoo(frames, sources, missing_today, kwargs, yahoo_fetch, now_et)
 
     result = _assemble_frames(frames, symbols, kwargs.get("group_by"))
     result.attrs["market_data_sources"] = sources

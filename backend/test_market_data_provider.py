@@ -282,6 +282,74 @@ class MarketDataProviderTests(unittest.TestCase):
         self.assertEqual(raised.exception.reason, "invalid_key")
 
 
+class TodayBarFromYahooTests(unittest.TestCase):
+    """Tiingo daily history ends at yesterday during the session; Yahoo fills today."""
+
+    def setUp(self):
+        provider.invalidate_config()
+        provider.reset_runtime_status()
+        self.config = {"requested": True, "token": "valid-token", "key_configured": True,
+                       "key_valid": True, "enabled": True, "mode": provider.TIINGO_HYBRID_MODE}
+
+    @staticmethod
+    def _et(text):
+        from market_calendar import eastern_now
+        import datetime as dt
+        naive = dt.datetime.fromisoformat(text)
+        offset = eastern_now(naive.replace(tzinfo=dt.timezone.utc)).utcoffset()
+        return naive.replace(tzinfo=dt.timezone(offset))
+
+    @staticmethod
+    def _tiingo(dates, close=100.0):
+        return [{"date": f"{d}T00:00:00.000Z", "open": close, "high": close, "low": close, "close": close,
+                 "volume": 10, "adjOpen": close, "adjHigh": close, "adjLow": close, "adjClose": close,
+                 "adjVolume": 10, "divCash": 0.0, "splitFactor": 1.0} for d in dates]
+
+    def _download(self, now, yahoo, **kwargs):
+        payload = self._tiingo(["2026-12-08", "2026-12-09"])
+        with patch.object(provider, "_load_config", return_value=self.config),              patch.object(provider.requests, "get", return_value=FakeResponse(payload=payload)),              patch.object(provider, "_now_et", return_value=self._et(now)):
+            return provider.download(["AAA", "BBB"], yahoo_fetch=yahoo, start="2026-12-01", **kwargs)
+
+    def test_session_day_adds_todays_bar_from_one_yahoo_request(self):
+        live = pd.DataFrame(
+            {("Close", "AAA"): [100.0, 97.0], ("Close", "BBB"): [100.0, 102.0],
+             ("Open", "AAA"): [100.0, 99.0], ("Open", "BBB"): [100.0, 100.5]},
+            index=pd.DatetimeIndex(["2026-12-09", "2026-12-10"], name="Date"))
+        yahoo = Mock(return_value=live)
+        frame = self._download("2026-12-10T12:30:00", yahoo)
+        yahoo.assert_called_once()
+        symbols, fetch = yahoo.call_args[0]
+        self.assertEqual(sorted(symbols), ["AAA", "BBB"])
+        self.assertEqual((fetch["period"], fetch["interval"]), ("5d", "1d"))
+        self.assertNotIn("start", fetch)
+        self.assertEqual(frame.index[-1], pd.Timestamp("2026-12-10"))
+        self.assertAlmostEqual(float(frame[("Close", "AAA")].iloc[-1]), 97.0)
+        self.assertAlmostEqual(float(frame[("Close", "BBB")].iloc[-2]), 100.0)  # Tiingo's history is kept
+        self.assertEqual(frame.attrs["market_data_sources"], {"AAA": "tiingo+yahoo_today", "BBB": "tiingo+yahoo_today"})
+
+    def test_no_yahoo_before_the_open_on_weekends_or_when_today_was_not_asked_for(self):
+        for now, extra in (("2026-12-10T09:00:00", {}),          # before 09:30 ET
+                           ("2026-12-12T12:00:00", {}),          # Saturday
+                           ("2026-12-10T12:30:00", {"end": "2026-12-10"})):  # end is exclusive
+            yahoo = Mock()
+            frame = self._download(now, yahoo, **extra)
+            yahoo.assert_not_called()
+            self.assertEqual(frame.index[-1], pd.Timestamp("2026-12-09"))
+
+    def test_yahoo_without_todays_bar_leaves_tiingo_history_alone(self):
+        stale = pd.DataFrame({("Close", "AAA"): [100.0], ("Close", "BBB"): [100.0]},
+                             index=pd.DatetimeIndex(["2026-12-09"], name="Date"))
+        frame = self._download("2026-12-10T12:30:00", Mock(return_value=stale))
+        self.assertEqual(frame.index[-1], pd.Timestamp("2026-12-09"))
+        self.assertEqual(frame.attrs["market_data_sources"], {"AAA": "tiingo", "BBB": "tiingo"})
+
+    def test_no_yahoo_once_tiingo_has_today(self):
+        yahoo = Mock()
+        with patch.object(provider, "_load_config", return_value=self.config),              patch.object(provider.requests, "get", return_value=FakeResponse(payload=self._tiingo(["2026-12-09", "2026-12-10"]))),              patch.object(provider, "_now_et", return_value=self._et("2026-12-10T18:30:00")):
+            provider.download(["AAA"], yahoo_fetch=yahoo, start="2026-12-01")
+        yahoo.assert_not_called()
+
+
 class MarketDataProviderSettingTests(unittest.TestCase):
     KEYS = (
         provider.USE_TIINGO_KEY,
