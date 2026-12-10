@@ -73,6 +73,10 @@ def test_history_models_each_payment_on_the_model_shares_by_pay_month():
     assert [y["year"] for y in history["yearly"]] == [2025, 2026]
     assert history["yearly"][0] == {"year": 2025, "actual": 50.0, "estimated": 0.0, "realized_gain": None}
     assert history["past_30_days"] == {"actual": 50.0, "estimated": 0.0}
+    breakdown = history["by_ticker"]["AAA"]
+    assert breakdown["previous_december"] == {"actual": 50.0, "estimated": 0.0}
+    assert breakdown["past_30_days"] == history["past_30_days"]
+    assert breakdown["yearly"]["2025"] == {"actual": 50.0, "estimated": 0.0, "realized_gain": None}
     assert history["model"]["pay_dates_from_records"] == ["AAA"]
     assert history["years"] == [2026, 2025]
 

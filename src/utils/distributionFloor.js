@@ -94,8 +94,8 @@ export function incomeFloorRows({ history, tickers, summary, series, taxRatePct,
     else if (floor != null && !hasRecords) status = partial ? 'In progress · no records' : 'No payment records'
     else if (floor != null && gap >= -0.005) status = hasActual && confirmed >= floor - 0.005
       ? partial ? 'Covered to date' : 'Covered'
-      : 'Covered with projections'
-    else if (floor != null) status = partial ? 'In progress' : includeEstimates && hasEstimate ? 'Shortfall with projections' : 'Recorded shortfall'
+      : 'Covered with payments not yet imported'
+    else if (floor != null) status = partial ? 'In progress' : includeEstimates && hasEstimate ? 'Shortfall with payments not yet imported' : 'Recorded shortfall'
     rows.push({ month, monthKey, partial, expenses, otherIncome, netFloor, floor, ...actual,
       estimated, confirmed, total, hasActual, hasRecords, hasEstimate, coreCoverage, totalCoverage, gap, status })
   }

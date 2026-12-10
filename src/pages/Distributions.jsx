@@ -10,11 +10,14 @@ import DistributionSortHeader from '../components/DistributionSortHeader'
 import BuilderModelSelect from '../components/BuilderModelSelect'
 import useTableSort from '../utils/useTableSort'
 import { payoutYieldSeries } from '../utils/distributionYieldChart'
+import { excludeFromHistory, excludeHoldings, exclusionCandidates, exclusionStorageKey, readExcluded, saveExcluded, soldTickers as findSoldTickers, toggleExcluded } from '../utils/distributionExclusions'
 import { formatMoney, formatMoneyDelta } from '../utils/money'
 import './Distributions.css'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const TABS = [['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'], ['portfolio', 'Portfolio Income'], ['floor', 'Income Floor'], ['drip', 'DRIP Ledger']]
+// Tabs that leave out the tickers switched off in the exclusion picker.
+const EXCLUSION_TABS = new Set(['monthly', 'analyzer', 'portfolio', 'floor'])
 const DASH = '—'
 const SHOW_SOLD_KEY = 'distributions.showSoldHoldings'
 // Testing a Builder model lasts for this app session; the chosen model is remembered.
@@ -108,6 +111,44 @@ function ModelBanner({ model }) {
   </div>
 }
 
+// Switch individual tickers' distributions off for Monthly Income, Distribution
+// Analyzer, Portfolio Income and Income Floor. Saved per portfolio or model.
+// Holdings no longer owned are left out unless "Include holdings I no longer own" is ticked.
+function ExclusionPicker({ candidates, excluded, setExcluded, unadjusted, scope, showSold, setShowSold, soldTickers, soldThisYear, year }) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const shown = candidates.filter(t => t.includes(query.trim().toUpperCase()))
+  const toggle = ticker => setExcluded(toggleExcluded(excluded, ticker))
+  return <section className="dist-exclusions" aria-label="Excluded tickers">
+    <div className="dist-exclusions-bar">
+      <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+        {open ? 'Done' : 'Include / exclude holdings'}{excluded.length ? ` (${excluded.length} off)` : ''}
+      </button>
+      {excluded.length > 0 ? <>
+        <span className="dist-source-hint">Left out of these tabs:</span>
+        {excluded.map(t => <button key={t} type="button" className="dist-chip dist-chip-off" title={`Include ${t} again`} onClick={() => toggle(t)}>{t} ×</button>)}
+        <button type="button" className="btn btn-sm" onClick={() => setExcluded([])}>Include all</button>
+      </> : <span className="dist-source-hint">{setShowSold && !showSold ? 'All holdings you own are included.' : 'All holdings are included.'}</span>}
+      {setShowSold && <label className="dist-checkbox dist-exclusions-sold"><input type="checkbox" checked={showSold} onChange={e => setShowSold(e.target.checked)} /> Include holdings I no longer own</label>}
+    </div>
+    {setShowSold && !showSold && soldThisYear.length > 0 && <p className="dist-note">Leaving out {soldThisYear.length} {soldThisYear.length === 1 ? 'holding' : 'holdings'} you no longer own that paid in {year} ({soldThisYear.join(', ')}), along with their past payments and realized gains in the yearly and lifetime totals. Tick “Include holdings I no longer own” to count {soldThisYear.length === 1 ? 'it' : 'them'}.</p>}
+    {open && <div className="dist-exclusions-panel">
+      <div className="dist-controls">
+        <label>Find ticker <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Ticker" /></label>
+        <button type="button" className="btn btn-sm" disabled={!shown.length} onClick={() => setExcluded([...new Set([...excluded, ...shown])].sort())}>Exclude {query.trim() ? 'shown' : 'all'}</button>
+        <button type="button" className="btn btn-sm" disabled={!excluded.length} onClick={() => setExcluded(excluded.filter(t => !shown.includes(t)))}>Include {query.trim() ? 'shown' : 'all'}</button>
+      </div>
+      <div className="dist-exclusions-grid">{shown.map(t => <label key={t} className={`dist-exclusion-toggle${excluded.includes(t) ? ' off' : ''}`}>
+        <input type="checkbox" checked={!excluded.includes(t)} onChange={() => toggle(t)} aria-label={`Include ${t} distributions`} /> {t}
+        {soldTickers.has(t) && <span className="dist-sold-tag" title="No account in this portfolio holds it any more">sold</span>}
+      </label>)}</div>
+      {!shown.length && <div className="dist-empty">No matching income tickers.</div>}
+      <p className="dist-note">Unticked tickers are left out of Monthly Income, Distribution Analyzer, Portfolio Income and Income Floor, including their totals and charts. Funds you add to compare on the Analyzer are always shown. The choice is saved for {scope}.</p>
+    </div>}
+    {unadjusted && <p className="dist-note">The running backend is older than this page, so lifetime, yearly and past-30-day totals still include {setShowSold && !showSold ? 'excluded tickers and holdings you no longer own' : 'excluded tickers'}. Restart the app to update them.</p>}
+  </section>
+}
+
 // Holdings that had not started trading when the selected year began.
 function LateStarterNote({ model, year }) {
   const late = model?.late_starters || []
@@ -115,9 +156,9 @@ function LateStarterNote({ model, year }) {
   return <p className="dist-note">Started trading during or after {year}: {late.map(l => `${l.ticker} (${shortDate(l.first_date)})`).join(', ')}. {late.length === 1 ? 'It pays' : 'They pay'} nothing before then, so {year} is {late.length === 1 ? 'partial or empty for it' : 'partial or empty for them'}.</p>
 }
 
-function MonthlyIncome({ history, holdings, year, setYear, includeEstimates, setIncludeEstimates, query, setQuery, showSold, setShowSold, heldTickers, model }) {
+function MonthlyIncome({ history, holdings, year, setYear, includeEstimates, setIncludeEstimates, query, setQuery, model }) {
   const confirmed = model ? 'Modeled' : 'Confirmed'
-  const { rows, totals, actual, estimated, prev, completed, elapsed, partial, hidden } = useMemo(() => {
+  const { rows, totals, actual, estimated, prev, completed, elapsed, partial } = useMemo(() => {
     const currentYear = Number(history.as_of.slice(0, 4))
     const isCurrent = history.year === currentYear
     const elapsed = isCurrent ? Number(history.as_of.slice(5, 7)) : 12
@@ -128,21 +169,16 @@ function MonthlyIncome({ history, holdings, year, setYear, includeEstimates, set
     for (const h of holdings) if (isIncomeHolding(h) && !sources.has(h.ticker)) {
       sources.set(h.ticker, { ticker: h.ticker, actual: Array(12).fill(0), estimated: Array(12).fill(0) })
     }
-    const matched = [...sources.values()].filter(r => `${r.ticker} ${descriptions.get(r.ticker) || ''}`.toUpperCase().includes(query.trim().toUpperCase()))
+    const rows = [...sources.values()].filter(r => `${r.ticker} ${descriptions.get(r.ticker) || ''}`.toUpperCase().includes(query.trim().toUpperCase()))
       .map(r => {
         const values = r.actual.map((v, i) => i >= elapsed ? null : (v || 0) + (includeEstimates ? r.estimated[i] || 0 : 0))
         return { ...r, description: descriptions.get(r.ticker), values, total: sum(values) }
       }).sort((a, b) => a.ticker.localeCompare(b.ticker))
-    // Holdings no longer owned in any account of this portfolio can be hidden;
-    // like the filter box, the totals then cover the rows shown.
-    const sold = showSold ? [] : matched.filter(r => !heldTickers.has(String(r.ticker).toUpperCase()))
-    const rows = sold.length ? matched.filter(r => !sold.includes(r)) : matched
-    const hidden = { count: sold.length, amount: sum(sold.map(r => r.total)), tickers: sold.map(r => r.ticker) }
     const monthTotals = key => MONTHS.map((_, i) => i >= elapsed ? null : sum(rows.map(r => r[key][i])))
     return { rows, totals: monthTotals('values'), actual: monthTotals('actual'), estimated: monthTotals('estimated'),
-      prev: query.trim() || hidden.count ? null : sumKnown([history.previous_december.actual, includeEstimates ? history.previous_december.estimated : null]),
-      elapsed, completed, partial: isCurrent, hidden }
-  }, [history, holdings, query, includeEstimates, showSold, heldTickers])
+      prev: query.trim() ? null : sumKnown([history.previous_december.actual, includeEstimates ? history.previous_december.estimated : null]),
+      elapsed, completed, partial: isCurrent }
+  }, [history, holdings, query, includeEstimates])
   const { sorted, sort, onSort } = useTableSort(rows, MONTHLY_COLUMNS, { key: 'total', direction: 'desc' })
   const changes = totals.map((v, i) => {
     const previous = i === 0 ? prev : totals[i - 1]
@@ -158,24 +194,22 @@ function MonthlyIncome({ history, holdings, year, setYear, includeEstimates, set
         {history.years.map(y => <option key={y} value={y}>{y}</option>)}
       </select></label>
       <label>Filter holdings <input value={query} placeholder="Ticker or fund name" onChange={e => setQuery(e.target.value)} /></label>
-      <label className="dist-checkbox"><input type="checkbox" checked={includeEstimates} onChange={e => setIncludeEstimates(e.target.checked)} /> {model ? 'Include declared, not yet paid' : 'Include recorded projections'}</label>
-      {!model && <label className="dist-checkbox"><input type="checkbox" checked={showSold} onChange={e => setShowSold(e.target.checked)} /> Show holdings I no longer own</label>}
+      <label className="dist-checkbox"><input type="checkbox" checked={includeEstimates} onChange={e => setIncludeEstimates(e.target.checked)} /> {model ? 'Include declared, not yet paid' : 'Include payments not yet imported'}</label>
     </div>
     {model && <LateStarterNote model={model} year={history.year} />}
-    {hidden.count > 0 && <p className="dist-note">Hiding {hidden.count} {hidden.count === 1 ? 'holding' : 'holdings'} you no longer own ({hidden.tickers.join(', ')}), which paid {money(hidden.amount)} in {history.year}. Totals below leave {hidden.count === 1 ? 'it' : 'them'} out; tick “Show holdings I no longer own” to include {hidden.count === 1 ? 'it' : 'them'}.</p>}
     {sum(estimated) !== 0 && <p className="dist-note">{model
       ? includeEstimates ? <>Cells marked <span className="dist-estimate-mark">est</span> include distributions already past their ex-date that have not been paid yet.</> : `${money(sum(estimated))} in distributions past their ex-date but not yet paid is excluded.`
-      : includeEstimates ? <>Cells marked <span className="dist-estimate-mark">est</span> include recorded projections awaiting broker confirmation.</> : `${money(sum(estimated))} in recorded projections is excluded. Enable them to see estimated payments, including holdings without confirmed records.`}</p>}
+      : includeEstimates ? <>Cells marked <span className="dist-estimate-mark">est</span> include estimated payments whose pay date has passed but that no import has confirmed yet, usually because the account has not been imported since. They are replaced by the broker&apos;s figures at the next transactions import.</> : `${money(sum(estimated))} in estimated payments not yet imported is excluded. Enable them to count payments made since an account's last import.`}</p>}
     {history.excluded_duplicate_estimates?.count > 0 && <p className="dist-note">Excluded {history.excluded_duplicate_estimates.count} unsupported duplicate {history.excluded_duplicate_estimates.count === 1 ? 'projection' : 'projections'} ({money(history.excluded_duplicate_estimates.amount)}) for {history.excluded_duplicate_estimates.tickers.join(', ')}. These estimates matched confirmed payments in another account but had no holding or transaction evidence in their own account.</p>}
     <div className="summary-strip">
-      <Metric label={`${history.year} ${partial ? 'YTD' : 'total'}`} value={money(total)} sub={includeEstimates ? `${money(sum(estimated))} ${model ? 'declared, not yet paid' : 'projected'}` : model ? 'Modeled payments' : 'Confirmed payment records'} color="dist-positive" />
+      <Metric label={`${history.year} ${partial ? 'YTD' : 'total'}`} value={money(total)} sub={includeEstimates ? `${money(sum(estimated))} ${model ? 'declared, not yet paid' : 'not yet imported'}` : model ? 'Modeled payments' : 'Confirmed payment records'} color="dist-positive" />
       <Metric label="Average completed month" value={money(completed ? sum(totals.slice(0, completed)) / completed : null)} sub={`${completed} completed months`} />
       <Metric label="Best completed month" value={money(best)} sub={best > 0 ? MONTHS[totals.indexOf(best)] : model ? 'No modeled income' : 'No recorded income'} />
       <Metric label={partial ? 'Current month' : 'December income'} value={money(totals[elapsed - 1])} sub={`${MONTHS[elapsed - 1]}${partial ? ' · partial' : ''}`} />
     </div>
     <Chart title="Monthly distributions" subtitle={`${model ? `Modeled payments on the ${model.name} model's shares` : 'Cash payments'} by payment date, ${history.year}.${partial ? ' The current month is partial.' : ''}`}
       data={[{ type: 'bar', name: confirmed, x: labels, y: actual, marker: { color: COLORS.actual }, hovertemplate: `%{x}<br>${confirmed}: $%{y:,.2f}<extra></extra>` },
-        ...(includeEstimates ? [{ type: 'bar', name: model ? 'Declared, unpaid' : 'Projected', x: labels, y: estimated, marker: { color: COLORS.estimate }, hovertemplate: `%{x}<br>${model ? 'Declared, unpaid' : 'Projected'}: $%{y:,.2f}<extra></extra>` }] : []),
+        ...(includeEstimates ? [{ type: 'bar', name: model ? 'Declared, unpaid' : 'Not yet imported', x: labels, y: estimated, marker: { color: COLORS.estimate }, hovertemplate: `%{x}<br>${model ? 'Declared, unpaid' : 'Paid, not yet imported (est.)'}: $%{y:,.2f}<extra></extra>` }] : []),
         { type: 'scatter', mode: 'lines+markers', name: 'Monthly total', x: labels, y: totals, line: { color: COLORS.reference, width: 2 }, hovertemplate: '%{x}<br>Total: $%{y:,.2f}<extra></extra>' }]}
       layout={{ barmode: 'stack', xaxis: { type: 'category' }, yaxis: { tickprefix: '$', rangemode: 'tozero' }, hovermode: 'x unified' }} />
     <h2>Income by holding</h2>
@@ -185,7 +219,7 @@ function MonthlyIncome({ history, holdings, year, setYear, includeEstimates, set
           const current = partial && index === elapsed
           return <DistributionSortHeader key={column.key} column={current ? { ...column, display: `${column.label}*` } : column} sort={sort} onSort={onSort} className={current ? 'dist-current' : ''} />
         })}</tr></thead>
-        <tbody>{sorted.map(r => <tr key={r.ticker}><td title={r.description || r.ticker}><strong>{r.ticker}</strong></td>{r.values.map((v, i) => <td key={i} className={partial && i === elapsed - 1 ? 'dist-current' : ''} title={r.estimated[i] ? `${money(r.actual[i])} ${confirmed.toLowerCase()} + ${money(r.estimated[i])} ${model ? 'declared, not yet paid' : 'projected'}${includeEstimates ? '' : ' (excluded)'}` : undefined}>{payoutCell(v)}{includeEstimates && i < elapsed && Boolean(r.estimated[i]) && <span className="dist-estimate-mark">est</span>}</td>)}<td className="dist-positive"><strong>{money(r.total)}</strong>{includeEstimates && r.estimated.some(v => v) && <span className="dist-estimate-mark" title={model ? 'Total includes declared payments not yet paid' : 'Total includes projected payments'}>est</span>}</td></tr>)}</tbody>
+        <tbody>{sorted.map(r => <tr key={r.ticker}><td title={r.description || r.ticker}><strong>{r.ticker}</strong></td>{r.values.map((v, i) => <td key={i} className={partial && i === elapsed - 1 ? 'dist-current' : ''} title={r.estimated[i] ? `${money(r.actual[i])} ${confirmed.toLowerCase()} + ${money(r.estimated[i])} ${model ? 'declared, not yet paid' : 'estimated, not yet imported'}${includeEstimates ? '' : ' (excluded)'}` : undefined}>{payoutCell(v)}{includeEstimates && i < elapsed && Boolean(r.estimated[i]) && <span className="dist-estimate-mark">est</span>}</td>)}<td className="dist-positive"><strong>{money(r.total)}</strong>{includeEstimates && r.estimated.some(v => v) && <span className="dist-estimate-mark" title={model ? 'Total includes declared payments not yet paid' : 'Total includes estimated payments not yet imported'}>est</span>}</td></tr>)}</tbody>
         <tfoot>
           <tr><td>Total</td>{totals.map((v, i) => <td key={i} className={partial && i === elapsed - 1 ? 'dist-current' : ''}>{money(v)}</td>)}<td>{money(total)}</td></tr>
           <tr><td>MoM change</td>{changes.map((v, i) => <td key={i} className={tone(v)}>{deltaMoney(v)}</td>)}<td>{DASH}</td></tr>
@@ -452,6 +486,7 @@ export default function Distributions() {
     try { localStorage.setItem(MODEL_ID_KEY, String(value)) } catch { /* private mode */ }
   }
   const [modelsState, setModelsState] = useState(null)
+  const [exclusionState, setExclusionState] = useState(null)
 
   useEffect(() => {
     let stale = false
@@ -467,6 +502,13 @@ export default function Distributions() {
   const sourceReady = !useModel || models != null
   const snapshotKey = `${profileQueryString}:${refresh}:${builderId ? `model:${builderId}` : 'own'}`
   const historyKey = `${snapshotKey}:${year || 'current'}`
+  const exclusionKey = exclusionStorageKey(profileQueryString, builderId)
+  // Re-read the saved list whenever the portfolio or model changes.
+  const excluded = exclusionState?.key === exclusionKey ? exclusionState.list : readExcluded(exclusionKey)
+  const setExcluded = list => {
+    saveExcluded(exclusionKey, list)
+    setExclusionState({ key: exclusionKey, list })
+  }
 
   useEffect(() => {
     if (!sourceReady) return undefined
@@ -560,6 +602,18 @@ export default function Distributions() {
   const model = activeModel && !loading && !error ? { ...currentSnapshot?.model, ...data?.model, id: activeModel.id, name: activeModel.name } : null
   const sourceName = activeModel ? activeModel.name : currentProfileName
   const viewKey = `${profileQueryString}:${builderId ? `model:${builderId}` : 'own'}`
+  const exclusionsApply = EXCLUSION_TABS.has(tab)
+  const excludedSet = new Set(excluded)
+  // Tickers with payment records that no account here holds any more; a model has none.
+  const soldTickers = model ? new Set() : findSoldTickers(data, heldTickers)
+  const hideSold = !model && !showSold
+  const soldThisYear = (data?.rows || []).map(r => String(r.ticker).toUpperCase()).filter(t => soldTickers.has(t))
+  const effectiveExcluded = hideSold ? [...new Set([...excluded, ...soldTickers])] : excluded
+  const shownData = exclusionsApply ? excludeFromHistory(data, effectiveExcluded) : data
+  const shownHoldings = exclusionsApply ? excludeHoldings(holdings, excluded) : holdings
+  const shownIncomeHoldings = exclusionsApply ? excludeHoldings(incomeHoldings, excluded) : incomeHoldings
+  // Funds added to compare stay on the Analyzer even if excluded as holdings.
+  const analyzerSymbols = symbols.filter(t => !excludedSet.has(String(t).toUpperCase()) || custom.includes(t))
 
   return <div className="page dashboard distributions-page">
     <header className="dist-page-header"><div><h1>Distributions</h1><p className="dist-note">Track payment history, compare payout yields and understand where portfolio income comes from. <strong>{sourceName}</strong>{activeModel ? ` (Portfolio Builder model saved in ${activeModel.account_name || currentProfileName})` : ''}{data ? ` · through ${data.as_of}` : ''}</p></div>
@@ -570,12 +624,14 @@ export default function Distributions() {
     {error && <div className="alert alert-error" role="alert">{error}</div>}
     {loading && <div className="dist-loading" role="status"><span className="spinner" /> {activeModel ? `Modeling ${activeModel.name}'s distributions from each fund's history…` : 'Loading portfolio distributions…'}</div>}
     {!loading && !error && data && <>
-      {tab === 'monthly' && <MonthlyIncome history={data} holdings={holdings} year={year} setYear={setYear} includeEstimates={includeEstimates} setIncludeEstimates={setIncludeEstimates} query={monthlyQuery} setQuery={setMonthlyQuery} showSold={model ? true : showSold} setShowSold={setShowSold} heldTickers={heldTickers} model={model} />}
+      {exclusionsApply && <ExclusionPicker candidates={exclusionCandidates(data, holdings, excluded, { allHoldings }).filter(t => !hideSold || !soldTickers.has(t) || excluded.includes(t))} excluded={excluded} setExcluded={setExcluded} unadjusted={Boolean(shownData?.aggregatesUnadjusted)} scope={model ? 'this model' : 'this portfolio'}
+        showSold={showSold} setShowSold={model ? null : setShowSold} soldTickers={soldTickers} soldThisYear={soldThisYear} year={data.year} />}
+      {tab === 'monthly' && <MonthlyIncome history={shownData} holdings={shownHoldings} year={year} setYear={setYear} includeEstimates={includeEstimates} setIncludeEstimates={setIncludeEstimates} query={monthlyQuery} setQuery={setMonthlyQuery} model={model} />}
       {tab === 'changes' && <DistributionChanges rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={holdings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
-      {tab === 'analyzer' && <Analyzer rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={incomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
-      {tab === 'portfolio' && <PortfolioIncome holdings={incomeHoldings} history={data} market={market} loading={loadingMarket} model={model} />}
+      {tab === 'analyzer' && <Analyzer rows={marketRowsFor(analyzerSymbols)} loading={loadingMarket} holdings={shownIncomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
+      {tab === 'portfolio' && <PortfolioIncome holdings={shownIncomeHoldings} history={shownData} market={market} loading={loadingMarket} model={model} />}
       {tab === 'drip' && <DistributionDripLedger key={viewKey} refreshKey={refresh} showSold={model ? true : showSold} setShowSold={model ? null : setShowSold} heldTickers={heldTickers} dripStatus={dripStatus} model={model} />}
-      {tab === 'floor' && <DistributionIncomeFloor key={viewKey} history={data} holdings={holdings} year={year} setYear={setYear} includeEstimates={floorIncludeEstimates} setIncludeEstimates={setFloorIncludeEstimates} model={model} />}
+      {tab === 'floor' && <DistributionIncomeFloor key={viewKey} history={shownData} holdings={shownHoldings} year={year} setYear={setYear} includeEstimates={floorIncludeEstimates} setIncludeEstimates={setFloorIncludeEstimates} model={model} />}
     </>}
   </div>
 }

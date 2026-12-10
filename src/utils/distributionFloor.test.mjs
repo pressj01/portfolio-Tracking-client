@@ -69,7 +69,7 @@ test('projections are optional and never counted in confirmed core coverage', ()
   assert.equal(feb.total, 4650)
   assert.equal(feb.coreCoverage, 3500 / 4000)
   assert.equal(feb.totalCoverage, 4650 / 4000)
-  assert.equal(feb.status, 'Covered with projections')
+  assert.equal(feb.status, 'Covered with payments not yet imported')
 })
 
 test('scheduled floor follows the actual plan schedule and can use all expenses', () => {

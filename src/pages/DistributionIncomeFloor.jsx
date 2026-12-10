@@ -24,7 +24,7 @@ const ASSIGNMENT_COLUMNS = [
 const COVERAGE_COLUMNS = [
   { key: 'month', label: 'Month', type: 'number', text: true },
   ...['core', 'satellite', 'unassigned'].map(key => ({ key, label: GROUP_LABELS[key], type: 'number', value: row => row.hasActual ? row[key] : null })),
-  { key: 'estimated', label: 'Projected', type: 'number', value: row => row.hasEstimate ? row.estimated : null },
+  { key: 'estimated', label: 'Not yet imported', type: 'number', value: row => row.hasEstimate ? row.estimated : null },
   { key: 'total', label: 'Total gross', type: 'number', value: row => row.hasRecords ? row.total : null },
   { key: 'netFloor', label: 'Net funding need', type: 'number' },
   { key: 'floor', label: 'Gross floor', type: 'number' },
@@ -64,7 +64,7 @@ function FloorChart({ rows, includeEstimates, floorMode, hasCore, modeled }) {
     ...(group === 'core' ? { text: rows.map(r => r.core > 0 && r.coreCoverage != null ? multiple(r.coreCoverage) : ''), textposition: 'inside', insidetextanchor: 'middle', textfont: { color: '#fff', size: 12 } } : {}),
     hovertemplate: `%{x}<br>${GROUP_LABELS[group]}: $%{y:,.2f}${group === 'core' ? '<br>Core coverage: %{customdata}' : ''}<extra></extra>`,
     ...(group === 'core' ? { customdata: rows.map(r => multiple(r.coreCoverage)) } : {}) }))
-  if (includeEstimates) traces.push({ type: 'bar', name: 'Recorded projections', x, y: rows.map(r => r.estimated), marker: { color: GROUP_COLORS.estimate, pattern: { shape: '/', solidity: .2 } }, hovertemplate: '%{x}<br>Projected: $%{y:,.2f}<extra></extra>' })
+  if (includeEstimates) traces.push({ type: 'bar', name: modeled ? 'Declared, unpaid' : 'Not yet imported', x, y: rows.map(r => r.estimated), marker: { color: GROUP_COLORS.estimate, pattern: { shape: '/', solidity: .2 } }, hovertemplate: `%{x}<br>${modeled ? 'Declared, unpaid' : 'Paid, not yet imported (est.)'}: $%{y:,.2f}<extra></extra>` })
   traces.push({ type: 'scatter', mode: 'markers+text', name: 'Recorded total', x, y: rows.map(r => r.hasRecords ? r.total : null),
     marker: { size: 3, color: '#aab6c5' }, text: rows.map(r => r.hasRecords ? formatMoney(r.total, { currency: 'USD', digits: 0 }) : ''), textposition: 'top center',
     textfont: { size: 12 }, customdata: rows.map(r => multiple(r.totalCoverage)), hovertemplate: '%{x}<br>Total: $%{y:,.2f}<br>Coverage: %{customdata}<extra></extra>' })
@@ -211,7 +211,7 @@ export default function DistributionIncomeFloor({ history, holdings, year, setYe
       <label>Portfolio must fund <select value={fundingMode} onChange={e => changePreferences({ fundingMode: e.target.value })}>
         <option value="net">Expenses after other income</option><option value="all">All expenses</option>
       </select></label>
-      <label className="dist-checkbox"><input type="checkbox" checked={includeEstimates} onChange={e => setIncludeEstimates(e.target.checked)} /> {model ? 'Include declared, not yet paid' : 'Include recorded projections'}</label>
+      <label className="dist-checkbox"><input type="checkbox" checked={includeEstimates} onChange={e => setIncludeEstimates(e.target.checked)} /> {model ? 'Include declared, not yet paid' : 'Include payments not yet imported'}</label>
     </div>
     {model && <p className="dist-note">Testing the {model.name} model: “confirmed” payments on this tab are the model&apos;s modeled payments (each fund&apos;s past distributions on the shares the model buys today), and projections are distributions past their ex-date that have not been paid yet. The floor comes from your own Cash Flow plan, so this shows whether the model&apos;s income would have covered it.{model.late_starters?.length > 0 ? ` ${model.late_starters.map(l => l.ticker).join(', ')} started trading during or after ${history.year}, so ${model.late_starters.length === 1 ? 'it pays' : 'they pay'} nothing before then.` : ''}</p>}
     <p className="dist-note">The floor is based on the saved <Link to="/cash-flow">Cash Flow &amp; Sustainability</Link> plan{selectedPlan?.source_plan_name ? ` (budget linked from ${selectedPlan.source_plan_name})` : ''}. Changes to the budget or tax assumptions can be made there; this tab does not change them.</p>
@@ -226,7 +226,7 @@ export default function DistributionIncomeFloor({ history, holdings, year, setYe
       {!floors.length && <div className="alert alert-warning">No scheduled expense budget is available for this comparison. Add expenses in Cash Flow &amp; Sustainability or choose another plan or floor calculation.</div>}
       <div className="summary-strip">
         <FloorCard label="Core coverage" value={multiple(lastComplete?.coreCoverage)} detail={lastComplete ? `${MONTHS[lastComplete.month - 1]} · confirmed core payments only` : 'No completed month in range'} color={coverageTone(lastComplete?.coreCoverage)} />
-        <FloorCard label="Total coverage" value={multiple(lastComplete?.totalCoverage)} detail={lastComplete ? `${MONTHS[lastComplete.month - 1]}${includeEstimates ? ' · includes projections' : ' · confirmed payments'}` : 'No completed month in range'} color={coverageTone(lastComplete?.totalCoverage)} />
+        <FloorCard label="Total coverage" value={multiple(lastComplete?.totalCoverage)} detail={lastComplete ? `${MONTHS[lastComplete.month - 1]}${includeEstimates ? ' · includes payments not yet imported' : ' · confirmed payments'}` : 'No completed month in range'} color={coverageTone(lastComplete?.totalCoverage)} />
         <FloorCard label="Completed months covered" value={completed.length ? `${coveredTotal} / ${completed.length}` : '—'} detail={completed.length ? `${coveredCore} core-only · ${completed.length - withRecords.length} without records · confirmed only` : 'No completed month with a positive floor'} />
         <FloorCard label={latest?.partial ? 'Current month to floor' : 'Latest month vs floor'} value={latest?.gap == null ? '—' : formatMoneyDelta(latest.gap)} detail={latest ? `${monthLabel(latest)} · ${latest.status}` : 'No recorded payments'} color={tone(latest?.gap)} />
       </div>
