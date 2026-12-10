@@ -1,6 +1,6 @@
 # Portfolio Tracking Client v1.37.23
 
-Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
+Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
 
 ## New: Distribution Changes tab
 
@@ -39,6 +39,17 @@ Each regular payout is compared with the regular payout before it. Special distr
 - **Annual distribution income:** below the table, what your current shares would earn in a year at the payouts in effect on each date of the period, so raises and cuts show as steps.
 - **Payout vs price:** each fund's payouts against its daily closing price, with specials marked, so you can see whether a cut followed price or NAV erosion. Each chart also states how the fund's payout has historically moved with its price. Tickers in the table are links: in By fund, clicking one opens its chart under the row; in Every change, it switches the chart below the table to that fund. You can also pick any fund from the chart's Fund list.
 
+## New: Choose which holdings count on Distributions
+
+Monthly Income, Distribution Analyzer, Portfolio Income and Income Floor have a new bar at the top that sets which holdings they count. Distribution Changes and the DRIP Ledger are not affected.
+
+- **Include / exclude holdings** opens a grid with a checkbox for every income ticker. Untick a ticker to leave its distributions out of the four tabs: their tables, charts, cards and totals, including the yearly, lifetime and past-30-day figures. **Find ticker** narrows the grid, and **Exclude all** / **Include all** act on every ticker shown.
+- Tickers you have switched off are listed on the bar. Click one to bring it back, or choose **Include all**.
+- Funds you add with **Compare other funds** on the Analyzer are always shown.
+- Your choices are saved separately for each portfolio and each Portfolio Builder model, and switching a ticker on or off is instant: the page does not reload its data.
+
+**Holdings you no longer own** are now left out of all four tabs by default: their payments, their share of the yearly and lifetime income, and their realized gains. A note names the ones that paid in the selected year. Tick **Include holdings I no longer own**, at the right of the bar, to count them again; they then appear in the grid marked *sold*, so you can still switch them off one at a time. This replaces the "Show holdings I no longer own" box that was on Monthly Income only, and it is the same remembered setting as the DRIP Ledger's box.
+
 ## New: Day change columns
 
 The Dashboard holdings table has two new columns. They are off by default: open **Columns** in any view (Common, General, Dividends or Returns), tick them, and they appear beside Current value.
@@ -52,6 +63,7 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
 
 ## Fixes
 
+- **Payments whose date has passed are no longer called "projected".** Monthly Income could show orange *Projected* income in a finished month, such as November. These are estimated payments whose pay date has passed but that no import has confirmed yet, usually because that account has not been imported since; they were most likely paid. They are now labeled **Not yet imported** on Monthly Income and Income Floor, the checkbox is **Include payments not yet imported**, and a note explains them. The account's next transactions import replaces them with the broker's figures.
 - **Two special distributions a few months apart are both recognized as specials.** A fund that paid capital-gains specials close together, such as BST in September and December, had each special hide the other, so one could be treated as a regular payout. That inflated the fund's yield range on the Distribution Analyzer and showed a large raise on the new Distribution Changes tab. Both are now treated as specials.
 - **Share classes written with a dot or a space now get a price.** Tickers such as BRK.B, BF.B, HEI.A or BRK B used to find no price on Yahoo, which writes them with a hyphen (BRK-B). The app now asks Yahoo for the hyphen form wherever it fetches prices. Your stored tickers are not renamed. Exchange suffixes keep their dot, so PGDC.V (TSX Venture), VOD.L and SHOP.TO price as before.
 
@@ -72,6 +84,8 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
   - Portfolio Income
   - Income Floor
   - DRIP Ledger
+
+  A new **Choosing which holdings count** section, with two screenshots, explains the include / exclude bar and **Include holdings I no longer own**. Each tab's section says how they affect it, and the Monthly Income, Distribution Analyzer, Portfolio Income and Income Floor screenshots show the bar and the new labels.
 
 ## Installers
 
