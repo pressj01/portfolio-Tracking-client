@@ -12,22 +12,49 @@ const VOTE_STYLE = {
 }
 const EMPTY_CELL = 'rgba(128,128,128,0.18)'
 
+// Every row of the weekly strip, with the description shown when its name is hovered.
 const HISTORY_ROWS = [
-  { key: 'hmm_full', label: 'HMM (full sample)' },
-  { key: 'jump_full', label: 'Jump model' },
-  { key: 'market_rule', label: 'Market quadrant rule', note: 'ORCA-based' },
-  { key: 'hedged_credit', label: 'Hedged HYG' },
-  { key: 'scorecard', label: 'Scorecard', extra: true },
-  { key: 'app_regime', label: 'App regime', extra: true },
-  { key: 'divider' },
-  { key: 'blend4', label: 'Blend (his 4)', bold: true },
-  { key: 'consensus', label: 'Consensus (your 6)', bold: true },
-  { key: 'divider2' },
-  { key: 'pct_above_200', label: '% above 200-day', context: true },
-  { key: 'weekly_quadrant', label: 'Weekly quadrant', context: true },
-  { key: 'dealer_gamma', label: 'SPX dealer gamma', note: 'not collected', context: true },
-  { key: 'hmm', label: 'HMM (real-time)', context: true },
-  { key: 'jump', label: 'Jump model (real-time)', context: true },
+  { key: 'hmm_full', label: 'Hidden Markov model', note: 'hindsight', group: 'his', tip: [
+    'One of his 4 models. It reads weekly S&P 500 returns, 10-year Treasury yield changes, gold returns and S&P 500 volatility, and sorts each week into a Calm-Bull state (green, risk-on), a Transitional state (purple, neutral) or a Crisis state (red, risk-off).',
+    '"Hindsight" means every week here is judged with the whole history in view, including the weeks after it, so it looks sharper than it could have been at the time. His Blend and Your Consensus use the real-time Hidden Markov model row at the bottom instead.'] },
+  { key: 'jump_full', label: 'Jump model', note: 'hindsight', group: 'his', tip: [
+    'One of his 4 models: a statistical jump model. It splits S&P 500 history into Bull stretches (green, risk-on) and Bear stretches (red, risk-off) from weekly return, volatility and downside volatility, charging a penalty for every switch so it only changes on lasting moves.',
+    'Shown with hindsight, as in his layout: each week is judged knowing what came after. His Blend and Your Consensus use the real-time Jump model row at the bottom instead.'] },
+  { key: 'market_rule', label: 'Market quadrant rule', note: 'ORCA-based', group: 'his', tip: [
+    'One of his 4 models, based on the ORCA rule. It takes the market-priced growth and inflation quadrant from the Regime Quadrants tab (momentum in SPY and XLI against TIP and IEF).',
+    'Growth-rising quadrants (Q1 Goldilocks, Q2 Reflation) are green, risk-on; growth-falling quadrants (Q3 Stagflation, Q4 Deflation) are red, risk-off, once the new quadrant has held two weeks. ORCA\'s exact inputs are not public, so this is an approximation.'] },
+  { key: 'hedged_credit', label: 'Hedged HYG credit', group: 'his', tip: [
+    'One of his 4 models: hedged high-yield credit. High-yield bonds with the interest-rate part hedged out (HYG minus 0.45 × IEF), so what is left is credit risk: whether lenders are getting nervous about companies.',
+    'Red, risk-off, when its 13-week return is below −2% two weeks running; green, risk-on, otherwise. It never votes neutral.'] },
+  { key: 'scorecard', label: 'Scorecard', extra: true, group: 'yours', tip: [
+    'In your 6 only: one of the two models this app adds; it is not in his Blend. 16 indicators in five groups (policy and liquidity, credit and stress, volatility, market structure, growth), each ranked against its own last 15 years and averaged into a 0–100 score where 100 is most risk-on.',
+    'Green at 60 or more, red at 40 or less, purple in between. It is read a week late because its FRED data is published after the week it covers.'] },
+  { key: 'app_regime', label: 'App regime', extra: true, group: 'yours', tip: [
+    'In your 6 only: the other model this app adds; it is not in his Blend. It checks the Regime Quadrants tab\'s economic-data quadrant (from FRED) against its market-priced quadrant.',
+    'Both showing growth rising is green, risk-on; both showing growth falling is red, risk-off; when they disagree it is purple, neutral (the tab\'s "Hold"). Needs a FRED key.'] },
+  { key: 'divider', label: 'Combined votes' },
+  { key: 'blend4', label: 'His Blend', note: 'his 4 models, layered', bold: true, tip: [
+    'His 4 models combined: the Blend from the reference dashboard this tab is modeled on. It uses only the four models in the top group: HMM, Jump model, Market quadrant rule and Hedged HYG, with the real-time HMM and Jump readings, not the hindsight rows.',
+    'It works in layers, not as an average: red, risk-off, if Hedged HYG or the Jump model says risk-off; otherwise purple, caution, if the Market quadrant rule says risk-off or the HMM has left its calm state; otherwise green, risk-on. Scorecard and App regime do not count in it.'] },
+  { key: 'consensus', label: 'Your Consensus', note: 'all 6 models, averaged', bold: true, tip: [
+    'All 6 models averaged: his four (Hidden Markov model, Jump model, Market quadrant rule, Hedged HYG credit) plus the two this app adds (Scorecard and App regime), using the real-time Hidden Markov and Jump readings.',
+    'Every model counts equally: risk-on is +1, neutral 0, risk-off −1, averaged over the models with a reading that week. An average of +0.33 or more is green, risk-on; −0.33 or less is red, risk-off; anything between is purple, neutral.'] },
+  { key: 'divider2', label: 'Context, not votes · and the real-time readings the votes use' },
+  { key: 'pct_above_200', label: 'S&P 500 stocks above 200-day', note: '%', context: true, tip: [
+    'Context only; not a vote. The share of S&P 500 members trading above their 200-day average price, a measure of how broad the market\'s strength is.',
+    'Green at 60% or more, purple 40–60%, red under 40%. It uses today\'s S&P 500 member list, so older weeks read healthier than they were: companies that later dropped out are not counted.'] },
+  { key: 'weekly_quadrant', label: 'Weekly market quadrant', context: true, tip: [
+    'Context only; not a vote. The market-priced quadrant from Regime Quadrants each week, without the two-week wait the Market quadrant rule uses.',
+    'Green when market-priced growth is rising (Q1 or Q2), red when it is falling (Q3 or Q4).'] },
+  { key: 'dealer_gamma', label: 'SPX dealer gamma', note: 'not collected', context: true, tip: [
+    'Not collected, so this row stays grey. His layout shows SPX dealer gamma: whether options dealers\' hedging tends to calm the market or amplify its moves.',
+    'Working it out needs the history of options open interest at every strike, which this app does not collect.'] },
+  { key: 'hmm', label: 'Hidden Markov model', note: 'real-time', context: true, tip: [
+    'The same Hidden Markov model read the way it could have been at the time: each week\'s state comes only from the weeks up to it, though the model\'s settings are fitted on the whole history.',
+    'It adds a tripwire: a risk-on reading turns purple when the chance of having left the calm state is above 10% two weeks running. This is the reading His Blend and Your Consensus actually use.'] },
+  { key: 'jump', label: 'Jump model', note: 'real-time', context: true, tip: [
+    'The same jump model read the way it could have been at the time: each week\'s Bull or Bear call comes only from the weeks up to it, though the model\'s settings are fitted on the whole history.',
+    'This is the reading His Blend and Your Consensus actually use.'] },
 ]
 
 const BLEND_NAMES = { hedged_credit: 'Hedged HYG', jump: 'Jump model', market_rule: 'Market quadrant rule (ORCA-based)', hmm: 'HMM tripwire' }
@@ -344,7 +371,7 @@ function JumpModal({ jump, onClose }) {
 
 // ─── History strip ──────────────────────────────────────────────────────────
 
-const LABEL_COL = 210
+const LABEL_COL = 240
 const MARKET_COLORS = { spx: '#e0e8f5', rsp: '#4fc3f7', band: 'rgba(255,167,38,0.16)', cross: '#ffa726', bottom: '#cfd8dc' }
 // Rows named in the hover readout, in strip order (context rows left out).
 const READOUT_ROWS = ['hmm_full', 'jump_full', 'market_rule', 'hedged_credit', 'scorecard', 'app_regime', 'blend4', 'consensus', 'hmm', 'jump']
@@ -459,7 +486,7 @@ function HoverReadout({ weeks, market, rows, hover }) {
   const val = k => market?.[k]?.[hover]
   const pct = k => (val(k) == null || base(k) == null ? null : (val(k) / base(k) - 1) * 100)
   const inSell = (market?.selloffs || []).find(e => e.peak <= w && w <= e.trough)
-  const rowLabel = Object.fromEntries(HISTORY_ROWS.map(r => [r.key, r.label]))
+  const rowLabel = Object.fromEntries(HISTORY_ROWS.map(r => [r.key, r.note && r.note !== '%' ? `${r.label} (${r.note})` : r.label]))
   return (
     <div style={{ fontSize: '0.72rem', color: 'var(--text)', minHeight: 36, padding: '4px 0', lineHeight: 1.6 }}>
       <strong>Week ending {shortDate(w)}</strong>
@@ -475,6 +502,31 @@ function HoverReadout({ weeks, market, rows, hover }) {
           </span>
         })}
       </div>
+    </div>
+  )
+}
+
+// A strip row's name; hovering or focusing it shows what the row is and how it is colored.
+function RowLabel({ row }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div style={{ position: 'relative', fontSize: '0.75rem', fontWeight: row.bold ? 800 : 400, color: row.context ? 'var(--text-dim)' : 'var(--text)' }}>
+      <span tabIndex={0} role="button" aria-describedby={open ? `tip-${row.key}` : undefined}
+        onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+        style={{ cursor: 'help', borderBottom: '1px dotted var(--text-dim-2)', outline: 'none' }}>
+        {row.label}
+        {row.note && <span style={{ fontSize: '0.64rem', color: 'var(--text-dim-2)', marginLeft: 5 }}>({row.note})</span>}
+        {row.extra && <span style={{ fontSize: '0.64rem', color: 'var(--accent)', marginLeft: 5 }}>in your 6 only</span>}
+        <span aria-hidden="true" style={{ fontSize: '0.62rem', color: 'var(--text-dim-2)', marginLeft: 4 }}>ⓘ</span>
+      </span>
+      {open && row.tip && (
+        <div id={`tip-${row.key}`} role="tooltip" style={{ position: 'absolute', left: 0, top: 'calc(100% + 4px)', zIndex: 30, width: 380,
+          background: 'var(--p-0e1525, #0e1525)', border: '1px solid var(--accent)', borderRadius: 6, padding: '8px 10px',
+          boxShadow: '0 6px 18px rgba(0,0,0,0.45)', fontSize: '0.74rem', fontWeight: 400, lineHeight: 1.5, color: 'var(--text)' }}>
+          <div style={{ fontWeight: 800, marginBottom: 4 }}>{row.label}{row.note ? ` (${row.note})` : ''}</div>
+          {row.tip.map((t, i) => <p key={i} style={{ margin: i ? '6px 0 0' : 0 }}>{t}</p>)}
+        </div>
+      )}
     </div>
   )
 }
@@ -523,26 +575,25 @@ function HistoryStrip({ history }) {
           <strong style={{ color: 'var(--text)' }}>How to read it:</strong> the chart shows how the stock market moved each week, and the colored rows
           under it show what each model said that same week. Look straight down from a shaded sell-off: a model that had turned red (risk-off) before
           the orange dashed line got you out before the S&amp;P 500 was down 10%; one that turned green (risk-on) soon after the dotted bottom line got
-          you back in near the low. The HMM (full sample) and Jump model rows use hindsight, so check them against their real-time rows at the bottom.
+          you back in near the low. The top Hidden Markov and Jump model rows use hindsight, so check them against their real-time rows at the bottom.
         </p>
         <MarketLegend />
       </>}
       <div style={{ position: 'relative' }} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         {hasMarket && <MarketChart weeks={weeks} market={market} hover={hover} />}
         {hasMarket && <div style={{ display: 'grid', gridTemplateColumns: `${LABEL_COL}px 1fr`, margin: '2px 0 6px' }}>
-          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text)' }}>Model votes, same weeks</div>
+          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text)' }}>Model votes, same weeks
+            <div style={{ fontSize: '0.64rem', fontWeight: 400, color: 'var(--text-dim-2)' }}>Point at a name for what it means</div>
+            <div style={{ fontSize: '0.64rem', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--text-dim-2)', marginTop: 6 }}>His 4 models, then the 2 this app adds</div></div>
           <div style={{ borderTop: '1px solid var(--grid-line)', alignSelf: 'center' }} />
         </div>}
         {HISTORY_ROWS.map(row => {
-          if (row.key.startsWith('divider')) return <div key={row.key} style={{ borderTop: '1px dashed var(--grid-line)', margin: '6px 0' }} />
+          if (row.key.startsWith('divider')) return <div key={row.key} style={{ borderTop: '1px dashed var(--grid-line)', margin: '6px 0 3px', paddingTop: 3,
+            fontSize: '0.64rem', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--text-dim-2)' }}>{row.label}</div>
           const vals = rows[row.key] || []
           return (
             <div key={row.key} style={{ display: 'grid', gridTemplateColumns: `${LABEL_COL}px 1fr`, alignItems: 'center', marginBottom: 3 }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: row.bold ? 800 : 400, color: row.context ? 'var(--text-dim)' : 'var(--text)' }}>
-                {row.label}
-                {row.note && <span style={{ fontSize: '0.64rem', color: 'var(--text-dim-2)', marginLeft: 5 }}>({row.note})</span>}
-                {row.extra && <span title="Counts in your 6-model consensus, not in his Blend" style={{ fontSize: '0.64rem', color: 'var(--accent)', marginLeft: 5 }}>+yours</span>}
-              </div>
+              <RowLabel row={row} />
               <div style={{ display: 'grid', gridTemplateColumns: `repeat(${n}, 1fr)`, gap: 1, height: row.bold ? 16 : 12 }}>
                 {weeks.map((w, i) => {
                   const v = vals[i]
@@ -571,8 +622,8 @@ function HistoryStrip({ history }) {
       <p style={{ fontSize: '0.7rem', color: 'var(--text-dim-2)', margin: '6px 0 0' }}>
         {hasMarket && <>Both market lines start at 0% on the first week shown, so they compare how far each moved, not their prices. A sell-off band runs from the
           S&amp;P 500&apos;s peak to its lowest weekly close; the label gives its depth. These are the same 10% sell-offs that Which rules have worked scores each model against. </>}
-        The top four rows are the models in his Blend; Scorecard and App regime (+yours) are the two you added, and the Consensus counts all six.
-        HMM and Jump rows are shown full sample like his (hindsight); both the Blend and the Consensus vote from the real-time reads, shown at the bottom.
+        The top four rows are his 4 models, combined in His Blend; Scorecard and App regime (in your 6 only) are the two this app adds, and Your Consensus averages all six.
+        The top Hidden Markov and Jump model rows are shown with hindsight, as in his layout; His Blend and Your Consensus use their real-time readings, shown at the bottom.
         Rows under the second dashed line are context, not votes. SPX dealer gamma needs options open-interest history the app does not collect.
         % above 200-day: green 60%+, purple 40-60%, red under 40% (today's S&P 500 members, so older weeks read healthier than they were).
         Weekly quadrant: green when market-priced growth is rising, red when falling.

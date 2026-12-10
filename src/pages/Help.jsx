@@ -7896,12 +7896,21 @@ function RiskConsensusHelp() {
         <p style={{ fontSize: '0.9rem', color: 'var(--text-dim-2)', marginTop: '0.5rem' }}>The market chart sits on the same week columns as the votes: look down from each shaded sell-off to see which models had already turned.</p>
       </div>
       <p style={p}>
-        <strong>The vote rows:</strong> one coloured block per week: green risk-on, purple neutral, red risk-off, grey no reading. The top rows are the four models in
-        the Blend (HMM and jump model shown full-sample, as in the reference layout), then Scorecard and App regime, then the Blend and
-        your Consensus. Below the second line are context rows that do not vote: % of S&amp;P 500 members above their 200-day (green
-        60%+, purple 40-60%, red under 40%), the weekly market quadrant, SPX dealer gamma (not collected - it needs options open-interest
-        history), and the real-time HMM and jump model readings the votes actually use. Hover a block for its week.
+        <strong>The vote rows:</strong> one coloured block per week: green risk-on, purple neutral, red risk-off, grey no reading.
+        Point at any row&apos;s name (marked ⓘ) for a description of what it measures and how it is coloured. The rows come in three groups:
       </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>His 4 models, then the 2 this app adds</strong> - Hidden Markov model and Jump model (both marked <em>hindsight</em>: shown
+          with the whole history in view, as in the reference layout), Market quadrant rule (ORCA-based) and Hedged HYG credit are his 4.
+          Scorecard and App regime are marked <em>in your 6 only</em>: this app adds them and they are not in his Blend.</li>
+        <li><strong>Combined votes</strong> - <em>His Blend</em> combines his 4 models in layers: risk-off if Hedged HYG credit or the Jump
+          model says risk-off, caution if the Market quadrant rule says risk-off or the Hidden Markov model has left its calm state, risk-on
+          otherwise. <em>Your Consensus</em> averages all 6 models equally (+1 risk-on, 0 neutral, −1 risk-off): +0.33 or more is risk-on,
+          −0.33 or less is risk-off. Both use the real-time Hidden Markov and Jump readings, not the hindsight rows.</li>
+        <li><strong>Context, not votes, and the real-time readings the votes use</strong> - S&amp;P 500 stocks above their 200-day average
+          (green 60%+, purple 40-60%, red under 40%), the weekly market quadrant, SPX dealer gamma (not collected - it needs options
+          open-interest history), and the real-time Hidden Markov and Jump model readings. Hover a block for its week.</li>
+      </ul>
 
       <h3 style={h3}>Which rules have worked</h3>
       <p style={p}>
