@@ -3443,19 +3443,101 @@ function DivCompareHelp() {
 }
 
 function DistributionsHelp() {
+  const h3 = { color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }
+  const ul = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }
+  const shot = (file, alt, caption) => (
+    <div style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
+      <img src={`./help-screenshots/distributions/${file}`} alt={alt} style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
+      <p style={{ fontSize: '0.9rem', color: 'var(--text-dim-2)', marginTop: '0.5rem' }}>{caption}</p>
+    </div>
+  )
   return (
     <div>
       <h2>Distributions</h2>
       <p style={{ marginBottom: '1rem' }}>
-        The Distributions page tracks what your holdings paid. Its tabs are <strong>Monthly Income</strong>,
-        <strong> Distribution Analyzer</strong>, <strong>Portfolio Income</strong>, <strong>Income Floor</strong> and
-        <strong> DRIP Ledger</strong>.
+        The Distributions page (Portfolio → Distributions) tracks what your holdings paid, how their payouts have changed, and
+        whether that income covers your spending. It has six tabs: <strong>Monthly Income</strong>,
+        <strong> Distribution Analyzer</strong>, <strong>Distribution Changes</strong>, <strong>Portfolio Income</strong>,
+        <strong> Income Floor</strong> and <strong>DRIP Ledger</strong>. Every tab reads the portfolio selected in the navbar,
+        or a Portfolio Builder model (see <em>Testing a Portfolio Builder model</em> below). <strong>Refresh data</strong> at
+        the top right reloads the page&apos;s data.
       </p>
+
+      <h3 style={h3}>Monthly Income</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        What your holdings paid in each month of the selected year, by payment date, from your payment records.
+      </p>
+      <ul style={ul}>
+        <li><strong>Year</strong> picks the calendar year. <strong>Filter holdings</strong> narrows the table to a ticker or fund name.</li>
+        <li><strong>Include recorded projections</strong> adds payments that are recorded but not yet confirmed by your broker. Cells that include one are marked <em>est</em>, and they show as orange <em>Projected</em> bars on the chart.</li>
+        <li><strong>Show holdings I no longer own</strong> — off by default. A note lists the hidden holdings and what they paid; the totals leave them out. The choice is shared with the DRIP Ledger and remembered.</li>
+        <li><strong>Cards</strong> — the year&apos;s total (YTD while the year is in progress), the average and best completed month, and the current month so far.</li>
+        <li><strong>Monthly distributions</strong> — a bar for each month&apos;s confirmed (and projected) payments, with a line for the monthly total.</li>
+        <li><strong>Income by holding</strong> — one row per holding with each month&apos;s payments and the year&apos;s total. Click a column heading to sort. The current month is marked with *.</li>
+      </ul>
+      {shot('distributions-monthly.png', 'Monthly Income tab with the year and filter controls, the year-to-date, average month, best month and current month cards, the Monthly distributions bar chart, and the Income by holding table', 'Monthly Income: payments by month for the selected year, with a row per holding below the chart.')}
+
+      <h3 style={h3}>Distribution Analyzer</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        How each fund&apos;s payout yield has ranged over its history, so you can see whether today&apos;s yield is high or low for that fund.
+        Annualized payout yield = cash per share ÷ the closing price before the ex-date × payments per year.
+      </p>
+      <ul style={ul}>
+        <li><strong>Compare other funds</strong> — type tickers you don&apos;t own (for example SPYI, QQQI) and choose <strong>Add</strong>. They appear in the chart and table with a <em>compare</em> tag; click a chip to remove one.</li>
+        <li><strong>Filter</strong> narrows the table to a ticker. <strong>Include non-income holdings</strong> adds holdings that pay little or nothing. <strong>Reload market data</strong> fetches the price and payout history again.</li>
+        <li><strong>Annualized payout yield range</strong> — for each fund, a line from its lowest to its highest yield, with its historical average (blue) and latest yield (orange). Up to 30 funds with the highest average yield are shown, plus any you added.</li>
+        <li><strong>All fund distributions</strong> — Frequency; Low, Average, Median, High and Latest yield; Trailing 12M yield; the average yield when the price fell and when it rose before a payout, and the difference between them; Price change; Payout trend (the latest three payments against the three before); the latest payout and ex-date; how many payouts could be priced; and the data source. Scroll the table sideways for every column.</li>
+        <li>Click a fund&apos;s ticker to chart its payout yield over time, one point per payment. Special distributions (a payout over twice the usual, or an extra one) are shown as their own points and left out of the yield range.</li>
+      </ul>
+      {shot('distributions-analyzer.png', 'Distribution Analyzer tab with the Compare other funds box, the Annualized payout yield range chart showing each fund’s range with average and latest yield, and the All fund distributions table', 'Distribution Analyzer: each fund’s historical payout yield range, with the latest yield marked in orange.')}
+
+      <h3 style={h3}>Distribution Changes</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Which funds raised or cut their payout over a period, what that did to your income, and how closely payouts have followed price.
+      </p>
+      <ul style={ul}>
+        <li><strong>Period</strong> — 30 days, 90 days, 6 months, year to date, 1 year, 3 years, or a custom range. <strong>Show</strong> all funds, or only those raised, cut or unchanged.</li>
+        <li><strong>Based on</strong> — judge each fund by its <em>latest change</em> or by its <em>net change over the period</em>. A fund cut 40% over the period and then raised 5% last week is raised on its latest change and cut on net. The filter, counts and red or green row markers all follow this choice.</li>
+        <li><strong>Ignore changes under</strong> treats small moves as unchanged (1% by default), since variable payers move a little almost every month.</li>
+        <li><strong>By fund</strong> lists one row per fund; <strong>Every change</strong> lists each raise and cut on its own, newest first. <strong>Compare other funds</strong> adds tickers you don&apos;t own, as on the Distribution Analyzer.</li>
+        <li><strong>Cards</strong> — how many funds were raised, cut and unchanged; the <em>Annual income impact</em> of the period&apos;s changes on your current shares; and <em>Payout vs price</em>: type a price move (5% by default) to see how much your distribution income has historically come down when prices fell that much, and gone up when they rose. It is measured from the last 2 years of each fund&apos;s payout changes, weighted by your income from each fund. These are historical patterns, not forecasts.</li>
+        <li><strong>The table</strong> — the current payout and ex-date, distribution rate (payout × payments per year) and current distribution %, the latest change with the payout before it, the net change over the period, the change over one year, the number of raises and cuts, and the income impact per year.</li>
+        <li>Each regular payout is compared with the regular payout before it; special distributions are left out, and a fund that changed how often it pays is compared at its annual rate. Tickers are links: in <em>By fund</em>, clicking one charts its payouts against its daily closing price under the row; in <em>Every change</em>, it switches the chart below the table to that fund. Below the table, a chart also shows your annual distribution income at the payouts in effect on each date. Your choices on this tab are remembered.</li>
+      </ul>
+      {shot('distributions-changes.png', 'Distribution Changes tab with the period, show, based on and threshold controls, the Raised, Cut, Unchanged, Annual income impact and Payout vs price cards, and the Distribution changes by fund table', 'Distribution Changes: raises and cuts over the last 90 days, their effect on annual income, and a row per fund.')}
+
+      <h3 style={h3}>Portfolio Income</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Where your income comes from today, measured against what you paid for each holding.
+      </p>
+      <ul style={ul}>
+        <li><strong>Cards</strong> — original cost basis and current value of your income holdings; <em>Trailing 12M annual income</em> (what the last year&apos;s payouts would pay on today&apos;s shares) and <em>Latest payout run rate</em> (the latest payout annualized), each with the monthly amount and yield on cost; and the income actually received in the past 30 days.</li>
+        <li><strong>Income contribution by holding</strong> — the 12 largest contributors, comparing trailing-12-month income with the latest run rate. A green bar shorter than the blue one means the payout has fallen.</li>
+        <li><strong>Income positions</strong> — cost, cost weight, shares, average price, current value, value vs cost, 12-month income and yield on cost, the latest payout, run-rate income and yields, and <em>Run rate − 12M</em>. Tick <strong>Group by portfolio category</strong> to group rows with subtotals.</li>
+        <li><strong>Recorded portfolio income &amp; realized gains</strong> — lifetime recorded income and realized gains or losses, with a row and bar for each year.</li>
+      </ul>
+      {shot('distributions-portfolio.png', 'Portfolio Income tab with the cost basis, current value, trailing 12-month income, latest payout run rate and past 30 days cards, the Income contribution by holding chart, and the Income positions table', 'Portfolio Income: trailing and run-rate income on today’s shares, with the largest contributors charted.')}
+
+      <h3 style={h3}>Income Floor</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Whether your distributions cover the monthly spending need in your <strong>Cash Flow &amp; Sustainability</strong> plan.
+        The floor comes from the saved plan; change the budget or tax assumptions there.
+      </p>
+      <ul style={ul}>
+        <li><strong>Year</strong> and <strong>From month</strong> set the months compared. <strong>Cash Flow plan</strong> picks the plan.</li>
+        <li><strong>Floor calculation</strong> — <em>Normalized monthly need</em> uses the plan&apos;s 12-month average need in today&apos;s dollars; <em>Scheduled monthly need</em> uses each month&apos;s scheduled expenses and other income.</li>
+        <li><strong>Portfolio must fund</strong> — <em>Expenses after other income</em> or <em>All expenses</em>. The floor is grossed up for the plan&apos;s portfolio tax rate.</li>
+        <li><strong>Cards</strong> — core coverage and total coverage (income ÷ floor) for the latest completed month, how many completed months were covered, and the current or latest month against the floor.</li>
+        <li><strong>Assign core &amp; satellite holdings</strong> — mark which holdings you rely on for the floor (<em>Core</em>) and which are extra (<em>Satellite</em>). Category names containing “Core” or “Satellite” are recognized automatically; your choices are saved for this portfolio.</li>
+        <li><strong>Monthly distributions vs. income floor</strong> — each month&apos;s income by group, with the floor as a dashed line. The <strong>Monthly floor coverage</strong> table lists the same figures.</li>
+        <li><strong>Income floor stress test</strong> — pick a month and a payer to see the month&apos;s income with a 50% or 100% cut to that payer, or with core holdings only.</li>
+      </ul>
+      {shot('distributions-floor.png', 'Income Floor tab with the year, plan, floor calculation and funding controls, the My income floor panel, the coverage cards, and the Monthly distributions vs. income floor chart', 'Income Floor: the monthly floor from the Cash Flow plan, coverage of it, and each month’s income against it.')}
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Testing a Portfolio Builder model</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         By default every tab reads the portfolio selected in the navbar. Tick <strong>Test a Portfolio Builder model</strong> under
-        the page title and choose a Portfolio Builder model to run all five tabs on the model instead. The list holds the models
+        the page title and choose a Portfolio Builder model to run all six tabs on the model instead. The list holds the models
         saved in every account, grouped under the account each one is saved in, so any model can be tested whichever portfolio is
         selected; the page names the account the chosen model is saved in. A banner names the model while it is being tested;
         untick the box to go back. The box resets when the app restarts; the model you chose is remembered.
@@ -3517,6 +3599,7 @@ function DistributionsHelp() {
         <li><strong>Show holdings I no longer own</strong> — off by default. Holdings that no account in the selected portfolio holds any more are hidden, and a note says how many and what they paid; the cards and totals cover the holdings shown. The same box on <strong>Monthly Income</strong> hides them from Income by holding. The choice is remembered.</li>
         <li>Owner and combined portfolios add up their accounts. Share counts are in today&apos;s units after any stock split. The current month is marked with *.</li>
       </ul>
+      {shot('distributions-drip.png', 'DRIP Ledger tab with the range, group by and filter controls, the Distributions, Reinvested, Holdings buying shares, Income from DRIP shares and Value of DRIP shares cards, and the monthly ledger grouped by holding', 'DRIP Ledger: what each holding’s distributions bought over the last 12 months, grouped by holding with subtotals.')}
     </div>
   )
 }
@@ -7042,6 +7125,16 @@ function SettingsHelp() {
         <li>Optionally choose <strong>Test key</strong>. The app asks FRED for one data point; a green message means FRED accepted the key. Testing does not save it.</li>
         <li>Choose <strong>Save FRED key</strong>. The key is checked with FRED again and saved only if FRED accepts it, so an invalid or mistyped key is never stored.</li>
       </ol>
+      <div style={{ marginTop: '1rem', marginBottom: '1rem' }}>
+        <img
+          src="./help-screenshots/settings/fred-economic-data.png"
+          alt="FRED Economic Data card in Settings with the link to get a free key, the Your FRED API key box, and the Test key and Save FRED key buttons"
+          style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }}
+        />
+        <p style={{ fontSize: '0.9rem', color: 'var(--text-dim-2)', marginTop: '0.5rem' }}>
+          The FRED Economic Data card before a key is saved. After you save one, the box shows a masked version of it and a Remove FRED key button appears.
+        </p>
+      </div>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
         <li><strong>Saved key</strong> — Once saved, the box shows a masked version of the key and the note <em>A validated key is saved on this device</em>. Leave the box blank to keep it; paste a new key and save to replace it.</li>
         <li><strong>Remove FRED key</strong> — Deletes the key from this device. FRED-backed features stop until another validated key is saved.</li>

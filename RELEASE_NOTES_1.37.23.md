@@ -62,7 +62,16 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
   - how to test it and save it in **Settings → FRED Economic Data**. Testing doesn't save the key, and a key FRED rejects is never stored;
   - what the masked saved key means, how to replace or remove it, and what to check if FRED rejects a key;
   - which Macro Regime Dashboard features need the key: the Regime tab's FRED indicators, Risk Consensus, Macro Pulse and Liquidity. Everything else keeps working without one.
+
+  The section includes a screenshot of the FRED Economic Data card.
 - The opening of the Settings help now lists all of the page's cards, including the Tiingo and FRED key cards, price freshness and display currency.
+- **Distributions help covers every tab, with a screenshot of each.** Help → Distributions used to describe only model testing and the DRIP Ledger. It now has a section for each of the six tabs, explaining their controls, cards, charts and tables:
+  - Monthly Income
+  - Distribution Analyzer
+  - Distribution Changes (new in this release)
+  - Portfolio Income
+  - Income Floor
+  - DRIP Ledger
 
 ## Installers
 
