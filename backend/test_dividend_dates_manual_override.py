@@ -351,6 +351,38 @@ class ManualDividendDatesApiTest(unittest.TestCase):
 
         self.assertIsNone(self._row()["div_manual_until"])
 
+    def test_iqqi_next_declaration_replaces_previous_manual_amount(self):
+        self._add_holding(2, ticker="IQQI")
+        res = self.client.put(
+            "/api/holdings/IQQI?profile_id=2",
+            json={"div": 0.052, "div_frequency": "W",
+                  "ex_div_date": self._mdy(self._future(-2)),
+                  "div_pay_date": self._mdy(self._future(-1))},
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(app_module._manual_dividend_override_active(
+            self._row(ticker="IQQI")["div_manual_until"]
+        ))
+
+        next_ex, next_pay = self._future(5), self._future(6)
+        declaration = {
+            "source": "Quantify Funds", "has_dividend": True, "freq": "W", "div": 0.049,
+            "ex_div_date": self._mdy(next_ex), "div_pay_date": self._mdy(next_pay),
+            "history": pd.Series([0.049], index=pd.to_datetime([next_ex])),
+        }
+        event, = self._calendar(official=declaration)
+        self.assertEqual((event["date"], event["pay_date"], event["amount"]),
+                         (next_ex.isoformat(), next_pay.isoformat(), 0.049))
+        self.assertFalse(event["amount_estimated"])
+        self.assertFalse(event["pay_estimated"])
+
+        res = self._refresh(official=declaration)
+        self.assertEqual(res.status_code, 200)
+        row = self._row(ticker="IQQI")
+        self.assertEqual((row["ex_div_date"], row["div_pay_date"], row["div"]),
+                         (self._mdy(next_ex), self._mdy(next_pay), 0.049))
+        self.assertIsNone(row["div_manual_until"])
+
     def test_frequency_lock_is_not_put_on_the_expiring_clock(self):
         # A wrong cadence is permanently wrong, so its lock has no expiry and
         # must not be released when the date pin lapses.

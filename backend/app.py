@@ -20353,6 +20353,19 @@ _QUANTIFY_BROWSER_UA = (
 )
 _QUANTIFY_LIVE_DATA_URL = "https://quantifyfunds.com/wp-json/twm/v1/data"
 _QUANTIFY_CURRENT_TICKERS = {"ISBG", "ISSB", "IQQI"}
+_IQQI_NASDAQ_DISTRIBUTIONS_URL = "https://api.nasdaq.com/api/quote/IQQI/dividends"
+_IQQI_NASDAQ_DIVIDEND_HISTORY_URL = "https://www.nasdaq.com/market-activity/etf/iqqi/dividend-history"
+
+
+def _iqqi_has_new_declaration(ticker, snapshot, saved_ex_date):
+    """Whether a verified IQQI declaration belongs to a later payout cycle."""
+    if ticker != "IQQI" or not snapshot or not snapshot.get("has_dividend"):
+        return False
+    if snapshot.get("source") not in ("Quantify Funds", "Nasdaq"):
+        return False
+    saved = _date_from_value(saved_ex_date)
+    declared = _date_from_value(snapshot.get("ex_div_date"))
+    return bool(saved and declared and declared > saved)
 
 
 def _quantify_fund_url(ticker):
@@ -20414,7 +20427,7 @@ def _quantify_live_rows(session, post_id, table_type, *, referer=None):
         payload = response.json()
     except Exception:
         return []
-    return _research_html_table_rows(payload.get("html") or "")
+    return _research_html_table_rows(payload.get("html") or "") if isinstance(payload, dict) else []
 
 
 def _quantify_label_map(rows):
@@ -20458,13 +20471,49 @@ def _quantify_page_frequency(page_html):
     }.get(match.group(1).strip().upper())
 
 
-def _fetch_quantify_distribution_snapshot(ticker):
-    """Fetch official distribution history from quantifyfunds.com/{ticker}/.
+def _quantify_distribution_entries(rows):
+    entries = {}
+    for ex_date, pay_date, amount in rows:
+        ex_ts = _parse_timestamp_value(ex_date)
+        amount_value = _safe_float(amount)
+        if (
+            ex_ts is None or amount_value is None
+            or not math.isfinite(amount_value) or amount_value <= 0
+        ):
+            continue
+        ex_ts = ex_ts.normalize()
+        pay_ts = _parse_timestamp_value(pay_date)
+        pay_ts = pay_ts.normalize() if pay_ts is not None else None
+        entries[ex_ts] = (amount_value, pay_ts if pay_ts is not None and pay_ts >= ex_ts else None)
+    return entries
 
-    New funds such as IQQI may publish the page and empty placeholder rows before
-    the first distribution. Return None in that case so Yahoo remains the
-    fallback until Quantify publishes real amounts/dates.
-    """
+
+def _fetch_iqqi_nasdaq_distributions(session):
+    """Read IQQI's declared cash distributions from its listing exchange."""
+    try:
+        response = session.get(
+            _IQQI_NASDAQ_DISTRIBUTIONS_URL,
+            params={"assetclass": "etf", "limit": 60},
+            headers={"User-Agent": _QUANTIFY_BROWSER_UA, "Accept": "application/json"},
+            timeout=6,
+        )
+        response.raise_for_status()
+        rows = response.json()["data"]["dividends"]["rows"] or []
+    except Exception:
+        return {}
+    if not isinstance(rows, list):
+        return {}
+    entries = _quantify_distribution_entries(
+        (row.get("exOrEffDate"), row.get("paymentDate"), row.get("amount"))
+        for row in rows
+        if isinstance(row, dict) and row.get("type") == "Cash"
+        and row.get("currency") in (None, "USD")
+    )
+    return {ex_date: entry for ex_date, entry in entries.items() if entry[1] is not None}
+
+
+def _fetch_quantify_distribution_snapshot(ticker):
+    """Read Quantify history and fill gaps for IQQI from Nasdaq declarations."""
     import requests
 
     ticker = (ticker or "").strip().upper()
@@ -20474,57 +20523,33 @@ def _fetch_quantify_distribution_snapshot(ticker):
 
     try:
         session = requests.Session()
-        page = session.get(fund_url, timeout=10, headers=_quantify_headers())
-        page.raise_for_status()
     except Exception:
         return None
+    try:
+        page = session.get(fund_url, timeout=10, headers=_quantify_headers())
+        page.raise_for_status()
+        page_body = page.text or ""
+    except Exception:
+        page_body = ""
 
-    page_body = page.text or ""
     post_id = _quantify_page_post_id(page_body)
-    if not post_id:
-        return None
-
     rows = _quantify_live_rows(
         session, post_id, "distribution-table", referer=fund_url
     )
-    entries = []
-    for cells in rows:
-        if len(cells) < 4 or cells[0].lower().startswith("ex date"):
-            continue
-        ex_date, _record_date, pay_date, amount = cells[:4]
-        if _quantify_placeholder_value(ex_date) or _quantify_placeholder_value(amount):
-            continue
-        ex_ts = pd.to_datetime(ex_date, format="%m/%d/%Y", errors="coerce")
-        if pd.isna(ex_ts):
-            ex_ts = pd.to_datetime(ex_date, errors="coerce")
-        pay_ts = pd.to_datetime(pay_date, format="%m/%d/%Y", errors="coerce")
-        if pd.isna(pay_ts):
-            pay_ts = pd.to_datetime(pay_date, errors="coerce")
-        if pd.isna(ex_ts):
-            continue
-        try:
-            amount_value = float(str(amount).replace("$", "").replace(",", "").strip())
-        except (TypeError, ValueError):
-            continue
-        if amount_value <= 0:
-            continue
-        ex_ts = ex_ts.normalize()
-        pay_ts = pay_ts.normalize() if not pd.isna(pay_ts) else None
-        entries.append((ex_ts, amount_value, pay_ts))
-
+    issuer_entries = _quantify_distribution_entries(
+        (cells[0], cells[2], cells[3]) for cells in rows if len(cells) >= 4
+    )
+    exchange_entries = _fetch_iqqi_nasdaq_distributions(session) if ticker == "IQQI" else {}
+    entries = {**exchange_entries, **issuer_entries}
     if not entries:
         return None
 
-    entries.sort(key=lambda item: item[0])
-    history = pd.Series(
-        [item[1] for item in entries],
-        index=pd.DatetimeIndex([item[0] for item in entries]),
-    )
-    history = history[~history.index.duplicated(keep="last")].sort_index()
-
-    pay_map = {item[0]: item[2] for item in entries if item[2] is not None}
+    history = pd.Series({ex_date: entry[0] for ex_date, entry in entries.items()}).sort_index()
     latest_ex = history.index[-1]
-    latest_pay = pay_map.get(latest_ex)
+    latest_pay = entries[latest_ex][1]
+    if latest_pay is None and latest_ex in exchange_entries:
+        latest_pay = exchange_entries[latest_ex][1]
+    latest_from_issuer = latest_ex in issuer_entries
     page_freq = _quantify_page_frequency(page_body)
 
     return {
@@ -20535,8 +20560,8 @@ def _fetch_quantify_distribution_snapshot(ticker):
         "div_pay_date": latest_pay.strftime("%m/%d/%y") if latest_pay is not None else None,
         "freq": page_freq or _infer_dividend_frequency_from_history(history) or "W",
         "history": history,
-        "source": "Quantify Funds",
-        "source_url": fund_url,
+        "source": "Quantify Funds" if latest_from_issuer else "Nasdaq",
+        "source_url": fund_url if latest_from_issuer else _IQQI_NASDAQ_DIVIDEND_HISTORY_URL,
     }
 
 
@@ -23510,7 +23535,6 @@ def refresh_market_data():
                 div_override_until,
                 refresh_date,
             )
-            div_override_expired = bool(div_override_until) and not div_override_active
             # Same treatment for a hand-typed schedule, on its own clock: the
             # entered pay date. While that payment is still ahead of us the user
             # has looked the dates up and the snapshot has not caught up yet.
@@ -23522,6 +23546,11 @@ def refresh_market_data():
             dates_override_expired = (
                 bool(dates_override_until) and not dates_override_active
             )
+            # A manual amount for the previous IQQI payment can still be in
+            # its grace period when the next weekly payout is declared.
+            if div_override_active and not dates_override_active:
+                div_override_active = not _iqqi_has_new_declaration(t, snapshot, old_exdiv)
+            div_override_expired = bool(div_override_until) and not div_override_active
             if dates_override_active:
                 # Pinned exactly the way the cadence lock above is: fold the
                 # stored values into the "new" names rather than skipping the
@@ -49207,6 +49236,8 @@ def _build_cal_events_locked(holdings=None, is_aggregate=None, profile_ids=None)
 
         official = official_snapshot_for(ticker, description)
         if official:
+            if amount_pinned and not dates_pinned:
+                amount_pinned = not _iqqi_has_new_declaration(ticker, official, ex_value)
             official_freq = (official.get("freq") or "").strip().upper()
             if official_freq and not freq_pinned:
                 freq = official_freq

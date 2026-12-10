@@ -108,7 +108,7 @@ IQQI_DAILY_NAV_HTML = """
 """
 
 
-def _session_side_effect(page_html, tables_by_type):
+def _session_side_effect(page_html, tables_by_type, nasdaq_rows=None):
     session = MagicMock()
 
     def get(url, params=None, timeout=10, headers=None):
@@ -116,6 +116,8 @@ def _session_side_effect(page_html, tables_by_type):
         if "wp-json/twm/v1/data" in url:
             table_type = params.get("type")
             return _FakeResponse(payload={"html": tables_by_type.get(table_type, "")})
+        if "api.nasdaq.com" in url:
+            return _FakeResponse(payload={"data": {"dividends": {"rows": nasdaq_rows}}})
         return _FakeResponse(text=page_html)
 
     session.get.side_effect = get
@@ -174,6 +176,51 @@ class QuantifyDistributionTests(unittest.TestCase):
         )
 
         self.assertIsNone(_fetch_quantify_distribution_snapshot("IQQI"))
+
+    @patch("requests.Session")
+    def test_iqqi_reads_nasdaq_declaration_while_issuer_table_is_empty(self, session_cls):
+        session_cls.return_value = _session_side_effect(
+            IQQI_PAGE,
+            {"distribution-table": IQQI_DISTRIBUTION_HTML},
+            nasdaq_rows=[{
+                "exOrEffDate": "12/10/2026", "paymentDate": "12/11/2026",
+                "amount": "$0.052", "type": "Cash", "currency": "USD",
+            }],
+        )
+
+        snapshot = _fetch_quantify_distribution_snapshot("IQQI")
+        self.assertEqual(snapshot["source"], "Nasdaq")
+        self.assertEqual(snapshot["freq"], "W")
+        self.assertEqual(snapshot["div"], 0.052)
+        self.assertEqual(snapshot["ex_div_date"], "12/10/26")
+        self.assertEqual(snapshot["div_pay_date"], "12/11/26")
+
+    @patch("requests.Session")
+    def test_iqqi_uses_issuer_for_matching_date_and_keeps_newer_exchange_row(self, session_cls):
+        issuer_table = """
+        <table><tr><td>12/10/2026</td><td>12/10/2026</td><td>12/11/2026</td><td>0.052</td></tr></table>
+        """
+        exchange_rows = [{
+            "exOrEffDate": "12/10/2026", "paymentDate": "12/11/2026",
+            "amount": "$0.05", "type": "Cash", "currency": "USD",
+        }]
+        session_cls.return_value = _session_side_effect(
+            IQQI_PAGE, {"distribution-table": issuer_table}, nasdaq_rows=exchange_rows,
+        )
+
+        snapshot = _fetch_quantify_distribution_snapshot("IQQI")
+        self.assertEqual(snapshot["source"], "Quantify Funds")
+        self.assertEqual(snapshot["div"], 0.052)
+
+        exchange_rows.insert(0, {
+            "exOrEffDate": "12/17/2026", "paymentDate": "12/18/2026",
+            "amount": "$0.049", "type": "Cash", "currency": "USD",
+        })
+        snapshot = _fetch_quantify_distribution_snapshot("IQQI")
+        self.assertEqual(snapshot["source"], "Nasdaq")
+        self.assertEqual(snapshot["ex_div_date"], "12/17/26")
+        self.assertEqual(snapshot["div_pay_date"], "12/18/26")
+        self.assertEqual(snapshot["history"].to_list(), [0.052, 0.049])
 
     @patch("requests.Session")
     def test_official_snapshot_falls_back_when_quantify_has_no_distributions(
