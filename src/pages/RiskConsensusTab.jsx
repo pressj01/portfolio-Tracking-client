@@ -344,9 +344,146 @@ function JumpModal({ jump, onClose }) {
 
 // ─── History strip ──────────────────────────────────────────────────────────
 
+const LABEL_COL = 210
+const MARKET_COLORS = { spx: '#e0e8f5', rsp: '#4fc3f7', band: 'rgba(255,167,38,0.16)', cross: '#ffa726', bottom: '#cfd8dc' }
+// Rows named in the hover readout, in strip order (context rows left out).
+const READOUT_ROWS = ['hmm_full', 'jump_full', 'market_rule', 'hedged_credit', 'scorecard', 'app_regime', 'blend4', 'consensus', 'hmm', 'jump']
+const shortDate = iso => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+const fmtPct = v => v == null ? '--' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
+
+// Index of a sell-off date on the strip; dates before the strip map to -1.
+function weekIndex(weeks, iso) {
+  const i = weeks.indexOf(iso)
+  if (i >= 0) return i
+  return iso < weeks[0] ? -1 : weeks.findIndex(w => w >= iso)
+}
+
+// A tick step that gives about four to six labels across the range.
+function tickStep(range) {
+  const steps = [2, 5, 10, 20, 25, 50, 100]
+  return steps.find(s => range / s <= 6) || 100
+}
+
+// The S&P 500 and equal-weight S&P 500, week by week on the same columns as the
+// votes below, with the S&P 500's 10%+ sell-offs shaded.
+function MarketChart({ weeks, market, hover }) {
+  const n = weeks.length
+  const series = useMemo(() => {
+    const change = vals => {
+      const base = vals.find(v => v != null)
+      return vals.map(v => (v == null || base == null ? null : (v / base - 1) * 100))
+    }
+    return { spx: change(market.spx || []), rsp: change(market.rsp || []) }
+  }, [market])
+  const all = [...series.spx, ...series.rsp].filter(v => v != null)
+  if (!all.length) return null
+  const step = tickStep(Math.max(...all) - Math.min(...all) || 10)
+  const lo = Math.floor(Math.min(0, ...all) / step) * step
+  const hi = Math.ceil(Math.max(0, ...all) / step) * step
+  const y = v => 100 - ((v - lo) / (hi - lo)) * 100
+  const ticks = []
+  for (let t = lo; t <= hi + 1e-9; t += step) ticks.push(t)
+  const path = vals => vals.map((v, i) => (v == null ? null : `${i + 0.5},${y(v).toFixed(2)}`)).filter(Boolean).join(' ')
+  const bands = (market.selloffs || []).map(e => ({ ...e, p: weekIndex(weeks, e.peak), c: weekIndex(weeks, e.cross), t: weekIndex(weeks, e.trough) }))
+  const height = 170
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: `${LABEL_COL}px 1fr`, marginBottom: 4 }}>
+      <div style={{ position: 'relative', height, paddingRight: 8 }}>
+        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text)' }}>Market, week by week</div>
+        <div style={{ fontSize: '0.66rem', color: 'var(--text-dim-2)', lineHeight: 1.35, marginTop: 2, maxWidth: 150 }}>
+          Weekly close, % change since {shortDate(weeks[0])}
+        </div>
+        {ticks.map(t => (
+          <span key={t} style={{ position: 'absolute', right: 8, top: `calc(${(y(t) / 100) * height}px - 7px)`, fontSize: '0.66rem',
+            color: t === 0 ? 'var(--text-dim)' : 'var(--text-dim-2)' }}>{fmtPct(t).replace('.0', '')}</span>
+        ))}
+      </div>
+      <div style={{ position: 'relative', height }}>
+        <svg viewBox={`0 0 ${n} 100`} preserveAspectRatio="none" width="100%" height={height} role="img"
+          aria-label="Line chart of the S&P 500 and the equal-weight S&P 500, as percent change over the three years shown, with 10% or larger S&P 500 sell-offs shaded"
+          style={{ display: 'block', overflow: 'visible' }}>
+          {bands.map(b => (
+            <rect key={b.peak} x={Math.max(b.p, 0)} width={Math.max(b.t - Math.max(b.p, 0) + 1, 1)} y={0} height={100} fill={MARKET_COLORS.band} />
+          ))}
+          {ticks.map(t => (
+            <line key={t} x1={0} x2={n} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'rgba(255,255,255,0.35)' : 'var(--grid-line)'}
+              strokeDasharray={t === 0 ? '' : '2 3'} vectorEffect="non-scaling-stroke" strokeWidth={1} />
+          ))}
+          <polyline points={path(series.rsp)} fill="none" stroke={MARKET_COLORS.rsp} strokeWidth={1.6} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />
+          <polyline points={path(series.spx)} fill="none" stroke={MARKET_COLORS.spx} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+        </svg>
+        {bands.map(b => {
+          // Near the right edge, hang the labels to the left of their spot so they stay on the chart.
+          const at = (i, extra = {}) => {
+            const pct = ((i + 0.5) / n) * 100
+            return pct > 80 ? { right: `${100 - pct}%`, ...extra } : { left: `${pct}%`, ...extra }
+          }
+          const tag = { position: 'absolute', fontSize: '0.64rem', fontWeight: 700, background: 'rgba(14,21,37,0.8)', padding: '0 3px', borderRadius: 3, whiteSpace: 'nowrap' }
+          const same = b.c === b.t
+          const start = (Math.max(b.p, 0) / n) * 100
+          return <React.Fragment key={`l-${b.peak}`}>
+            <span title={`S&P 500 sell-off: peak ${shortDate(b.peak)}, first closed 10% below it ${shortDate(b.cross)}, ${b.ongoing ? 'lowest close so far' : 'lowest close'} ${shortDate(b.trough)}`}
+              style={{ ...tag, top: 2, color: MARKET_COLORS.cross, ...(start > 80 ? { right: `${100 - ((b.t + 1) / n) * 100}%` } : { left: `${start}%` }) }}>
+              S&amp;P 500 sell-off {b.depth}%{b.ongoing ? ' so far' : ''}{b.p < 0 ? ' (began earlier)' : ''}
+            </span>
+            {b.c >= 0 && <span style={{ ...tag, bottom: same ? 2 : 16, color: MARKET_COLORS.cross, ...at(b.c) }}>{same ? (b.ongoing ? 'down 10% & low so far, same week' : 'down 10% & low, same week') : 'down 10%'}</span>}
+            {!same && b.t >= 0 && <span style={{ ...tag, bottom: 2, color: MARKET_COLORS.bottom, ...at(b.t) }}>{b.ongoing ? 'low so far' : 'low'}</span>}
+          </React.Fragment>
+        })}
+      </div>
+    </div>
+  )
+}
+
+function MarketLegend() {
+  const item = (swatch, text) => <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{swatch}{text}</span>
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: '0.72rem', color: 'var(--text-dim)', margin: '2px 0 8px' }}>
+      {item(<span style={{ width: 18, height: 0, borderTop: `2px solid ${MARKET_COLORS.spx}` }} />, 'S&P 500 (^GSPC)')}
+      {item(<span style={{ width: 18, height: 0, borderTop: `2px dashed ${MARKET_COLORS.rsp}` }} />, 'Equal-weight S&P 500 (RSP)')}
+      {item(<span style={{ width: 14, height: 10, background: MARKET_COLORS.band, border: '1px solid rgba(255,167,38,0.4)' }} />, 'S&P 500 sell-off of 10% or more, peak to bottom')}
+      {item(<span style={{ width: 0, height: 12, borderLeft: `2px dashed ${MARKET_COLORS.cross}` }} />, 'week the S&P 500 first closed 10% below its peak')}
+      {item(<span style={{ width: 0, height: 12, borderLeft: `2px dotted ${MARKET_COLORS.bottom}` }} />, 'week of the bottom')}
+    </div>
+  )
+}
+
+function HoverReadout({ weeks, market, rows, hover }) {
+  const base = v => (market?.[v] || []).find(x => x != null)
+  if (hover == null) {
+    return <div style={{ fontSize: '0.72rem', color: 'var(--text-dim-2)', minHeight: 36, padding: '4px 0' }}>
+      Point at any week on the chart or the strip to see the market that week and every model&apos;s vote.
+    </div>
+  }
+  const w = weeks[hover]
+  const val = k => market?.[k]?.[hover]
+  const pct = k => (val(k) == null || base(k) == null ? null : (val(k) / base(k) - 1) * 100)
+  const inSell = (market?.selloffs || []).find(e => e.peak <= w && w <= e.trough)
+  const rowLabel = Object.fromEntries(HISTORY_ROWS.map(r => [r.key, r.label]))
+  return (
+    <div style={{ fontSize: '0.72rem', color: 'var(--text)', minHeight: 36, padding: '4px 0', lineHeight: 1.6 }}>
+      <strong>Week ending {shortDate(w)}</strong>
+      {' · '}S&amp;P 500 {val('spx')?.toLocaleString() ?? '--'} ({fmtPct(pct('spx'))} since {shortDate(weeks[0])})
+      {' · '}RSP {val('rsp') ?? '--'} ({fmtPct(pct('rsp'))})
+      {inSell && <span style={{ color: MARKET_COLORS.cross }}>{' · '}in the {inSell.depth}% sell-off from the {shortDate(inSell.peak)} peak{w >= inSell.cross ? ' (already down 10%+)' : ''}</span>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px' }}>
+        {READOUT_ROWS.map(k => {
+          const v = rows[k]?.[hover]
+          return <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-dim)' }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: VOTE_STYLE[v]?.color || EMPTY_CELL }} />
+            {rowLabel[k]}: {VOTE_STYLE[v]?.label || 'no reading'}
+          </span>
+        })}
+      </div>
+    </div>
+  )
+}
+
 function HistoryStrip({ history }) {
   const weeks = useMemo(() => history?.weeks || [], [history])
   const rows = history?.rows || {}
+  const market = history?.market
+  const [hover, setHover] = useState(null)
   const years = useMemo(() => {
     const out = []
     weeks.forEach((w, i) => {
@@ -358,10 +495,20 @@ function HistoryStrip({ history }) {
   }, [weeks])
   if (!weeks.length) return null
   const n = weeks.length
+  const hasMarket = Boolean(market?.spx?.some(v => v != null))
+  const bands = hasMarket ? (market.selloffs || []).map(e => ({ c: weekIndex(weeks, e.cross), t: weekIndex(weeks, e.trough), key: e.peak })) : []
+  // Vertical lines through the chart and every row, at a week's column.
+  const colLeft = i => `calc(${LABEL_COL}px + (100% - ${LABEL_COL}px) * ${(i + 0.5) / n})`
+  const onMove = e => {
+    const box = e.currentTarget.getBoundingClientRect()
+    const x = e.clientX - box.left - LABEL_COL
+    const i = Math.floor((x / (box.width - LABEL_COL)) * n)
+    setHover(x >= 0 && i >= 0 && i < n ? i : null)
+  }
   return (
     <div style={panel}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <div style={label}>Last 3 years, week by week</div>
+        <div style={label}>Last 3 years, week by week: the market and each model&apos;s vote</div>
         <div style={{ display: 'flex', gap: 12, fontSize: '0.72rem', color: 'var(--text-dim)' }}>
           {['on', 'neutral', 'off'].map(v => (
             <span key={v} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -371,26 +518,48 @@ function HistoryStrip({ history }) {
           ))}
         </div>
       </div>
-      {HISTORY_ROWS.map(row => {
-        if (row.key.startsWith('divider')) return <div key={row.key} style={{ borderTop: '1px dashed var(--grid-line)', margin: '6px 0' }} />
-        const vals = rows[row.key] || []
-        return (
-          <div key={row.key} style={{ display: 'grid', gridTemplateColumns: '210px 1fr', alignItems: 'center', marginBottom: 3 }}>
-            <div style={{ fontSize: '0.75rem', fontWeight: row.bold ? 800 : 400, color: row.context ? 'var(--text-dim)' : 'var(--text)' }}>
-              {row.label}
-              {row.note && <span style={{ fontSize: '0.64rem', color: 'var(--text-dim-2)', marginLeft: 5 }}>({row.note})</span>}
-              {row.extra && <span title="Counts in your 6-model consensus, not in his Blend" style={{ fontSize: '0.64rem', color: 'var(--accent)', marginLeft: 5 }}>+yours</span>}
+      {hasMarket && <>
+        <p style={{ fontSize: '0.72rem', color: 'var(--text-dim)', margin: '0 0 4px', lineHeight: 1.5 }}>
+          <strong style={{ color: 'var(--text)' }}>How to read it:</strong> the chart shows how the stock market moved each week, and the colored rows
+          under it show what each model said that same week. Look straight down from a shaded sell-off: a model that had turned red (risk-off) before
+          the orange dashed line got you out before the S&amp;P 500 was down 10%; one that turned green (risk-on) soon after the dotted bottom line got
+          you back in near the low. The HMM (full sample) and Jump model rows use hindsight, so check them against their real-time rows at the bottom.
+        </p>
+        <MarketLegend />
+      </>}
+      <div style={{ position: 'relative' }} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+        {hasMarket && <MarketChart weeks={weeks} market={market} hover={hover} />}
+        {hasMarket && <div style={{ display: 'grid', gridTemplateColumns: `${LABEL_COL}px 1fr`, margin: '2px 0 6px' }}>
+          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text)' }}>Model votes, same weeks</div>
+          <div style={{ borderTop: '1px solid var(--grid-line)', alignSelf: 'center' }} />
+        </div>}
+        {HISTORY_ROWS.map(row => {
+          if (row.key.startsWith('divider')) return <div key={row.key} style={{ borderTop: '1px dashed var(--grid-line)', margin: '6px 0' }} />
+          const vals = rows[row.key] || []
+          return (
+            <div key={row.key} style={{ display: 'grid', gridTemplateColumns: `${LABEL_COL}px 1fr`, alignItems: 'center', marginBottom: 3 }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: row.bold ? 800 : 400, color: row.context ? 'var(--text-dim)' : 'var(--text)' }}>
+                {row.label}
+                {row.note && <span style={{ fontSize: '0.64rem', color: 'var(--text-dim-2)', marginLeft: 5 }}>({row.note})</span>}
+                {row.extra && <span title="Counts in your 6-model consensus, not in his Blend" style={{ fontSize: '0.64rem', color: 'var(--accent)', marginLeft: 5 }}>+yours</span>}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${n}, 1fr)`, gap: 1, height: row.bold ? 16 : 12 }}>
+                {weeks.map((w, i) => {
+                  const v = vals[i]
+                  return <div key={w} title={`${w}: ${VOTE_STYLE[v]?.label || 'no reading'}`} style={{ background: VOTE_STYLE[v]?.color || EMPTY_CELL, borderRadius: 1 }} />
+                })}
+              </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${n}, 1fr)`, gap: 1, height: row.bold ? 16 : 12 }}>
-              {weeks.map((w, i) => {
-                const v = vals[i]
-                return <div key={w} title={`${w}: ${VOTE_STYLE[v]?.label || 'no reading'}`} style={{ background: VOTE_STYLE[v]?.color || EMPTY_CELL, borderRadius: 1 }} />
-              })}
-            </div>
-          </div>
-        )
-      })}
-      <div style={{ display: 'grid', gridTemplateColumns: '210px 1fr', marginTop: 2 }}>
+          )
+        })}
+        {bands.flatMap(b => [
+          b.c >= 0 && <div key={`c-${b.key}`} style={{ position: 'absolute', top: 0, bottom: 0, left: colLeft(b.c), borderLeft: `2px dashed ${MARKET_COLORS.cross}`, pointerEvents: 'none' }} />,
+          b.t >= 0 && <div key={`t-${b.key}`} style={{ position: 'absolute', top: 0, bottom: 0, left: colLeft(b.t), borderLeft: `2px dotted ${MARKET_COLORS.bottom}`, pointerEvents: 'none' }} />,
+        ])}
+        {hover != null && <div style={{ position: 'absolute', top: 0, bottom: 0, left: `calc(${LABEL_COL}px + (100% - ${LABEL_COL}px) * ${hover / n})`,
+          width: `calc((100% - ${LABEL_COL}px) / ${n})`, minWidth: 2, outline: '1px solid rgba(255,255,255,0.85)', background: 'rgba(255,255,255,0.12)', pointerEvents: 'none' }} />}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: `${LABEL_COL}px 1fr`, marginTop: 2 }}>
         <div />
         <div style={{ position: 'relative', height: 14 }}>
           {years.map(({ i, y }) => (
@@ -398,7 +567,10 @@ function HistoryStrip({ history }) {
           ))}
         </div>
       </div>
+      {hasMarket && <HoverReadout weeks={weeks} market={market} rows={rows} hover={hover} />}
       <p style={{ fontSize: '0.7rem', color: 'var(--text-dim-2)', margin: '6px 0 0' }}>
+        {hasMarket && <>Both market lines start at 0% on the first week shown, so they compare how far each moved, not their prices. A sell-off band runs from the
+          S&amp;P 500&apos;s peak to its lowest weekly close; the label gives its depth. These are the same 10% sell-offs that Which rules have worked scores each model against. </>}
         The top four rows are the models in his Blend; Scorecard and App regime (+yours) are the two you added, and the Consensus counts all six.
         HMM and Jump rows are shown full sample like his (hindsight); both the Blend and the Consensus vote from the real-time reads, shown at the bottom.
         Rows under the second dashed line are context, not votes. SPX dealer gamma needs options open-interest history the app does not collect.

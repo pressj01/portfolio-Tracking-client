@@ -1040,5 +1040,33 @@ def build_report(prices: pd.DataFrame, fred: dict, quadrant: dict | None, *, as_
                    ew_cap_13w=next((r.get("change_13w") for r in sc["indicators"] if r["key"] == "ew_cap"), None),
                    liquidity=liq["reading"] if liq else None, liquidity_lean=liq["lean"] if liq else None),
         history=dict(weeks=[d.strftime("%Y-%m-%d") for d in hist_idx], rows=hist_rows,
-                     scores=[_r(v, 2) for v in score.values]),
+                     scores=[_r(v, 2) for v in score.values], market=market_history(prices, hist_idx)),
     )
+
+
+def market_history(prices: pd.DataFrame, hist_idx: pd.DatetimeIndex) -> dict:
+    """Weekly closes of the S&P 500 and the equal-weight S&P 500 (RSP) on the
+    strip's weeks, and the S&P 500's 10%+ sell-offs that touch those weeks, so
+    the tab can draw the market above the votes."""
+    from risk_accuracy import selloffs  # risk_accuracy imports this module
+
+    def weekly(ticker):
+        if ticker not in prices:
+            return pd.Series(dtype=float)
+        return prices[ticker].dropna().resample("W-FRI").last()
+
+    def on_strip(w):
+        vals = w.reindex(hist_idx) if len(w) else pd.Series(np.nan, index=hist_idx)
+        return [None if pd.isna(v) else _r(float(v), 2) for v in vals.values]
+
+    spx = weekly("^GSPC")
+    start = hist_idx[0] if len(hist_idx) else None
+    events = []
+    for e in selloffs(spx.dropna()) if len(spx) else []:
+        # Keep the sell-offs still under way when the strip begins.
+        if start is not None and e["trough"] < start and not e.get("ongoing"):
+            continue
+        events.append(dict(peak=e["peak"].strftime("%Y-%m-%d"), cross=e["cross"].strftime("%Y-%m-%d"),
+                           trough=e["trough"].strftime("%Y-%m-%d"), depth=_r(e["depth"] * 100, 1),
+                           ongoing=bool(e.get("ongoing"))))
+    return dict(spx=on_strip(spx), rsp=on_strip(weekly("RSP")), selloffs=events)

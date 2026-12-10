@@ -7717,7 +7717,7 @@ function MacroDashboardHelp() {
         statistical jump model, the market quadrant rule (based on the ORCA rule), hedged high-yield credit (HYG minus 0.45 x IEF)
         and this dashboard&apos;s Regime Quadrants - and the consensus is their average: +0.33 or above is Risk-on, -0.33 or below
         is Risk-off, anything between is Neutral. A four-model Blend is shown beside it for comparison, with context rows
-        (S&amp;P 500 participation, stocks vs credit, Fed net liquidity, VIX term structure, valuation) and a 3-year weekly strip.
+        (S&amp;P 500 participation, stocks vs credit, Fed net liquidity, VIX term structure, valuation) and a 3-year weekly strip with the S&amp;P 500 charted above it.
         <strong> Which rules have worked</strong> replays every rule with only the data known at the time and scores it against what
         the S&amp;P 500 did next. See the <strong>Risk Consensus</strong> help page for the full rules.
       </p>
@@ -7872,7 +7872,31 @@ function RiskConsensusHelp() {
       </p>
       <h4 style={h4}>Last 3 years, week by week</h4>
       <p style={p}>
-        One coloured block per week: green risk-on, purple neutral, red risk-off, grey no reading. The top rows are the four models in
+        <strong>The market chart</strong> at the top shows what the stock market did each week, drawn on exactly the same week columns as
+        the votes below it, so you can look straight down from any week to see what every model said then.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Solid white line - S&amp;P 500</strong> (^GSPC) and <strong>dashed blue line - equal-weight S&amp;P 500</strong> (RSP, every
+          member at the same weight, so it shows how the average stock did). Both are weekly closes shown as the % change since the first
+          week on the strip, so they start together at 0% and compare how far each moved, not their prices.</li>
+        <li><strong>Shaded bands - S&amp;P 500 sell-offs of 10% or more</strong>, from the peak to the lowest weekly close. The label at the
+          top gives the depth (&quot;so far&quot; if the index has not yet recovered to its peak). These are the same sell-offs that
+          Which rules have worked scores the models against.</li>
+        <li><strong>Orange dashed line - &quot;down 10%&quot;</strong>: the first week the S&amp;P 500 closed 10% below its peak.
+          <strong> Grey dotted line - &quot;low&quot;</strong>: the week of the lowest close. When both fall in the same week the tag says so. Both
+          lines run down through every row of votes.</li>
+        <li><strong>Reading it:</strong> a model that had turned red (risk-off) before the orange line got you out before the S&amp;P 500 was
+          down 10%; one that turned green (risk-on) soon after the grey line got you back in near the low. Compare the hindsight rows (HMM full
+          sample, Jump model) with their real-time rows at the bottom before giving them credit.</li>
+        <li><strong>Hover</strong> any week on the chart or the strip: the column is outlined top to bottom, and the line under the strip gives
+          that week&apos;s date, both index levels and their change, whether it was inside a sell-off, and every model&apos;s vote.</li>
+      </ul>
+      <div style={{ marginBottom: '1rem' }}>
+        <img src="./help-screenshots/macro-dashboard/risk-consensus-market-strip.png" alt="Risk Consensus weekly strip with the S&P 500 and equal-weight S&P 500 charted above the model votes, two shaded 10% sell-offs, and orange and grey lines running down through every row" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
+        <p style={{ fontSize: '0.9rem', color: 'var(--text-dim-2)', marginTop: '0.5rem' }}>The market chart sits on the same week columns as the votes: look down from each shaded sell-off to see which models had already turned.</p>
+      </div>
+      <p style={p}>
+        <strong>The vote rows:</strong> one coloured block per week: green risk-on, purple neutral, red risk-off, grey no reading. The top rows are the four models in
         the Blend (HMM and jump model shown full-sample, as in the reference layout), then Scorecard and App regime, then the Blend and
         your Consensus. Below the second line are context rows that do not vote: % of S&amp;P 500 members above their 200-day (green
         60%+, purple 40-60%, red under 40%), the weekly market quadrant, SPX dealer gamma (not collected - it needs options open-interest

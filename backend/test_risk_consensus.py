@@ -145,6 +145,23 @@ def test_build_report_without_fred_or_quadrant():
         assert len(row) == len(weeks)
         assert all(v in (None, rc.ON, rc.NEUTRAL, rc.OFF) for v in row)
     assert report["history"]["rows"]["consensus"][-1] == report["consensus"]["label"]
+    market = report["history"]["market"]
+    assert len(market["spx"]) == len(weeks) and market["spx"][-1] is not None
+    assert len(market["rsp"]) == len(weeks)
+
+
+def test_market_history_keeps_selloffs_that_reach_the_strip():
+    days = pd.bdate_range("2020-01-01", periods=900)
+    path = np.concatenate([np.linspace(100, 120, 200), np.linspace(120, 90, 100),  # -25%, before the strip
+                           np.linspace(90, 130, 300), np.linspace(130, 110, 150), np.linspace(110, 140, 150)])
+    prices = pd.DataFrame({"^GSPC": path, "RSP": path / 2}, index=days)
+    hist_idx = prices["^GSPC"].resample("W-FRI").last().index[-100:]
+    out = rc.market_history(prices, hist_idx)
+    assert out["spx"][-1] == 140.0 and out["rsp"][-1] == 70.0
+    assert len(out["selloffs"]) == 1  # the earlier one bottomed before the strip began
+    event = out["selloffs"][0]
+    assert event["depth"] <= -10 and event["peak"] <= event["cross"] <= event["trough"]
+    assert not event["ongoing"]
 
 
 def test_apply_reuses_fit_on_newer_weeks():
