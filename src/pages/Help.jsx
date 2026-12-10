@@ -7789,6 +7789,12 @@ function RiskConsensusHelp() {
   const p = { marginBottom: '0.75rem' }
   const th = { textAlign: 'left', padding: '4px 10px', borderBottom: '1px solid var(--border)' }
   const td = { padding: '4px 10px', borderBottom: '1px solid var(--border)', verticalAlign: 'top' }
+  const shot = (file, alt, caption) => (
+    <div style={{ marginTop: '0.5rem', marginBottom: '1.25rem' }}>
+      <img src={`./help-screenshots/macro-dashboard/${file}`} alt={alt} style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
+      <p style={{ fontSize: '0.9rem', color: 'var(--text-dim-2)', marginTop: '0.5rem' }}>{caption}</p>
+    </div>
+  )
   return (
     <div>
       <h2>Risk Consensus</h2>
@@ -7829,7 +7835,8 @@ function RiskConsensusHelp() {
       </table>
       <p style={p}>
         The market quadrant rule and the app regime both use the market-priced quadrant, so they are not fully independent. The
-        Scorecard and App regime are marked <em>yours</em> on the tab: they are the two votes this app adds to the four-model Blend below.
+        Scorecard and App regime are the two votes this app adds to his four. The tab marks them <em>yours - not in his Blend</em> in the
+        All models together table and <em>in your 6 only</em> on the weekly strip.
       </p>
 
       <h3 style={h3}>His 4-model Blend</h3>
@@ -7846,6 +7853,8 @@ function RiskConsensusHelp() {
         It is there for comparison and does not change your consensus. The line under the headline shows its reading, which inputs
         are firing, and how often it has matched your consensus over the last three years.
       </p>
+      {shot('risk-consensus-headline.png', 'Risk Consensus headline showing a Risk-off consensus with 3 of 6 agreeing, its score and start date, the vote count, the His 4-model Blend line with the inputs firing and how often it matched, the data dates and Refresh and refit button, and the Volatility, Participation and Fed net liquidity strip below',
+        'The top of the tab: the consensus and how many readings agree, His 4-model Blend for comparison, and the strip of volatility, participation and liquidity.')}
 
       <h3 style={h3}>Reading the rest of the tab</h3>
       <h4 style={h4}>Strip across the top</h4>
@@ -7856,6 +7865,8 @@ function RiskConsensusHelp() {
       </ul>
       <h4 style={h4}>All models together</h4>
       <p style={p}>One row per vote: what it uses, today&apos;s reading, since when it has voted that way, and the vote.</p>
+      {shot('risk-consensus-all-models.png', 'All models together table with a row for Scorecard, Hidden Markov model, Jump model, Market quadrant rule, Hedged credit and App regime, giving each input, reading, start date and vote',
+        'All models together: each vote, what it reads, today’s reading and since when it has voted that way.')}
       <h4 style={h4}>Scorecard, Hidden Markov model and Jump model cards</h4>
       <p style={p}>
         Each card has a <strong>Details</strong> link. The Scorecard details list every indicator with its latest value, date and
@@ -7864,12 +7875,16 @@ function RiskConsensusHelp() {
         the switch penalty was chosen (the smallest penalty giving a median run of 26 weeks or more), each state&apos;s profile, a
         comparison with an HMM on the same features, and recent weeks.
       </p>
+      {shot('risk-consensus-model-cards.png', 'Scorecard card with its 15- and 25-year scores and five pillar bars, Hidden Markov model card with its current state and the chance of each state, and Jump model card with its Bull or Bear call and switch statistics',
+        'The Scorecard, Hidden Markov model and Jump model cards. Choose Details on any card for the full workings.')}
       <h4 style={h4}>Context - what&apos;s underneath the models</h4>
       <p style={p}>
         Stock participation, stocks vs credit (S&amp;P 500 change against the high-yield spread), the market-priced quadrant, Fed net
         liquidity and the VIX term structure, each with which way it leans, plus a valuation backdrop (US corporate equities against
         GDP). None of these vote.
       </p>
+      {shot('risk-consensus-context.png', 'Context table listing stock participation, stocks vs credit, market-priced quadrant, Fed net liquidity and VIX term structure, each with a reading and which way it leans, and the valuation backdrop below',
+        'Context: what sits underneath the models, with which way each leans. None of these vote.')}
       <h4 style={h4}>Last 3 years, week by week</h4>
       <p style={p}>
         <strong>The market chart</strong> at the top shows what the stock market did each week, drawn on exactly the same week columns as
@@ -7886,8 +7901,8 @@ function RiskConsensusHelp() {
           <strong> Grey dotted line - &quot;low&quot;</strong>: the week of the lowest close. When both fall in the same week the tag says so. Both
           lines run down through every row of votes.</li>
         <li><strong>Reading it:</strong> a model that had turned red (risk-off) before the orange line got you out before the S&amp;P 500 was
-          down 10%; one that turned green (risk-on) soon after the grey line got you back in near the low. Compare the hindsight rows (HMM full
-          sample, Jump model) with their real-time rows at the bottom before giving them credit.</li>
+          down 10%; one that turned green (risk-on) soon after the grey line got you back in near the low. Compare the two rows marked
+          <em> hindsight</em> (Hidden Markov model, Jump model) with their real-time rows at the bottom before giving them credit.</li>
         <li><strong>Hover</strong> any week on the chart or the strip: the column is outlined top to bottom, and the line under the strip gives
           that week&apos;s date, both index levels and their change, whether it was inside a sell-off, and every model&apos;s vote.</li>
       </ul>
@@ -7932,6 +7947,8 @@ function RiskConsensusHelp() {
         With only about a dozen sell-offs of 10% or more since 1990, differences between rules are hard to prove. The main thing the
         history shows is how much each rule cut drawdowns, not whether it raised returns.
       </p>
+      {shot('risk-consensus-which-rules.png', 'Which rules have worked section: a table ranking every rule by its timing test with returns after each vote, sell-offs caught early or late, false alarms and switches; a growth-of-1 chart for every rule against buy-and-hold since 2007; and a table of each 10% sell-off showing whether each rule was early, late, cautious or missed',
+        'Which rules have worked: the scoring table, growth of 1 for each rule against buy-and-hold, and how each rule did in every 10% sell-off.')}
 
       <h3 style={h3}>Data, speed and setup</h3>
       <ul style={ul}>

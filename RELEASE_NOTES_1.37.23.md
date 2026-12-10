@@ -104,7 +104,7 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
 
   A new **Choosing which holdings count** section, with two screenshots, explains the include / exclude bar and **Include holdings I no longer own**. Each tab's section says how they affect it, and the Monthly Income, Distribution Analyzer, Portfolio Income and Income Floor screenshots show the bar and the new labels.
 
-- **Risk Consensus help covers the new market chart.** Help → Risk Consensus explains each line, band and tag on the chart, how to read it against the votes, the three groups of rows and what His Blend and Your Consensus mean, with a screenshot.
+- **Risk Consensus help shows the whole screen.** Help → Risk Consensus now has a picture of each part of the tab: the consensus headline with His 4-model Blend, All models together, the Scorecard, Hidden Markov model and Jump model cards, Context, the weekly strip with its market chart, and Which rules have worked. It explains each line, band and tag on the new chart, how to read it against the votes, the three groups of rows, and what His Blend and Your Consensus mean.
 
 ## Installers
 
