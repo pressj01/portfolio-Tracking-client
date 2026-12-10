@@ -61,6 +61,15 @@ def test_monthly_cash_separates_estimates_includes_closed_and_reconciles_years(c
         {"year": 2026, "actual": 170, "estimated": 80, "realized_gain": -20},
     ]
     assert result["years"] == [2026, 2025]
+    # Each ticker's share of the aggregates lets the page exclude it client-side.
+    assert result["by_ticker"]["OLD"] == {
+        "previous_december": {"actual": 25, "estimated": 0},
+        "yearly": {"2025": {"actual": 25, "estimated": 0, "realized_gain": None}},
+    }
+    assert result["by_ticker"]["CLOSED"]["past_30_days"] == {"actual": 20, "estimated": 0}
+    assert result["by_ticker"]["CLOSED"]["yearly"]["2026"] == {"actual": 20, "estimated": 0, "realized_gain": -20}
+    assert result["by_ticker"]["QQQI"]["past_30_days"] == {"actual": 0, "estimated": 80}
+    assert result["by_ticker"]["QQQI"]["yearly"]["2026"] == {"actual": 150, "estimated": 80, "realized_gain": None}
     old = build_distribution_history(connection, [2, 3], 2025, TODAY)
     assert old["rows"][0]["actual"][-1] == 25
     assert old["previous_december"]["actual"] is None

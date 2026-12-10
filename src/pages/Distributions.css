@@ -175,3 +175,15 @@
 .dist-sensitivity-move { display: inline-flex; align-items: center; gap: .15rem; text-transform: none; font-weight: 600; color: var(--text); }
 .dist-sensitivity-move input { width: 3.6rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: .15rem .3rem; font: inherit; text-align: right; }
 .dist-sensitivity-value { display: flex; gap: 1rem; flex-wrap: wrap; }
+/* Per-ticker include/exclude for Monthly Income, Analyzer, Portfolio Income and Income Floor. */
+.dist-exclusions { margin: 0 0 1rem; }
+.dist-exclusions-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+.dist-chip.dist-chip-off { border-color: var(--border); color: var(--text-dim); text-decoration: line-through; }
+.dist-exclusions-panel { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: .75rem; margin-top: .6rem; }
+.dist-exclusions-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .35rem .6rem; max-height: 30vh; overflow-y: auto; margin-bottom: .5rem; }
+.dist-exclusion-toggle { display: flex; align-items: center; gap: .45rem; font-weight: 600; font-size: .85rem; color: var(--text); cursor: pointer; padding: .2rem .35rem; border-radius: 4px; }
+.dist-exclusion-toggle input { accent-color: var(--accent); }
+.dist-exclusion-toggle.off { color: var(--text-dim); text-decoration: line-through; }
+.dist-exclusions-bar label.dist-checkbox { display: flex; align-items: center; gap: .45rem; font-size: .85rem; color: var(--text); margin-left: auto; }
+.dist-exclusions-bar label.dist-checkbox input { accent-color: var(--accent); }
+.dist-sold-tag { font-size: .68rem; font-weight: 600; color: var(--text-dim); border: 1px solid var(--border); border-radius: 8px; padding: 0 .35rem; text-decoration: none; }

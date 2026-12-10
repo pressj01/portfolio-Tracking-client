@@ -16,6 +16,30 @@ def _money(value):
     return round(float(value or 0), 2)
 
 
+def _ticker_breakdown():
+    return {"previous_december": {"actual": 0.0, "estimated": 0.0},
+            "past_30_days": {"actual": 0.0, "estimated": 0.0},
+            "yearly": defaultdict(lambda: {"actual": 0.0, "estimated": 0.0, "realized_gain": None})}
+
+
+def _ticker_breakdown_payload(by_ticker):
+    """Each ticker's part of previous_december, past_30_days and yearly, zeros left out."""
+    out = {}
+    for ticker, detail in sorted(by_ticker.items()):
+        entry = {}
+        for key in ("previous_december", "past_30_days"):
+            if any(detail[key].values()):
+                entry[key] = {k: _money(v) for k, v in detail[key].items()}
+        yearly = {str(yr): {"actual": _money(v["actual"]), "estimated": _money(v["estimated"]),
+                            "realized_gain": _money(v["realized_gain"]) if v["realized_gain"] is not None else None}
+                  for yr, v in sorted(detail["yearly"].items())}
+        if yearly:
+            entry["yearly"] = yearly
+        if entry:
+            out[ticker] = entry
+    return out
+
+
 def _unsupported_duplicate_estimates(conn, profile_ids, as_of):
     """Find wrong-account refresh projections with no evidence of ownership.
 
@@ -65,6 +89,9 @@ def build_distribution_history(conn, profile_ids, year=None, today=None):
     prior = {"actual": None, "estimated": None}
     previous_year_dec = f"{year - 1:04d}-12"
     past_30 = {"actual": 0.0, "estimated": 0.0}
+    # Each ticker's share of the pre-aggregated totals, so the page can leave
+    # tickers out without another request.
+    by_ticker = defaultdict(_ticker_breakdown)
     year_options = {today.year, year}
     excluded = _unsupported_duplicate_estimates(conn, ids, today.isoformat())
     excluded_ids = [row["id"] for row in excluded]
@@ -92,24 +119,33 @@ def build_distribution_history(conn, profile_ids, year=None, today=None):
                 prior[kind] = (prior[kind] or 0) + amount
             if yr == year and row["ticker"]:
                 row_map[row["ticker"]][kind][mo - 1] += amount
+            if row["ticker"]:
+                detail = by_ticker[row["ticker"]]
+                detail["yearly"][yr][kind] += amount
+                if row["month"] == previous_year_dec:
+                    detail["previous_december"][kind] += amount
 
         for row in conn.execute(
-            f"""SELECT CASE WHEN {estimate_test} THEN 1 ELSE 0 END AS estimated,
+            f"""SELECT UPPER(TRIM(ticker)) AS ticker, CASE WHEN {estimate_test} THEN 1 ELSE 0 END AS estimated,
                        SUM(amount) AS amount FROM dividend_payments
-                WHERE profile_id IN ({marks}) AND payment_date BETWEEN ? AND ?{exclude_sql} GROUP BY 1""",
+                WHERE profile_id IN ({marks}) AND payment_date BETWEEN ? AND ?{exclude_sql} GROUP BY 1, 2""",
             [*ESTIMATE_SOURCES, *ids, (today - timedelta(days=29)).isoformat(), today.isoformat(), *excluded_ids],
         ):
-            past_30["estimated" if row["estimated"] else "actual"] = _money(row["amount"])
+            kind = "estimated" if row["estimated"] else "actual"
+            amount = float(row["amount"] or 0)
+            past_30[kind] += amount
+            if row["ticker"]:
+                by_ticker[row["ticker"]]["past_30_days"][kind] += amount
 
         # Same realized-sale definition as the Gains & Losses ledger; transfers
         # are movements, not sales. Missing realized data remains unknown.
         for row in conn.execute(
-            f"""SELECT SUBSTR(transaction_date, 1, 4) AS year, SUM(realized_gain) AS gain
+            f"""SELECT UPPER(TRIM(ticker)) AS ticker, SUBSTR(transaction_date, 1, 4) AS year, SUM(realized_gain) AS gain
                 FROM transactions WHERE profile_id IN ({marks}) AND transaction_date <= ?
                   AND UPPER(COALESCE(transaction_type, '')) = 'SELL'
                   AND realized_gain IS NOT NULL
                   AND INSTR(LOWER(COALESCE(notes, '')), '[transfer') = 0
-                GROUP BY 1""",
+                GROUP BY 1, 2""",
             [*ids, today.isoformat()],
         ):
             try:
@@ -119,7 +155,11 @@ def build_distribution_history(conn, profile_ids, year=None, today=None):
             except (TypeError, ValueError):
                 continue
             year_options.add(yr)
-            annual[yr]["realized_gain"] = _money(row["gain"])
+            gain = float(row["gain"] or 0)
+            annual[yr]["realized_gain"] = (annual[yr]["realized_gain"] or 0) + gain
+            if row["ticker"]:
+                detail = by_ticker[row["ticker"]]["yearly"][yr]
+                detail["realized_gain"] = (detail["realized_gain"] or 0) + gain
 
     elapsed = today.month if year == today.year else 12
     rows = [
@@ -128,12 +168,14 @@ def build_distribution_history(conn, profile_ids, year=None, today=None):
         for ticker, amounts in sorted(row_map.items())
     ]
     yearly = [{"year": yr, "actual": _money(v["actual"]), "estimated": _money(v["estimated"]),
-               "realized_gain": v["realized_gain"]} for yr, v in sorted(annual.items())]
+               "realized_gain": _money(v["realized_gain"]) if v["realized_gain"] is not None else None}
+              for yr, v in sorted(annual.items())]
     excluded_for_year = [row for row in excluded if str(row["payment_date"]).startswith(f"{year:04d}-")]
     return {
         "year": year, "years": sorted(year_options, reverse=True), "as_of": today.isoformat(),
         "rows": rows, "previous_december": {k: _money(v) if v is not None else None for k, v in prior.items()},
-        "yearly": yearly, "past_30_days": past_30,
+        "yearly": yearly, "past_30_days": {k: _money(v) for k, v in past_30.items()},
+        "by_ticker": _ticker_breakdown_payload(by_ticker),
         "excluded_duplicate_estimates": {"count": len(excluded_for_year),
             "amount": _money(sum(float(row["amount"] or 0) for row in excluded_for_year)),
             "tickers": sorted({row["ticker"] for row in excluded_for_year})},

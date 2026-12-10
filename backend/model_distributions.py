@@ -22,7 +22,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from statistics import median
 
-from distribution_analysis import CADENCES, _cadence
+from distribution_analysis import CADENCES, _cadence, _ticker_breakdown, _ticker_breakdown_payload
 from special_distributions import special_flags
 
 # A recorded payment further than this after the nearest ex-date is not
@@ -220,6 +220,7 @@ def build_model_distribution_history(positions, lags=None, year=None, today=None
     annual = defaultdict(lambda: {"actual": 0.0, "estimated": 0.0, "realized_gain": None})
     prior = {"actual": None, "estimated": None}
     past_30 = {"actual": 0.0, "estimated": 0.0}
+    by_ticker = defaultdict(_ticker_breakdown)
     window_start = today - timedelta(days=29)
     year_options = {today.year, year}
     current_month = (today.year, today.month)
@@ -232,12 +233,16 @@ def build_model_distribution_history(positions, lags=None, year=None, today=None
             amount = payment["amount"]
             year_options.add(pay.year)
             annual[pay.year][kind] += amount
+            detail = by_ticker[position["ticker"]]
+            detail["yearly"][pay.year][kind] += amount
             if (pay.year, pay.month) == (year - 1, 12):
                 prior[kind] = (prior[kind] or 0) + amount
+                detail["previous_december"][kind] += amount
             if pay.year == year:
                 row_map[position["ticker"]][kind][pay.month - 1] += amount
             if window_start <= pay <= today:
                 past_30[kind] += amount
+                detail["past_30_days"][kind] += amount
 
     elapsed = today.month if year == today.year else 12
     rows = [
@@ -254,6 +259,7 @@ def build_model_distribution_history(positions, lags=None, year=None, today=None
         "year": year, "years": sorted(year_options, reverse=True), "as_of": today.isoformat(),
         "rows": rows, "previous_december": {k: _money(v) if v is not None else None for k, v in prior.items()},
         "yearly": yearly, "past_30_days": {k: _money(v) for k, v in past_30.items()},
+        "by_ticker": _ticker_breakdown_payload(by_ticker),
         "excluded_duplicate_estimates": {"count": 0, "amount": 0.0, "tickers": []},
         "model": {
             "holdings": len(positions),

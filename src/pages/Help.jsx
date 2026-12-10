@@ -3462,6 +3462,21 @@ function DistributionsHelp() {
         or a Portfolio Builder model (see <em>Testing a Portfolio Builder model</em> below). <strong>Refresh data</strong> at
         the top right reloads the page&apos;s data.
       </p>
+      <p style={{ marginBottom: '1rem' }}>
+        <strong>Include / exclude holdings</strong>, above <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>,
+        <strong> Portfolio Income</strong> and <strong>Income Floor</strong>, switches individual tickers&apos; distributions off and on.
+        Untick a ticker and those four tabs leave it out of their tables, charts, cards and totals, including the yearly, lifetime and
+        past-30-day figures. The tickers that are off are listed as chips; click one, or <strong>Include all</strong>, to bring it back.
+        Funds you add to compare on the Analyzer are always shown. The choice is saved separately for each portfolio and each Portfolio
+        Builder model. Distribution Changes and the DRIP Ledger are not affected.
+      </p>
+      <p style={{ marginBottom: '1rem' }}>
+        <strong>Include holdings I no longer own</strong>, on the same bar, is off by default. While it is off, holdings that no account
+        in the selected portfolio holds any more are left out of those four tabs: their payments, their share of the yearly and lifetime
+        income, and their realized gains. A note names the ones that paid in the selected year. Tick it to count them again; they then
+        appear in the picker marked <em>sold</em>, so you can still switch them off one at a time. The choice is remembered and shared
+        with the DRIP Ledger&apos;s <strong>Show holdings I no longer own</strong>. A Portfolio Builder model has no sold holdings.
+      </p>
 
       <h3 style={h3}>Monthly Income</h3>
       <p style={{ marginBottom: '0.75rem' }}>
@@ -3469,8 +3484,7 @@ function DistributionsHelp() {
       </p>
       <ul style={ul}>
         <li><strong>Year</strong> picks the calendar year. <strong>Filter holdings</strong> narrows the table to a ticker or fund name.</li>
-        <li><strong>Include recorded projections</strong> adds payments that are recorded but not yet confirmed by your broker. Cells that include one are marked <em>est</em>, and they show as orange <em>Projected</em> bars on the chart.</li>
-        <li><strong>Show holdings I no longer own</strong> — off by default. A note lists the hidden holdings and what they paid; the totals leave them out. The choice is shared with the DRIP Ledger and remembered.</li>
+        <li><strong>Include payments not yet imported</strong> adds estimated payments whose pay date has passed but that no import has confirmed yet, usually because the account has not been imported since. Cells that include one are marked <em>est</em>, and they show as orange <em>Not yet imported</em> bars on the chart. The next transactions import for that account replaces them with the broker&apos;s figures.</li>
         <li><strong>Cards</strong> — the year&apos;s total (YTD while the year is in progress), the average and best completed month, and the current month so far.</li>
         <li><strong>Monthly distributions</strong> — a bar for each month&apos;s confirmed (and projected) payments, with a line for the monthly total.</li>
         <li><strong>Income by holding</strong> — one row per holding with each month&apos;s payments and the year&apos;s total. Click a column heading to sort. The current month is marked with *.</li>
@@ -3596,7 +3610,7 @@ function DistributionsHelp() {
         <li><strong>Group by</strong> — holding (each fund&apos;s months in order, with a subtotal), month (every holding paid that month), or no grouping. Click a column heading to sort.</li>
         <li><strong>Click a row</strong> to see each payment in it: the account, the amount, the per-share rate, what it bought and at what price. Weekly payers show four or five payments in a month.</li>
         <li><strong>Export CSV</strong> — downloads the rows as shown, in your display currency.</li>
-        <li><strong>Show holdings I no longer own</strong> — off by default. Holdings that no account in the selected portfolio holds any more are hidden, and a note says how many and what they paid; the cards and totals cover the holdings shown. The same box on <strong>Monthly Income</strong> hides them from Income by holding. The choice is remembered.</li>
+        <li><strong>Show holdings I no longer own</strong> — off by default. Holdings that no account in the selected portfolio holds any more are hidden, and a note says how many and what they paid; the cards and totals cover the holdings shown. The choice is remembered and shared with <strong>Include holdings I no longer own</strong> on the other tabs.</li>
         <li>Owner and combined portfolios add up their accounts. Share counts are in today&apos;s units after any stock split. The current month is marked with *.</li>
       </ul>
       {shot('distributions-drip.png', 'DRIP Ledger tab with the range, group by and filter controls, the Distributions, Reinvested, Holdings buying shares, Income from DRIP shares and Value of DRIP shares cards, and the monthly ledger grouped by holding', 'DRIP Ledger: what each holding’s distributions bought over the last 12 months, grouped by holding with subtotals.')}
