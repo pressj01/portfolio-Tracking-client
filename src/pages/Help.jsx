@@ -33,6 +33,7 @@ const GROUPS = [
     label: 'Dashboard',
     sections: [
       { id: 'dashboard', label: 'Dashboard' },
+      { id: 'market-snapshot', label: 'Market Snapshot' },
     ],
   },
   {
@@ -773,13 +774,66 @@ function ActionCenterHelp() {
   )
 }
 
+function MarketSnapshotHelp() {
+  const ul = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }
+  const img = { maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }
+  const cap = { fontSize: '0.9rem', color: 'var(--text-dim-2)', marginTop: '0.5rem', marginBottom: '1.25rem' }
+  return (
+    <div>
+      <h2>Market Snapshot</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        A quick look at how the market is doing today. Open it with the <strong>Market Snapshot</strong> button at the top right
+        of the Dashboard, or from <strong>Analysis → Market Snapshot</strong>. It covers the major indexes, volatility, interest
+        rates, the dollar, gold, silver, copper, oil, Bitcoin and the 11 S&amp;P 500 sectors.
+      </p>
+      <img src="./help-screenshots/dashboard/market-snapshot.png" alt="Market Snapshot page with the market status and refresh button, a Today summary line, and tiles for the major indexes, VIX, 10-year yield, dollar index, gold, silver, copper, crude oil, Bitcoin and the 11 sector funds, each with its price, change, intraday line and day range" style={img} />
+      <p style={cap}>The top of the page: the summary line, then a tile for each market.</p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>What is on the page</h3>
+      <ul style={ul}>
+        <li><strong>Status</strong> (top right) - whether the stock market is open, in pre-market or after hours, or closed; the time of the
+          latest S&amp;P 500 price; and <strong>Refresh</strong>. The page also refreshes itself every minute while the market is open
+          and every five minutes otherwise, but not while the window is hidden.</li>
+        <li><strong>Today</strong> - one line with the S&amp;P 500&apos;s change, how many of the 11 sectors are up, the best and worst
+          sector, and the VIX with its change.</li>
+        <li><strong>Major indexes</strong> - S&amp;P 500, Nasdaq 100 (QQQ), Dow Jones, Russell 2000 (small companies) and the
+          equal-weight S&amp;P 500 (RSP), which shows how the average stock did.</li>
+        <li><strong>Volatility, rates &amp; dollar</strong> - the VIX (expected volatility; it usually rises when stocks fall), the
+          10-year Treasury yield and the US dollar index.</li>
+        <li><strong>Metals, energy &amp; crypto</strong> - gold, silver, copper and crude oil (front-month futures) and Bitcoin.</li>
+        <li><strong>S&amp;P 500 sectors</strong> - the 11 Select Sector SPDR funds, from Technology (XLK) to Real estate (XLRE).</li>
+      </ul>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Reading a tile</h3>
+      <ul style={ul}>
+        <li><strong>Price and change</strong> - the latest price and its change since yesterday&apos;s close, in points and percent;
+          green is up, red is down, and the colored edge on the left matches. The 10-year yield is itself a percentage, so its change
+          is in basis points (1 bp = 0.01 percentage point) with yesterday&apos;s yield beside it.</li>
+        <li><strong>Today&apos;s line</strong> - the price every 5 minutes today. The dashed line is yesterday&apos;s close, so the line
+          sitting above it means higher than yesterday. Point at the line to see the price at that time (Eastern time). Futures, the
+          dollar index and Bitcoin trade almost around the clock, so their lines start before the 9:30 ET stock market open;
+          Bitcoin&apos;s day starts at 7 pm ET.</li>
+        <li><strong>Day range</strong> - a bar from today&apos;s low (left) to its high (right); the dot is the latest price.</li>
+        <li><strong>Click a tile</strong> to open its full Stock and ETF Analysis chart.</li>
+      </ul>
+      <img src="./help-screenshots/dashboard/market-snapshot-sectors.png" alt="Sectors ranked by today's change, with a bar for each sector running left of the center line for losses and right for gains, and its percentage change" style={img} />
+      <p style={cap}>Sectors ranked by today&apos;s change: bars run left of the center line for losses and right for gains. Click a sector name for its chart.</p>
+      <p style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-dim)' }}>
+        Prices come from Yahoo Finance; some may be delayed up to 15 minutes. If Yahoo is rate-limiting requests, the page says so
+        and shows the last prices it received.
+      </p>
+    </div>
+  )
+}
+
 function DashboardHelp() {
   return (
     <div>
       <h2>Dashboard</h2>
       <p style={{ marginBottom: '1rem' }}>
         The Dashboard is the main landing page showing a summary of your portfolio at a glance —
-        value, income, returns, risk grades, and upcoming dividends.
+        value, income, returns, risk grades, and upcoming dividends. The <strong>Market Snapshot</strong> button at the top
+        right opens today&apos;s market at a glance (see <em>Market Snapshot</em>).
       </p>
 
       <div style={{ marginBottom: '1rem' }}>
@@ -14488,6 +14542,7 @@ const CONTENT_MAP = {
   'macro-dashboard': MacroDashboardHelp,
   'macro-pulse': MacroPulseHelp,
   'risk-consensus': RiskConsensusHelp,
+  'market-snapshot': MarketSnapshotHelp,
   orca: OrcaHelp,
   'income-growth': IncomeGrowthHelp,
   'growth-income-freedom': GrowthIncomeFreedomHelp,

@@ -2423,6 +2423,9 @@ export default function Dashboard() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <NavLink to="/market-snapshot" className="btn" title="Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance">
+            Market Snapshot
+          </NavLink>
           {refreshStatus && (
             <span className="alert alert-info" style={{ margin: 0, padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>
               {refreshStatus}

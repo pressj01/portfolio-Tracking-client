@@ -100,6 +100,7 @@ export const NAVIGATION_ITEMS = [
         link('correlation-matrix', 'Correlation Matrix', '/correlation'),
         link('consolidation-analysis', 'Consolidation Analysis', '/consolidation'),
         link('macro-regime-dashboard', 'Macro Regime Dashboard', '/macro-dashboard'),
+        link('market-snapshot', 'Market Snapshot', '/market-snapshot', { title: "Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance" }),
       ],
     },
     {

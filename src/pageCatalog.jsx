@@ -49,6 +49,7 @@ import Diversification from './pages/Diversification'
 import FundDefinitions from './pages/FundDefinitions'
 import EtfOverlap from './pages/EtfOverlap'
 import MacroRegimeDashboard from './pages/MacroRegimeDashboard'
+import MarketSnapshot from './pages/MarketSnapshot'
 import IncomeGrowthSim from './pages/IncomeGrowthSim'
 import GrowthIncomeFreedom from './pages/GrowthIncomeFreedom'
 import RetirementReadiness from './pages/RetirementReadiness'
@@ -175,6 +176,7 @@ export const PAGE_GROUPS = [
       { path: '/correlation', label: 'Correlation Matrix', element: <Correlation /> },
       { path: '/consolidation', label: 'Consolidation Analysis', element: <ConsolidationAnalysis /> },
       { path: '/macro-dashboard', label: 'Macro Regime Dashboard', element: <MacroRegimeDashboard /> },
+      { path: '/market-snapshot', label: 'Market Snapshot', element: <MarketSnapshot /> },
       { path: '/growth-income-freedom', label: 'Growth & Income Freedom', element: <GrowthIncomeFreedom /> },
       { path: '/portfolio-builder', label: 'Portfolio Builder', element: <PortfolioBuilder /> },
       { path: '/portfolio-tester', label: 'Portfolio Tester', element: <PortfolioTester /> },

@@ -71059,6 +71059,63 @@ register_diversification_routes(app)
 register_sector_exposure_routes(app)
 register_etf_overlap_routes(app, get_profile_filter=get_profile_filter)
 register_live_quote_routes(app)
+
+
+# ── Market Snapshot ─────────────────────────────────────────────────────────
+# Today's market at a glance (opened from the Dashboard). Quotes use the
+# batched live-quote call; the intraday lines one Yahoo 5-minute download,
+# reused for two minutes because the page refreshes every minute.
+
+_market_snapshot_intraday = {"data": None, "at": 0.0}
+_market_snapshot_lock = threading.Lock()
+MARKET_SNAPSHOT_INTRADAY_TTL = 120
+
+
+def _market_snapshot_intraday_lines(symbols, force=False):
+    cache = _market_snapshot_intraday
+    if not force and cache["data"] is not None and time.time() - cache["at"] < MARKET_SNAPSHOT_INTRADAY_TTL:
+        return cache["data"]
+    lines = {}
+    try:
+        raw = _chunked_yf_download(list(symbols), period="1d", interval="5m", auto_adjust=False,
+                                   prepost=False, provider_override="yahoo", progress=False)
+        close = raw["Close"] if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
+        if isinstance(close, pd.Series):
+            close = close.to_frame(symbols[0])
+        for sym in symbols:
+            if sym not in close:
+                continue
+            s = close[sym].dropna()
+            if s.empty:
+                continue
+            idx = s.index
+            if getattr(idx, "tz", None) is not None:
+                idx = idx.tz_convert("America/New_York")
+            lines[sym] = [(stamp.strftime("%H:%M"), float(v)) for stamp, v in zip(idx, s.values)]
+    except Exception:
+        app.logger.warning("Market Snapshot could not load intraday prices", exc_info=True)
+        return cache["data"] or {}
+    cache.update(data=lines, at=time.time())
+    return lines
+
+
+@app.route("/api/market-snapshot")
+def market_snapshot():
+    """Today's indexes, volatility, rates, dollar, metals, energy, Bitcoin and sectors."""
+    import live_quote
+    import market_snapshot as ms
+
+    force = request.args.get("force") == "1"
+    with _market_snapshot_lock:
+        rows, meta = live_quote.fetch_live_quotes(ms.SYMBOLS, live_quote._yahoo_request)
+        quotes = {sym: rows.get(sym.upper()) for sym in ms.SYMBOLS}
+        intraday = _market_snapshot_intraday_lines(ms.SYMBOLS, force=force)
+    if not any(quotes.values()):
+        return jsonify(error=meta.get("error") or "Market prices are unavailable right now",
+                       cooling_down=bool(meta.get("cooling_down"))), 502
+    payload = ms.build_snapshot(quotes, intraday, stale=meta.get("stale"))
+    payload["cooling_down"] = bool(meta.get("cooling_down"))
+    return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
 register_call_scanner_routes(app)
