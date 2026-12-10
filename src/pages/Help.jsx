@@ -3462,21 +3462,32 @@ function DistributionsHelp() {
         or a Portfolio Builder model (see <em>Testing a Portfolio Builder model</em> below). <strong>Refresh data</strong> at
         the top right reloads the page&apos;s data.
       </p>
-      <p style={{ marginBottom: '1rem' }}>
-        <strong>Include / exclude holdings</strong>, above <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>,
-        <strong> Portfolio Income</strong> and <strong>Income Floor</strong>, switches individual tickers&apos; distributions off and on.
-        Untick a ticker and those four tabs leave it out of their tables, charts, cards and totals, including the yearly, lifetime and
-        past-30-day figures. The tickers that are off are listed as chips; click one, or <strong>Include all</strong>, to bring it back.
-        Funds you add to compare on the Analyzer are always shown. The choice is saved separately for each portfolio and each Portfolio
-        Builder model. Distribution Changes and the DRIP Ledger are not affected.
+
+      <h3 style={h3}>Choosing which holdings count</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        A bar at the top of <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>, <strong>Portfolio Income</strong> and
+        <strong> Income Floor</strong> sets which holdings those four tabs count. Distribution Changes and the DRIP Ledger don&apos;t have it
+        and aren&apos;t affected by it.
       </p>
-      <p style={{ marginBottom: '1rem' }}>
-        <strong>Include holdings I no longer own</strong>, on the same bar, is off by default. While it is off, holdings that no account
-        in the selected portfolio holds any more are left out of those four tabs: their payments, their share of the yearly and lifetime
-        income, and their realized gains. A note names the ones that paid in the selected year. Tick it to count them again; they then
-        appear in the picker marked <em>sold</em>, so you can still switch them off one at a time. The choice is remembered and shared
-        with the DRIP Ledger&apos;s <strong>Show holdings I no longer own</strong>. A Portfolio Builder model has no sold holdings.
-      </p>
+      <ul style={ul}>
+        <li><strong>Include / exclude holdings</strong> opens a grid with a checkbox for every income ticker. Untick a ticker to leave its
+          distributions out of the four tabs: their tables, charts, cards and totals, including the yearly, lifetime and past-30-day figures.
+          <strong> Find ticker</strong> narrows the grid; <strong>Exclude all</strong> and <strong>Include all</strong> act on every ticker shown.
+          Choose <strong>Done</strong> to close the grid.</li>
+        <li>Tickers you have switched off are listed on the bar, struck through. Click one to bring it back, or choose <strong>Include all</strong>.</li>
+        <li>Funds you add with <strong>Compare other funds</strong> on the Analyzer are always shown, even if you switched them off as holdings.</li>
+        <li>Your choices are saved separately for each portfolio and each Portfolio Builder model.</li>
+      </ul>
+      {shot('distributions-exclusions.png', 'The include and exclude bar with the ticker grid open: CHPY and GPTY are unticked and listed on the bar as struck-through chips, and the year-to-date card below has dropped to match', 'Include / exclude holdings: CHPY and GPTY are switched off, so Monthly Income’s totals leave them out.')}
+      <ul style={ul}>
+        <li><strong>Include holdings I no longer own</strong>, at the right of the bar, is off by default. While it is off, holdings that no
+          account in the selected portfolio holds any more are left out of the four tabs: their payments, their share of the yearly and
+          lifetime income, and their realized gains. A note names the ones that paid in the selected year.</li>
+        <li>Tick it to count them again. They then appear in the grid marked <em>sold</em>, so you can still switch them off one at a time.</li>
+        <li>The choice is remembered and shared with the DRIP Ledger&apos;s <strong>Show holdings I no longer own</strong>. A Portfolio Builder
+          model has no sold holdings, so the box isn&apos;t shown while you test one.</li>
+      </ul>
+      {shot('distributions-sold.png', 'The ticker grid with Include holdings I no longer own ticked: sold holdings such as ABBV, AIPI and ULTY are listed with a sold tag beside the holdings still owned', 'With Include holdings I no longer own ticked, sold holdings are counted again and marked sold in the grid.')}
 
       <h3 style={h3}>Monthly Income</h3>
       <p style={{ marginBottom: '0.75rem' }}>
@@ -3486,10 +3497,11 @@ function DistributionsHelp() {
         <li><strong>Year</strong> picks the calendar year. <strong>Filter holdings</strong> narrows the table to a ticker or fund name.</li>
         <li><strong>Include payments not yet imported</strong> adds estimated payments whose pay date has passed but that no import has confirmed yet, usually because the account has not been imported since. Cells that include one are marked <em>est</em>, and they show as orange <em>Not yet imported</em> bars on the chart. The next transactions import for that account replaces them with the broker&apos;s figures.</li>
         <li><strong>Cards</strong> — the year&apos;s total (YTD while the year is in progress), the average and best completed month, and the current month so far.</li>
-        <li><strong>Monthly distributions</strong> — a bar for each month&apos;s confirmed (and projected) payments, with a line for the monthly total.</li>
+        <li><strong>Monthly distributions</strong> — a bar for each month&apos;s confirmed payments (green), plus payments not yet imported (orange) when that box is ticked, with a line for the monthly total.</li>
         <li><strong>Income by holding</strong> — one row per holding with each month&apos;s payments and the year&apos;s total. Click a column heading to sort. The current month is marked with *.</li>
+        <li>Holdings you no longer own, and tickers you switched off, are left out of the cards, chart and table; see <em>Choosing which holdings count</em> above.</li>
       </ul>
-      {shot('distributions-monthly.png', 'Monthly Income tab with the year and filter controls, the year-to-date, average month, best month and current month cards, the Monthly distributions bar chart, and the Income by holding table', 'Monthly Income: payments by month for the selected year, with a row per holding below the chart.')}
+      {shot('distributions-monthly.png', 'Monthly Income tab with the include and exclude bar, a note naming the sold holdings left out, the year, filter and Include payments not yet imported controls, the year-to-date, average month, best month and current month cards, the Monthly distributions bar chart, and the Income by holding table', 'Monthly Income: payments by month for the selected year, with a row per holding below the chart. Holdings no longer owned are left out by default.')}
 
       <h3 style={h3}>Distribution Analyzer</h3>
       <p style={{ marginBottom: '0.75rem' }}>
@@ -3502,8 +3514,9 @@ function DistributionsHelp() {
         <li><strong>Annualized payout yield range</strong> — for each fund, a line from its lowest to its highest yield, with its historical average (blue) and latest yield (orange). Up to 30 funds with the highest average yield are shown, plus any you added.</li>
         <li><strong>All fund distributions</strong> — Frequency; Low, Average, Median, High and Latest yield; Trailing 12M yield; the average yield when the price fell and when it rose before a payout, and the difference between them; Price change; Payout trend (the latest three payments against the three before); the latest payout and ex-date; how many payouts could be priced; and the data source. Scroll the table sideways for every column.</li>
         <li>Click a fund&apos;s ticker to chart its payout yield over time, one point per payment. Special distributions (a payout over twice the usual, or an extra one) are shown as their own points and left out of the yield range.</li>
+        <li>Tickers you switched off on the include / exclude bar are left out of the chart and table, unless you also added them to compare.</li>
       </ul>
-      {shot('distributions-analyzer.png', 'Distribution Analyzer tab with the Compare other funds box, the Annualized payout yield range chart showing each fund’s range with average and latest yield, and the All fund distributions table', 'Distribution Analyzer: each fund’s historical payout yield range, with the latest yield marked in orange.')}
+      {shot('distributions-analyzer.png', 'Distribution Analyzer tab with the include and exclude bar, the Compare other funds box, the Annualized payout yield range chart showing each fund’s range with average and latest yield, and the All fund distributions table', 'Distribution Analyzer: each fund’s historical payout yield range, with the latest yield marked in orange.')}
 
       <h3 style={h3}>Distribution Changes</h3>
       <p style={{ marginBottom: '0.75rem' }}>
@@ -3529,8 +3542,9 @@ function DistributionsHelp() {
         <li><strong>Income contribution by holding</strong> — the 12 largest contributors, comparing trailing-12-month income with the latest run rate. A green bar shorter than the blue one means the payout has fallen.</li>
         <li><strong>Income positions</strong> — cost, cost weight, shares, average price, current value, value vs cost, 12-month income and yield on cost, the latest payout, run-rate income and yields, and <em>Run rate − 12M</em>. Tick <strong>Group by portfolio category</strong> to group rows with subtotals.</li>
         <li><strong>Recorded portfolio income &amp; realized gains</strong> — lifetime recorded income and realized gains or losses, with a row and bar for each year.</li>
+        <li>Tickers you switched off are left out of every figure here, including the past 30 days and the lifetime and yearly totals. Holdings you no longer own are left out of those too, with their realized gains, unless <strong>Include holdings I no longer own</strong> is ticked.</li>
       </ul>
-      {shot('distributions-portfolio.png', 'Portfolio Income tab with the cost basis, current value, trailing 12-month income, latest payout run rate and past 30 days cards, the Income contribution by holding chart, and the Income positions table', 'Portfolio Income: trailing and run-rate income on today’s shares, with the largest contributors charted.')}
+      {shot('distributions-portfolio.png', 'Portfolio Income tab with the include and exclude bar, the cost basis, current value, trailing 12-month income, latest payout run rate and past 30 days cards, the Income contribution by holding chart, and the Income positions table', 'Portfolio Income: trailing and run-rate income on today’s shares, with the largest contributors charted.')}
 
       <h3 style={h3}>Income Floor</h3>
       <p style={{ marginBottom: '0.75rem' }}>
@@ -3541,12 +3555,14 @@ function DistributionsHelp() {
         <li><strong>Year</strong> and <strong>From month</strong> set the months compared. <strong>Cash Flow plan</strong> picks the plan.</li>
         <li><strong>Floor calculation</strong> — <em>Normalized monthly need</em> uses the plan&apos;s 12-month average need in today&apos;s dollars; <em>Scheduled monthly need</em> uses each month&apos;s scheduled expenses and other income.</li>
         <li><strong>Portfolio must fund</strong> — <em>Expenses after other income</em> or <em>All expenses</em>. The floor is grossed up for the plan&apos;s portfolio tax rate.</li>
+        <li><strong>Include payments not yet imported</strong> (off by default) adds estimated payments whose pay date has passed but that no import has confirmed yet. They are hatched orange on the chart, have their own <em>Not yet imported</em> column in the coverage table, and count toward total coverage but never core coverage.</li>
         <li><strong>Cards</strong> — core coverage and total coverage (income ÷ floor) for the latest completed month, how many completed months were covered, and the current or latest month against the floor.</li>
         <li><strong>Assign core &amp; satellite holdings</strong> — mark which holdings you rely on for the floor (<em>Core</em>) and which are extra (<em>Satellite</em>). Category names containing “Core” or “Satellite” are recognized automatically; your choices are saved for this portfolio.</li>
         <li><strong>Monthly distributions vs. income floor</strong> — each month&apos;s income by group, with the floor as a dashed line. The <strong>Monthly floor coverage</strong> table lists the same figures.</li>
         <li><strong>Income floor stress test</strong> — pick a month and a payer to see the month&apos;s income with a 50% or 100% cut to that payer, or with core holdings only.</li>
+        <li>Tickers you switched off, and holdings you no longer own (unless included), are left out of the income, the core and satellite lists and the stress test.</li>
       </ul>
-      {shot('distributions-floor.png', 'Income Floor tab with the year, plan, floor calculation and funding controls, the My income floor panel, the coverage cards, and the Monthly distributions vs. income floor chart', 'Income Floor: the monthly floor from the Cash Flow plan, coverage of it, and each month’s income against it.')}
+      {shot('distributions-floor.png', 'Income Floor tab with the include and exclude bar, the year, plan, floor calculation and funding controls, the My income floor panel, the coverage cards, and the Monthly distributions vs. income floor chart', 'Income Floor: the monthly floor from the Cash Flow plan, coverage of it, and each month’s income against it.')}
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Testing a Portfolio Builder model</h3>
       <p style={{ marginBottom: '0.75rem' }}>
