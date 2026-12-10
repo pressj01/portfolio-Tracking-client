@@ -6973,8 +6973,10 @@ function SettingsHelp() {
     <div>
       <h2>Settings</h2>
       <p style={{ marginBottom: '1rem' }}>
-        The Settings page provides a data overview for the active portfolio, lets you adjust the
-        grading and signal formulas, manage the Single-Stock ETF list used by the Portfolio Builder
+        The Settings page controls appearance and educational notices, connects your own data-provider
+        keys (Tiingo for market data and FRED for economic data), sets how long recent prices are reused,
+        lets you adjust the grading and signal formulas and the display currency, shows a data overview
+        for the active portfolio, manages the Single-Stock ETF list used by the Portfolio Builder
         optimizer, and offers a nuclear "Clear All Data" option.
       </p>
 
@@ -7014,6 +7016,53 @@ function SettingsHelp() {
       </ul>
       <p style={{ marginBottom: '0.75rem' }}>
         Your key is stored only in the local application database, is masked in Settings, and is never returned by the app's API. The key is sent to Tiingo only to authenticate the Tiingo requests you chose to make. Use <strong>Remove Tiingo key</strong> whenever you want to delete the local copy.
+      </p>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>FRED Economic Data (API Key)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        FRED (Federal Reserve Economic Data, from the Federal Reserve Bank of St. Louis) supplies the economic
+        series behind several Macro Regime Dashboard features. FRED requires every user of an application to use
+        their own API key, so this app does not include a shared key. The key is free.
+      </p>
+      <p style={{ marginBottom: '0.5rem' }}><strong>Get a key</strong></p>
+      <ol style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
+        <li>
+          Go to{' '}
+          <a href="https://fredaccount.stlouisfed.org/apikeys" target="_blank" rel="noreferrer">fredaccount.stlouisfed.org/apikeys</a>{' '}
+          (the link is also on the Settings card).
+        </li>
+        <li>Create a free FRED account, or sign in to an existing one.</li>
+        <li>Choose <strong>Request API Key</strong>, give a short description of how you will use it (for example, personal portfolio analysis), and accept FRED&apos;s terms.</li>
+        <li>Copy the key FRED shows you. It is a 32-character string of lowercase letters and numbers.</li>
+      </ol>
+      <p style={{ marginBottom: '0.5rem' }}><strong>Add it to the app</strong></p>
+      <ol style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
+        <li>Open <strong>Settings → FRED Economic Data</strong>.</li>
+        <li>Paste the key into <strong>Your FRED API key</strong>.</li>
+        <li>Optionally choose <strong>Test key</strong>. The app asks FRED for one data point; a green message means FRED accepted the key. Testing does not save it.</li>
+        <li>Choose <strong>Save FRED key</strong>. The key is checked with FRED again and saved only if FRED accepts it, so an invalid or mistyped key is never stored.</li>
+      </ol>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
+        <li><strong>Saved key</strong> — Once saved, the box shows a masked version of the key and the note <em>A validated key is saved on this device</em>. Leave the box blank to keep it; paste a new key and save to replace it.</li>
+        <li><strong>Remove FRED key</strong> — Deletes the key from this device. FRED-backed features stop until another validated key is saved.</li>
+        <li><strong>Privacy</strong> — The key is stored only in this device&apos;s local application database, is never returned by the app&apos;s API, and is sent only to FRED to authenticate the requests this app makes.</li>
+        <li><strong>If the key is rejected</strong> — The message shows FRED&apos;s reason. Check that the whole key was copied with no extra spaces, and that your internet connection can reach FRED.</li>
+      </ul>
+      <p style={{ marginBottom: '0.5rem' }}><strong>What needs the key</strong></p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
+        <li><strong>Macro Regime Dashboard</strong> — FRED economic indicators, FRED-based regime adjustments, and the Economic Data Map.</li>
+        <li><strong>Risk Consensus</strong> — the economic-data (App regime) vote, the FRED indicators, and liquidity readings.</li>
+        <li><strong>Macro Pulse</strong> — the regime panel, the jobless-claims and inflation inputs of the weekly cross-check, and the rates (yield curve) section.</li>
+        <li><strong>Liquidity</strong> — the Fed net-liquidity, bank-reserve, and SOFR minus IORB charts.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Without a key these features show as unavailable, and the rest of the app works normally: market-price
+        views from Yahoo Finance or Tiingo still load, and a vote with no FRED data is simply left out of the Risk
+        Consensus average.
+      </p>
+      <p style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-dim)' }}>
+        This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.{' '}
+        Review the <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noreferrer">FRED API Terms of Use</a>.
       </p>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Price Data Freshness</h3>
