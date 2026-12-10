@@ -1,6 +1,19 @@
 # Portfolio Tracking Client v1.37.23
 
-Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own, and the Risk Consensus tab charts the stock market above its weekly votes. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
+Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. A new Market Snapshot page, opened from the Dashboard, shows how the whole market is doing today at a glance. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own, and the Risk Consensus tab charts the stock market above its weekly votes. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
+
+## New: Market Snapshot
+
+A **Market Snapshot** button at the top right of the Dashboard (also **Analysis → Market Snapshot**) opens today's market at a glance:
+
+- **Major indexes:** S&P 500, Nasdaq 100 (QQQ), Dow Jones, Russell 2000 and the equal-weight S&P 500 (RSP).
+- **Volatility, rates & dollar:** the VIX, the 10-year Treasury yield (its change shown in basis points) and the US dollar index.
+- **Metals, energy & crypto:** gold, silver, copper and crude oil (front-month futures) and Bitcoin.
+- **S&P 500 sectors:** all 11 sector funds, plus a chart ranking them by today's change.
+
+A **Today** line sums it up: the S&P 500's change, how many sectors are up, the best and worst sector, and the VIX. Each tile shows the latest price and its change since yesterday's close, a line of today's prices every 5 minutes with yesterday's close dashed across it (point at it for the price at that time), and a bar showing where the price sits in today's range. Click any tile or sector name to open its full Stock and ETF Analysis chart.
+
+The page shows whether the market is open and refreshes itself every minute while it is, and every five minutes otherwise. All 24 prices come from Yahoo Finance in one request, so the change is always today's even when Tiingo is your price source.
 
 ## New: Distribution Changes tab
 
@@ -79,6 +92,7 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
 
 ## Fixes
 
+- **Dashboard card values stay inside their cards.** On a wide window up to 13 cards share a row and shrink to their narrowest, and large values such as a six-figure **Lifetime Income** or **Account Alpha** ran past the card's edge and were cut off. Each card's number is now sized to fit its card: short values like the risk ratios stay full size, and only long ones shrink, just enough to fit.
 - **"Today" now means today when Tiingo is your price source.** Tiingo's daily prices only arrive after the close, so with Tiingo turned on, price history stopped at yesterday all through the trading day. Anything comparing the latest close with the one before showed yesterday's move: on the Macro Regime Dashboard's Breadth tab, the sector and index tiles showed small gains on a day the market fell about 2%. During the session the app now adds today's live bar from Yahoo for those tickers, in one request, while the rest of the history still comes from Tiingo. Before the open, on weekends and holidays, and once Tiingo has the day's close, nothing changes. Daily changes include dividends, so on a fund's ex-dividend day the 1D figure can differ a little from the price change a quote screen shows.
 - **IQQI's weekly distributions update on their own.** When Quantify Funds has not yet posted an IQQI payout, the app now fills it in from the distributions declared on Nasdaq, IQQI's listing exchange, so the next ex-date, pay date and amount appear without waiting. A manual amount you entered for the previous week's payment no longer blocks a newly declared one: it gives way once a later payout is declared, unless you also pinned the dates.
 - **Payments whose date has passed are no longer called "projected".** Monthly Income could show orange *Projected* income in a finished month, such as November. These are estimated payments whose pay date has passed but that no import has confirmed yet, usually because that account has not been imported since; they were most likely paid. They are now labeled **Not yet imported** on Monthly Income and Income Floor, the checkbox is **Include payments not yet imported**, and a note explains them. The account's next transactions import replaces them with the broker's figures.
@@ -106,6 +120,8 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
   A new **Choosing which holdings count** section, with two screenshots, explains the include / exclude bar and **Include holdings I no longer own**. Each tab's section says how they affect it, and the Monthly Income, Distribution Analyzer, Portfolio Income and Income Floor screenshots show the bar and the new labels.
 
 - **Risk Consensus help shows the whole screen.** Help → Risk Consensus now has a picture of each part of the tab: the consensus headline with His 4-model Blend, All models together, the Scorecard, Hidden Markov model and Jump model cards, Context, the weekly strip with its market chart, and Which rules have worked. It explains each line, band and tag on the new chart, how to read it against the votes, the three groups of rows, and what His Blend and Your Consensus mean.
+
+- **New Market Snapshot help.** Help → Dashboard → Market Snapshot explains each part of the page and how to read a tile, with screenshots.
 
 ## Installers
 
