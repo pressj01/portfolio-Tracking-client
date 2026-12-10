@@ -323,7 +323,7 @@ function SummaryCard({ label, value, sub, note, color, className, title, action 
   return (
     <div className={`summary-card ${className || ''}`} title={title} style={title ? { cursor: 'help' } : undefined}>
       <div className="summary-label">{label}{title && <span aria-hidden="true" style={{ marginLeft: 4, opacity: 0.8 }}>ⓘ</span>}</div>
-      <div className="summary-value" style={color ? { color } : undefined}>{value}</div>
+      <div className="summary-value" style={{ ...(color ? { color } : {}), ...(typeof value === 'string' || typeof value === 'number' ? { '--value-chars': String(value).length } : {}) }}>{value}</div>
       {sub && <div className="summary-sub">{sub}</div>}
       {note && <div className="summary-sub">{note}</div>}
       {action && <div style={{ marginTop: '0.45rem' }}>{action}</div>}
@@ -374,7 +374,7 @@ function BenchmarkBetaCard({ benchmark, onBenchmarkChange, beta, exposure }) {
           ))}
         </div>
       </div>
-      <div className="summary-value">{value}</div>
+      <div className="summary-value" style={{ '--value-chars': String(value).length }}>{value}</div>
       {relativeMovePct == null ? (
         <div className="summary-sub">Relative move unavailable</div>
       ) : (

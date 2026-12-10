@@ -2623,6 +2623,19 @@ label {
   color: var(--text-dim);
   margin-top: 0.2rem;
 }
+/* Dashboard card rows: on a wide window many cards share a row and shrink
+   to their 160px minimum, where a value like $209,394.39 no longer fits.
+   Size the big number to the card's own width (never larger than usual)
+   so it stays inside the card. */
+.dashboard .summary-strip .summary-card:not(.summary-card-grade) {
+  container-type: inline-size;
+}
+/* --value-chars (set by the card from its value's length) lets short values
+   like 4.53 stay full size while a long one like $209,394.39 shrinks just
+   enough to fit; 0.68em is a bold digit's width with a little to spare. */
+.dashboard .summary-strip .summary-card:not(.summary-card-grade) > .summary-value {
+  font-size: min(1.4rem, calc(100cqi / (var(--value-chars, 11) * 0.68)));
+}
 .gl-section-heading {
   margin: 1.35rem 0 0.2rem;
   color: var(--accent);
