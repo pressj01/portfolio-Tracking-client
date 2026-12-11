@@ -1,6 +1,6 @@
 # Portfolio Tracking Client v1.37.23
 
-Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. A new Market Snapshot page, opened from the Dashboard, shows how the whole market is doing today at a glance, and a new **Your Financial News** page gathers today's headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged. Both are in a new **Markets** menu. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own, and the Risk Consensus tab charts the stock market above its weekly votes. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
+Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. A new Market Snapshot page, opened from the Dashboard, shows how the whole market is doing today at a glance, and a new **Your Financial News** page gathers today's headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged. Both are in a new **Markets** menu. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own, the Risk Consensus tab charts the stock market above its weekly votes, and a new **Trend Overlay** tab on the Macro Regime Dashboard turns the growth/inflation regime and each ETF's trend into a position guide, with 20 years of statistics on how well each regime method has worked. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
 
 ## New: Market Snapshot
 
@@ -106,6 +106,37 @@ On **Analysis → Macro Regime Dashboard → Risk Consensus**, the **Last 3 year
 - **Combined votes:** **His Blend (his 4 models, layered)** and **Your Consensus (all 6 models, averaged)**. Their descriptions explain how each is worked out: the Blend in layers (risk-off if Hedged HYG credit or the Jump model says so, caution if the Market quadrant rule or the Hidden Markov model does), the Consensus as an equal average with ±0.33 bands.
 - **Context, not votes, and the real-time readings the votes use:** S&P 500 stocks above their 200-day average, the weekly market quadrant, SPX dealer gamma (not collected), and the real-time Hidden Markov and Jump model readings.
 
+## New: Trend Overlay tab
+
+**Analysis → Macro Regime Dashboard → Trend Overlay** is a position guide for about 50 ETFs: US sectors, equity factors, countries, bonds, commodities, currencies, bitcoin and ether. It combines two readings.
+
+**The market regime.** Eleven market indicators vote on whether growth and inflation are speeding up or slowing down, which places the market in one of four quadrants: Goldilocks, Reflation, Stagflation or Deflation.
+
+- **Growth indicators:** the S&P 500, discretionary vs. staples, industrials vs. utilities, copper vs. gold, high yield vs. Treasurys, and small vs. large caps.
+- **Inflation indicators:** TIPS vs. Treasurys, commodities, energy vs. the S&P 500, Treasury yields and copper.
+
+Each box shows the share of indicators confirming that quadrant. A new quadrant has to lead for 5 sessions in a row before it takes over, and a **Pending** line shows its progress. A strip shows the regime each week for the last two years.
+
+**Each ETF's trend.** A volatility-adjusted momentum score averages the 1-, 3- and 6-month moves, each measured against the fund's own volatility, so a bond fund and bitcoin are judged on the same scale. At +0.5 or above the trend is bullish, at −0.5 or below bearish, and in between neutral.
+
+**The position.**
+
+- **Long or Short · Max** when the trend agrees with the direction the regime expects for that kind of asset.
+- **Half** when the trend is neutral. Equities and crypto never take half shorts.
+- **No position** when the trend and the regime disagree, or the regime has no view.
+
+Each row also shows the 3-month change, the trend score, the 14-day RSI and the date the position started. A panel lists every position that changed in the last 10 sessions. The regime also appears in the dashboard's verdict strip, so you can see how long it has held.
+
+**Accuracy over time.** The lower half of the tab tests 20 years of history:
+
+- **Which regime call is most accurate:** the tab's own regime, the Regime Quadrants **Market Price Map** and its **Economic Data Map**, all scored on the same weeks. Each shows how often its quadrant's favored asset beat the other three, compared with the 25% chance would give and with always picking the most frequent winner. A z score shows whether the edge is more than luck, and there are hit rates by year and over the trailing 52 weeks.
+- **Does combining regime and trend help:** the full overlay against trend only, regime only and buy and hold, long-only or long/short. Shows return, volatility, Sharpe, worst drawdown, how often each is right, returns by year, and what each kind of position went on to do the next month.
+- **One ETF at a time:** the same four rules on any single fund.
+
+Choose a 1-, 4- or 13-week horizon for the regime scores. The Economic Data Map needs your FRED key. Everything is built from Yahoo Finance daily closes and rebuilt at most once an hour. The backtests ignore trading costs and taxes, and they describe the past only.
+
+Two collapsed panels on the tab, **How to read this tab** and **What these methods are, and how they are scored**, explain each part in place.
+
 ## New: Day change columns
 
 The Dashboard holdings table has two new columns. They are off by default: open **Columns** in any view (Common, General, Dividends or Returns), tick them, and they appear beside Current value.
@@ -120,6 +151,7 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
 ## Fixes
 
 - **Dashboard card values stay inside their cards.** On a wide window up to 13 cards share a row and shrink to their narrowest, and large values such as a six-figure **Lifetime Income** or **Account Alpha** ran past the card's edge and were cut off. Each card's number is now sized to fit its card: short values like the risk ratios stay full size, and only long ones shrink, just enough to fit.
+- **Rebalancing Tilts no longer suggests penny stocks.** On the Macro Regime Dashboard's Rebalancing Tilts tab, a holding priced at a fraction of a cent could be listed among the tickers to add to or trim. Holdings priced under $1 are now left out of every suggestion, the same line the comparison tool uses for penny stocks. They still count in your exposure percentages.
 - **"Today" now means today when Tiingo is your price source.** Tiingo's daily prices only arrive after the close, so with Tiingo turned on, price history stopped at yesterday all through the trading day. Anything comparing the latest close with the one before showed yesterday's move: on the Macro Regime Dashboard's Breadth tab, the sector and index tiles showed small gains on a day the market fell about 2%. During the session the app now adds today's live bar from Yahoo for those tickers, in one request, while the rest of the history still comes from Tiingo. Before the open, on weekends and holidays, and once Tiingo has the day's close, nothing changes. Daily changes include dividends, so on a fund's ex-dividend day the 1D figure can differ a little from the price change a quote screen shows.
 - **IQQI's weekly distributions update on their own.** When Quantify Funds has not yet posted an IQQI payout, the app now fills it in from the distributions declared on Nasdaq, IQQI's listing exchange, so the next ex-date, pay date and amount appear without waiting. A manual amount you entered for the previous week's payment no longer blocks a newly declared one: it gives way once a later payout is declared, unless you also pinned the dates.
 - **Payments whose date has passed are no longer called "projected".** Monthly Income could show orange *Projected* income in a finished month, such as November. These are estimated payments whose pay date has passed but that no import has confirmed yet, usually because that account has not been imported since; they were most likely paid. They are now labeled **Not yet imported** on Monthly Income and Income Floor, the checkbox is **Include payments not yet imported**, and a note explains them. The account's next transactions import replaces them with the broker's figures.
@@ -150,6 +182,8 @@ Prices refresh every 30 seconds while the market is open and every 5 minutes out
 - **Risk Consensus help shows the whole screen.** Help → Risk Consensus now has a picture of each part of the tab: the consensus headline with His 4-model Blend, All models together, the Scorecard, Hidden Markov model and Jump model cards, Context, the weekly strip with its market chart, and Which rules have worked. It explains each line, band and tag on the new chart, how to read it against the votes, the three groups of rows, and what His Blend and Your Consensus mean.
 
 - **New Market Snapshot help.** Help → Dashboard → Market Snapshot explains each part of the page and how to read a tile, with screenshots.
+
+- **New Trend Overlay help.** Help → Portfolio Diagnostics → Trend Overlay explains the regime panel and its 11 indicators, the trend score, every table column, how positions are set, and the bucket map for each regime. It compares the Trend Overlay regime, the Market Price Map and the Economic Data Map side by side, and explains how each accuracy statistic is worked out, with screenshots of every part of the tab. The Macro Regime Dashboard help lists Trend Overlay as Tab 9.
 
 ## Installers
 
