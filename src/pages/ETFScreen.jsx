@@ -3441,6 +3441,18 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
     // calendar days, so Friday candles sit directly beside Monday candles.
     const sessionRangeBreaks = tradingSessionRangeBreaks(dates)
 
+    // A log price axis gets the same explicit range as a linear one, in log10 units.
+    // Left to autorange, Plotly stretched it to fit the % level and S/R lines, but the
+    // code that spaces labels and tags could only guess that range from the candles,
+    // so on a tall axis it spaced them too closely and they overlapped.
+    const logAxisRange = chartScale === 'log' && !isPct ? (() => {
+      const positiveLows = lows.filter(v => v > 0)
+      if (!positiveLows.length) return null
+      const lo = yLo > 0 ? yLo : Math.min(...positiveLows) * 0.95
+      const hi = yHi > lo ? yHi : Math.max(...highs) * 1.05
+      return hi > lo ? [Math.log10(lo), Math.log10(hi)] : null
+    })() : null
+
     const layout = {
       template: 'plotly_dark', paper_bgcolor: '#1e1e2f', plot_bgcolor: '#1e1e2f',
       font: { color: '#e0e0e0', size: 12 }, margin: { ...PLOT_MARGIN },
@@ -3452,7 +3464,7 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
         tickprefix: isPct ? '' : '$',
         type: chartScale === 'log' ? 'log' : 'linear',
         ticksuffix: isPct ? '%' : '',
-        range: chartScale !== 'log' ? [yLo, yHi] : undefined,
+        range: chartScale !== 'log' ? [yLo, yHi] : (logAxisRange || undefined),
         showspikes: true, spikemode: 'across', spikethickness: 1, spikecolor: '#888', spikedash: 'dot',
       },
       // Same gap above the price pane at any chart height.
@@ -3617,7 +3629,9 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       const panePx = (chartHeight - PLOT_MARGIN.t - PLOT_MARGIN.b) * (priceTop - priceBot)
       let paneLo = yLo
       let paneHi = yHi
-      if (chartScale === 'log') {
+      if (logAxisRange) {
+        ;[paneLo, paneHi] = logAxisRange
+      } else if (chartScale === 'log') {
         const lo = Math.log10(Math.min(...lows.filter(v => v > 0)))
         const hi = Math.log10(Math.max(...highs))
         paneLo = lo - (hi - lo) * 0.05
@@ -3757,7 +3771,9 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       const tagPanePx = (layout.height - layout.margin.t - layout.margin.b) * (priceTop - priceBot)
       let paneLo = yLo
       let paneHi = yHi
-      if (chartScale === 'log') {
+      if (logAxisRange) {
+        ;[paneLo, paneHi] = logAxisRange
+      } else if (chartScale === 'log') {
         const ys = [...lows, ...highs, ...maTags.map(t => t.value)].filter(v => v > 0)
         const l = Math.log10(Math.min(...ys))
         const h = Math.log10(Math.max(...ys))
@@ -3797,7 +3813,9 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       const panePx = (layout.height - layout.margin.t - layout.margin.b) * (priceTop - priceBot)
       let axisLo = yLo
       let axisHi = yHi
-      if (chartScale === 'log') {
+      if (logAxisRange) {
+        ;[axisLo, axisHi] = logAxisRange
+      } else if (chartScale === 'log') {
         const ys = [...lows, ...highs, ...allLabels.map(a => 10 ** a.y)].filter(v => v > 0)
         axisLo = Math.log10(Math.min(...ys))
         axisHi = Math.log10(Math.max(...ys))
