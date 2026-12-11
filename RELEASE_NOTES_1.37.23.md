@@ -1,10 +1,10 @@
 # Portfolio Tracking Client v1.37.23
 
-Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. A new Market Snapshot page, opened from the Dashboard, shows how the whole market is doing today at a glance. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own, and the Risk Consensus tab charts the stock market above its weekly votes. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
+Desktop installers for Windows PC, Intel Mac, and Apple Silicon Mac, including the updates merged since v1.37.22. A new Market Snapshot page, opened from the Dashboard, shows how the whole market is doing today at a glance, and a new **Your Financial News** page gathers today's headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged. Both are in a new **Markets** menu. Distributions has a new Distribution Changes tab that shows which of your funds raised or cut their payout over any period, and how closely payouts have followed price. Four Distributions tabs can now leave out tickers you choose and holdings you no longer own, and the Risk Consensus tab charts the stock market above its weekly votes. The Dashboard holdings table can now show how much each holding has moved today, and share-class tickers written with a dot, such as BRK.B, now get a price.
 
 ## New: Market Snapshot
 
-A **Market Snapshot** button at the top right of the Dashboard (also **Analysis → Market Snapshot**) opens today's market at a glance:
+A **Market Snapshot** button at the top right of the Dashboard (also **Markets → Market Snapshot**) opens today's market at a glance:
 
 - **Major indexes:** S&P 500, Nasdaq 100 (QQQ), Dow Jones, Russell 2000 and the equal-weight S&P 500 (RSP).
 - **Volatility, rates & dollar:** the VIX, the 10-year Treasury yield (its change shown in basis points) and the US dollar index.
@@ -14,6 +14,33 @@ A **Market Snapshot** button at the top right of the Dashboard (also **Analysis 
 A **Today** line sums it up: the S&P 500's change, how many sectors are up, the best and worst sector, and the VIX. Each tile shows the latest price and its change since yesterday's close, a line of today's prices every 5 minutes with yesterday's close dashed across it (point at it for the price at that time), and a bar showing where the price sits in today's range. Click any tile or sector name to open its full Stock and ETF Analysis chart.
 
 The page shows whether the market is open and refreshes itself every minute while it is, and every five minutes otherwise. All 24 prices come from Yahoo Finance in one request, so the change is always today's even when Tiingo is your price source.
+
+## New: Your Financial News
+
+**Markets → Your Financial News** is a news page in the style of a trading terminal: black background, amber text, and dense rows of headlines you can work through from the keyboard.
+
+**Where the headlines come from**
+
+- **Newswires:** CNBC (top news and economy), MarketWatch, Seeking Alpha and Investing.com.
+- **Policy:** Federal Reserve and SEC press releases.
+- **Your tickers:** a Yahoo Finance news feed for each of your 25 largest holdings and your first 15 watchlist tickers, for the portfolio selected at the top of the app.
+
+The same story from two sources is shown once. A headline that names one of your tickers is tagged with it: amber for a holding, blue for a watchlist ticker, and a ★ marks stories about something you own. All sources are free and need no API key. Many smaller funds have no Yahoo news, so their feeds are often empty.
+
+**The screen**
+
+- **Price strip:** the indexes, VIX, 10-year yield, dollar, metals, oil and Bitcoin from Market Snapshot. Click one for its chart.
+- **Command line:** type a ticker, such as **SCHD**, for its news (it works for tickers you don't own too), **SCHD GP** for its chart, **MY**, **WL**, **MKT**, **ECON** or **POL** to switch groups, **R** to refresh, or **HELP** for the full list.
+- **Tabs:** All News, My Holdings, Watchlist, Markets, Economy, and Fed & SEC, each with its number of headlines. A **Filter** box narrows the list by words.
+- **Story:** the selected headline with its source, time and the feed's short summary, an **Open article** button that opens the publisher's page in your browser, and a **Chart** button for its first ticker.
+- **Your tickers in the news:** your holdings and watchlist tickers ranked by how many headlines name them. Click one to see only its news.
+- **Sources:** whether each source answered and how many headlines it sent.
+
+**Keys:** J / ↓ and K / ↑ move through the headlines, Enter opens the article, G charts the story's ticker, 1–6 switch tabs, / jumps to the filter, : to the command line, and Esc clears the ticker and filter.
+
+The page checks for new headlines every 2 minutes, and new ones flash when they arrive. In a narrow window or a Split View pane the panels stack into one column. **Market Snapshot** has moved from Analysis into the same Markets menu, and each page links to the other.
+
+If you have arranged your menus in Menu Control, the new Markets menu is added at the end of the top bar; drag it where you want it in **Admin → Menu Control**.
 
 ## New: Distribution Changes tab
 
