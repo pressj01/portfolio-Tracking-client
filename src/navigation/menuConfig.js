@@ -18,6 +18,10 @@ const groupedDropdown = (id, label, groups) => ({
 export const NAVIGATION_ITEMS = [
   link('dashboard', 'Dashboard', '/'),
   link('action-center', 'Action Center', '/action-center'),
+  dropdown('markets', 'Markets', [
+    link('financial-news', 'Your Financial News', '/financial-news', { title: 'Live headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged' }),
+    link('market-snapshot', 'Market Snapshot', '/market-snapshot', { title: "Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance" }),
+  ]),
   dropdown('options', 'Options', [
     link('option-dashboard', 'Options Dashboard', '/option-dashboard'),
     link('option-probability-calculator', 'Probability Calculator', '/option-probability-calculator'),
@@ -100,7 +104,6 @@ export const NAVIGATION_ITEMS = [
         link('correlation-matrix', 'Correlation Matrix', '/correlation'),
         link('consolidation-analysis', 'Consolidation Analysis', '/consolidation'),
         link('macro-regime-dashboard', 'Macro Regime Dashboard', '/macro-dashboard'),
-        link('market-snapshot', 'Market Snapshot', '/market-snapshot', { title: "Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance" }),
       ],
     },
     {

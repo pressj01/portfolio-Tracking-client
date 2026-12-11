@@ -196,7 +196,7 @@ export default function MarketSnapshot() {
     <div className="page">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: '0.75rem', flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontSize: '0.8rem' }}><NavLink to="/">← Dashboard</NavLink></div>
+          <div style={{ fontSize: '0.8rem', display: 'flex', gap: 14 }}><NavLink to="/">← Dashboard</NavLink><NavLink to="/financial-news">Today&apos;s headlines →</NavLink></div>
           <h1 style={{ margin: '0.2rem 0 0' }}>Market Snapshot</h1>
           <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '0.25rem 0 0' }}>
             Today&apos;s market at a glance: each tile shows the latest price, the change since yesterday&apos;s close, today&apos;s price line and the day&apos;s range. Click a tile for its full chart.
