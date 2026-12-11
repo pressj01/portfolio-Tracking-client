@@ -21,6 +21,7 @@ TABS = [
     ("quadrants", "Quadrant"),
     ("consensus", "Risk Consensus"),
     ("pulse", "Macro Pulse"),
+    ("overlay", "Trend Overlay"),
     ("orca", "Orca"),
     ("vix", "VIX"),
     ("breadth", "Breadth"),
@@ -67,6 +68,16 @@ def extract(tab: str, d: dict | None):
             if cc.get("name") and cc.get("name") != r.get("name"):
                 detail = f"{detail} · weekly market read: {cc['name']}" if detail else f"weekly market read: {cc['name']}"
             return _v(r.get("name"), None, detail)
+        if tab == "overlay":
+            r = d.get("regime") or {}
+            c = d.get("counts") or {}
+            detail = r.get("text")
+            longs = (c.get("LONG_MAX") or 0) + (c.get("LONG_HALF") or 0)
+            shorts = (c.get("SHORT_MAX") or 0) + (c.get("SHORT_HALF") or 0)
+            if c:
+                tally = f"{longs} long · {shorts} short"
+                detail = f"{detail} · {tally}" if detail else tally
+            return _v(r.get("name"), None, detail, r.get("since"))
         if tab == "orca":
             rule = (d.get("rules") or {}).get("fixed") or {}
             conf = rule.get("confirmed") or {}

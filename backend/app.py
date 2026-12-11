@@ -63169,7 +63169,7 @@ def macro_exposure():
     conn = get_connection()
     rows = conn.execute(
         f"""SELECT ticker, description, classification_type, quantity,
-               current_value, approx_monthly_income, current_annual_yield
+               current_value, approx_monthly_income, current_annual_yield, current_price
            FROM all_account_info
            WHERE profile_id IN ({placeholders}) AND quantity > 0 AND current_value > 0""",
         pids,
@@ -63196,6 +63196,8 @@ def macro_exposure():
             holdings[t]["quantity"] = (holdings[t]["quantity"] or 0) + (r["quantity"] or 0)
             holdings[t]["current_value"] = (holdings[t]["current_value"] or 0) + (r["current_value"] or 0)
             holdings[t]["approx_monthly_income"] = (holdings[t]["approx_monthly_income"] or 0) + (r["approx_monthly_income"] or 0)
+            if r["current_price"] is not None:
+                holdings[t]["current_price"] = max(holdings[t]["current_price"] or 0, r["current_price"])
         else:
             holdings[t] = dict(r)
 
@@ -63262,6 +63264,7 @@ def macro_exposure():
             "current_value": _safe(cv),
             "monthly_income": _safe(mi),
             "pct_of_portfolio": _safe(cv / total_value * 100),
+            "current_price": _safe(_macro_holding_price(h)),
             "sensitivity_tags": tags,
             "sensitivity_source": source,
             "macro_score": _safe(score),
@@ -63320,6 +63323,21 @@ def macro_exposure():
     )
 
 
+# Holdings priced under this are penny stocks: too small and illiquid to be a
+# sensible place to add or trim, so the tilt suggestions leave them out. Same
+# $1 line the comparison tool's penny-stock filter uses.
+MACRO_PENNY_STOCK_PRICE = 1.0
+
+
+def _macro_holding_price(h):
+    """Per-share price of an aggregated holding: the stored price, else value / quantity."""
+    price = h.get("current_price")
+    if price is None:
+        qty = float(h.get("quantity") or 0)
+        price = float(h.get("current_value") or 0) / qty if qty > 0 else None
+    return price
+
+
 @app.route("/api/macro/rebalance-suggestions", methods=["POST"])
 def macro_rebalance_suggestions():
     """Generate rebalancing tilt suggestions based on macro conditions and portfolio exposure."""
@@ -63353,6 +63371,15 @@ def macro_rebalance_suggestions():
     holdings_detail = exposure.get("holdings_detail", [])
     alignment_score = float(exposure.get("portfolio_alignment_score") or 0)
     total_value = float(exposure.get("total_value") or 0)
+
+    # Penny stocks never appear as tickers to add to or trim.
+    penny_tickers = {
+        h["ticker"] for h in holdings_detail
+        if h.get("current_price") is not None and h["current_price"] < MACRO_PENNY_STOCK_PRICE
+    }
+
+    def _no_penny(tickers):
+        return [t for t in tickers if t not in penny_tickers]
 
     # Collect ALL portfolio tickers so candidate ETFs exclude anything already owned
     all_portfolio_tickers = set()
@@ -63396,7 +63423,7 @@ def macro_rebalance_suggestions():
             continue
         current_data = by_sensitivity.get(tag, {})
         current_pct = float(current_data.get("pct") or 0)
-        current_tickers = current_data.get("tickers", [])
+        current_tickers = _no_penny(current_data.get("tickers", []))
 
         # Suggest increasing if below a reasonable threshold
         suggested_increase = min(current_pct + 10, 40)  # don't suggest more than 40%
@@ -63424,7 +63451,7 @@ def macro_rebalance_suggestions():
             continue
         current_data = by_sensitivity.get(tag, {})
         current_pct = float(current_data.get("pct") or 0)
-        current_tickers = current_data.get("tickers", [])
+        current_tickers = _no_penny(current_data.get("tickers", []))
 
         if current_pct > 15:  # only flag if meaningful allocation
             suggested_pct = max(current_pct - 10, 5)  # don't suggest going below 5%
@@ -63432,6 +63459,7 @@ def macro_rebalance_suggestions():
             unfavorable_in_tag = [
                 h for h in holdings_detail
                 if tag in h.get("sensitivity_tags", []) and h.get("macro_label") == "Unfavorable"
+                and h["ticker"] not in penny_tickers
             ]
             unfavorable_in_tag.sort(key=lambda h: -(h.get("current_value") or 0))
             reduce_tickers = [h["ticker"] for h in unfavorable_in_tag[:10]]
@@ -67391,6 +67419,120 @@ def macro_pulse():
             return jsonify({"error": str(e)}), 502
 
 
+# ── Trend Overlay ─────────────────────────────────────────────────────────────
+# Market-confirmed growth/inflation regime plus a volatility-adjusted trend
+# state per ETF, combined into a position guide (trend_overlay.py), and the
+# accuracy statistics that compare it with the Regime Quadrants maps and with
+# trend-only / regime-only / buy-and-hold rules. One price download (about 55
+# tickers since 2005) feeds all three endpoints and is kept for an hour.
+
+_trend_overlay_state = {"close": None, "timestamp": 0, "ttl": 3600, "report": None, "model": None, "accuracy": {}}
+_trend_overlay_lock = threading.Lock()
+
+
+def _trend_overlay_data(force=False):
+    """The shared price panel; a fresh download drops every derived result."""
+    import trend_overlay as tov
+
+    st = _trend_overlay_state
+    if force or st["close"] is None or time.time() - st["timestamp"] > st["ttl"]:
+        raw = _chunked_yf_download(tov.ALL_TICKERS, start=tov.HISTORY_START, auto_adjust=True, progress=False)
+        close = raw["Close"].dropna(how="all") if not raw.empty else pd.DataFrame()
+        if close.empty:
+            raise ValueError("Market prices are unavailable right now")
+        st.update(close=close, timestamp=time.time(), report=None, model=None, accuracy={})
+    return st
+
+
+def _trend_overlay_model(st):
+    import trend_overlay as tov
+
+    if st["model"] is None:
+        st["model"] = tov.model(st["close"])
+    return st["model"]
+
+
+@app.route("/api/macro/trend-overlay", methods=["POST"])
+def macro_trend_overlay():
+    import trend_overlay as tov
+
+    body = request.get_json(silent=True) or {}
+    try:
+        with _trend_overlay_lock:
+            st = _trend_overlay_data(force=bool(body.get("force")))
+            if st["report"] is None:
+                started = time.time()
+                report = tov.build_report(st["close"])
+                report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
+                report["compute_seconds"] = round(time.time() - started, 1)
+                st["report"] = report
+            return jsonify(st["report"])
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 422
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route("/api/macro/trend-overlay/accuracy", methods=["POST"])
+def macro_trend_overlay_accuracy():
+    """Body: {horizon_weeks?: 1|4|13, long_only?: bool, start?: "YYYY-MM-DD"}."""
+    import trend_overlay as tov
+
+    body = request.get_json(silent=True) or {}
+    try:
+        horizon = int(body.get("horizon_weeks") or 4)
+    except (TypeError, ValueError):
+        horizon = 4
+    long_only = bool(body.get("long_only", True))
+    start = body.get("start") or None
+    try:
+        # The Economic Data Map needs the Quadrants tab's FRED history; without
+        # a FRED key the comparison runs on the two market-priced methods.
+        fred_history = None
+        fred_key = fred_provider.active_key()
+        fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
+        quadrant = _quadrant_cache.get("data")
+        if fred_key and (not quadrant or _quadrant_cache.get("fred_key_hash") != fred_key_hash):
+            resp = macro_quadrant()
+            quadrant = None if isinstance(resp, tuple) else resp.get_json()
+        if quadrant:
+            fred_history = quadrant.get("fred_history")
+
+        with _trend_overlay_lock:
+            st = _trend_overlay_data()
+            key = (horizon, long_only, start, fred_key_hash if fred_history else None)
+            if key not in st["accuracy"]:
+                m = _trend_overlay_model(st)
+                result = tov.accuracy_report(m, fred_history, horizon, long_only, start)
+                result["econ_available"] = bool(fred_history)
+                result["fred_key_required"] = not bool(fred_key)
+                st["accuracy"][key] = result
+            return jsonify(st["accuracy"][key])
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 422
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route("/api/macro/trend-overlay/ticker", methods=["POST"])
+def macro_trend_overlay_ticker():
+    """Body: {ticker, long_only?: bool, start?: "YYYY-MM-DD"} - one ETF's backtest."""
+    import trend_overlay as tov
+
+    body = request.get_json(silent=True) or {}
+    ticker = str(body.get("ticker") or "SPY").strip().upper()
+    try:
+        with _trend_overlay_lock:
+            st = _trend_overlay_data()
+            m = _trend_overlay_model(st)
+            return jsonify(tov.ticker_backtest(m["panel"], m["expect"], m["states"], ticker,
+                                               bool(body.get("long_only", True)), body.get("start") or None))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 422
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
 # ── Orca market rules ─────────────────────────────────────────────────────────
 
 _orca_cache = {"data": None, "expires": 0, "fred_key_hash": None}
@@ -67956,6 +68098,7 @@ _MACRO_VERDICT_PATHS = {
     "/api/macro/quadrant": "quadrants",
     "/api/macro/risk-consensus": "consensus",
     "/api/macro/pulse": "pulse",
+    "/api/macro/trend-overlay": "overlay",
     "/api/macro/orca": "orca",
     "/api/macro/vix": "vix",
     "/api/macro/breadth": "breadth",

@@ -131,6 +131,7 @@ const GROUPS = [
       { id: 'macro-dashboard', label: 'Macro Regime Dashboard' },
       { id: 'risk-consensus', label: 'Risk Consensus' },
       { id: 'macro-pulse', label: 'Macro Pulse' },
+      { id: 'trend-overlay', label: 'Trend Overlay' },
       { id: 'orca', label: 'Orca' },
       { type: 'heading', label: 'Planning & Optimization' },
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
@@ -7783,13 +7784,19 @@ function MacroDashboardHelp() {
         help page for details.
       </p>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 9 · Orca</h3>
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 9 · Trend Overlay</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        A position guide for about 50 ETFs that combines the growth/inflation regime markets are confirming with each ETF&apos;s own
+        volatility-adjusted trend, plus 20 years of accuracy statistics comparing its regime call with the Market Price Map and the
+        Economic Data Map. <Link to="/help?topic=trend-overlay">Read the Trend Overlay guide</Link>
+      </p>
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 10 · Orca</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         Compares the fixed Baa-spread rule, the Orca HYG price rule and Hedged HYG. The tab shows raw and confirmed market quads,
         weekly history, a monthly PMI and core CPI check, and an S&amp;P 500 backtest. <Link to="/help?topic=orca">Read the Orca guide</Link>
       </p>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 10 · VIX</h3>
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 11 · VIX</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         The volatility term structure (VIX9D, VIX, VIX3M, VIX6M) now, at the prior close, a week and a month ago, with 1-year and 10-year
         percentiles. VIX ÷ VIX3M sets the state: under 0.85 calm, 0.85-0.95 normal, 0.95-1.00 flattening, 1.00 or more inverted. VIX9D 5%+ above
@@ -7798,7 +7805,7 @@ function MacroDashboardHelp() {
         logs one reading per trading day in market hours and shows its percentile after 20 days. Use the ? buttons on the tab for details.
       </p>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 11 · Breadth</h3>
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 12 · Breadth</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         How many stocks, sectors and markets take part in the move: the share of S&amp;P 500 members above their 50- and 200-day averages,
         net 52-week highs, each sector&apos;s median member, divergence flags against the index and high-yield credit, CFTC futures positioning
@@ -7808,7 +7815,7 @@ function MacroDashboardHelp() {
         stored separately and flagged, because they miss stocks that left the index.
       </p>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 12 · Liquidity</h3>
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 13 · Liquidity</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         Tether (USDT) supply&apos;s 60-day change against bitcoin (1, 2, 3 or 10 years), with the date the current expanding or contracting run
         began; USDT, USDC and total stablecoin supply over 7, 30 and 60 days; bitcoin&apos;s average next-60-day return in each state since 2018;
@@ -7816,7 +7823,7 @@ function MacroDashboardHelp() {
         Sources: DefiLlama, FRED (needs your key) and Yahoo. Use the ▸ notes on each card for how to read them.
       </p>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 13 · Fundamentals</h3>
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 14 · Fundamentals</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A watchlist of up to 15 US-listed stocks with price, market value, P/E and forward P/E, estimated EPS growth, PEG, revenue growth, net
         margin, free-cash-flow yield, net debt / EBITDA, dividend yield, payout of earnings and of free cash flow, dividend growth and the
@@ -14461,6 +14468,282 @@ function RealizedGainRepairHelp() {
   )
 }
 
+function TrendOverlayHelp() {
+  const h3 = { color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }
+  const h4 = { color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }
+  const ul = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+  const p = { marginBottom: '0.75rem' }
+  const th = { textAlign: 'left', padding: '4px 10px', borderBottom: '1px solid var(--border)' }
+  const td = { padding: '4px 10px', borderBottom: '1px solid var(--border)', verticalAlign: 'top' }
+  const L = { color: 'var(--pos-2, #81c784)' }
+  const S = { color: 'var(--neg-2, #ef9a9a)' }
+  const N = { color: 'var(--text-dim-2)' }
+  const dir = v => <span style={v === 'Long' ? L : v === 'Short' ? S : N}>{v}</span>
+  const shot = (file, alt, caption) => (
+    <HelpScreenshot src={`./help-screenshots/trend-overlay/${file}`} alt={alt} caption={caption} />
+  )
+  // Mirrors BUCKETS in backend/trend_overlay.py.
+  const buckets = [
+    ['Broad equity (SPY, VT, Momentum, Quality)', 'Long', 'Long', 'Short', 'Short', true],
+    ['Growth equity (QQQ, XLK, XLC, Growth)', 'Long', 'Long', 'Short', 'Short', true],
+    ['Cyclical equity (small caps, financials, industrials, ex-US, EM)', 'Long', 'Long', 'Short', 'Short', true],
+    ['Commodity equity (energy, materials, Brazil, Canada)', 'No view', 'Long', 'Long', 'Short', true],
+    ['Defensive equity (staples, health care, utilities, low volatility, dividends)', 'No view', 'No view', 'Long', 'Long', true],
+    ['Rate-sensitive equity (real estate)', 'Long', 'No view', 'Short', 'No view', true],
+    ['Treasurys (7-10yr, 20+yr)', 'Long', 'Short', 'Short', 'Long', false],
+    ['Short Treasurys (1-3yr)', 'No view', 'No view', 'No view', 'Long', false],
+    ['Inflation-linked (TIPS)', 'No view', 'Long', 'Long', 'No view', false],
+    ['Investment-grade credit', 'Long', 'No view', 'Short', 'No view', false],
+    ['Spread credit (high yield, loans, EM bonds)', 'Long', 'Long', 'Short', 'Short', false],
+    ['Commodities (broad, oil, metals, agriculture)', 'Short', 'Long', 'Long', 'Short', false],
+    ['Gold', 'No view', 'Long', 'Long', 'Long', false],
+    ['Silver', 'No view', 'Long', 'Long', 'Short', false],
+    ['US dollar', 'Short', 'Short', 'Long', 'Long', false],
+    ['Pro-cyclical currencies (euro, Australian dollar)', 'Long', 'Long', 'Short', 'Short', false],
+    ['Safe-haven currency (yen)', 'Short', 'Short', 'No view', 'Long', false],
+    ['Crypto (bitcoin, ether)', 'Long', 'Long', 'Short', 'Short', true],
+  ]
+  return (
+    <div>
+      <h2>Trend Overlay</h2>
+      <p style={p}>
+        Trend Overlay is a tab on the <strong>Macro Regime Dashboard</strong> (Analysis → Macro Regime Dashboard → Trend Overlay).
+        For about 50 ETFs covering US sectors, equity factors, countries, bonds, commodities, currencies and crypto, it combines two
+        readings into one position guide:
+      </p>
+      <ul style={ul}>
+        <li><strong>The market regime</strong>: which growth/inflation quadrant markets themselves are confirming right now.</li>
+        <li><strong>Each ETF&apos;s own trend</strong>: whether its price is trending up, down or neither, after allowing for how volatile it is.</li>
+      </ul>
+      <p style={p}>
+        When the two agree, the guide shows a full position; when the trend is undecided, a half position; when they disagree,
+        none. The lower half of the tab then tests how well this, and the dashboard&apos;s other regime methods, would have worked
+        over the last 20 years. Everything is built from Yahoo Finance daily closing prices and is rebuilt at most once an hour
+        (<strong>Refresh</strong> forces a new download). It describes conditions and history only. It is not advice to buy, sell
+        or short anything.
+      </p>
+      <p style={p}>
+        Both panels of in-page help on the tab (<em>How to read this tab</em> and <em>What these methods are</em>) start closed.
+        Click them to open a short version of this page.
+      </p>
+      {shot('tab-guide.png', 'The How to read this tab panel, opened',
+        'How to read this tab, opened: what each panel and column means, how positions are set, and the full bucket map.')}
+      {shot('overview.png', 'Trend Overlay tab: market regime, regime indicators and recent position changes',
+        'The top of the tab: the regime markets are confirming, the 11 indicators behind it, and the positions that changed in the last 10 sessions.')}
+
+      <h3 style={h3}>The market regime</h3>
+      <p style={p}>
+        The regime is one of four quadrants. Both axes measure <em>direction</em>, not level: is growth speeding up or slowing
+        down, and is inflation speeding up or slowing down?
+      </p>
+      <ul style={ul}>
+        <li><strong>Goldilocks</strong>: growth accelerating, inflation decelerating.</li>
+        <li><strong>Reflation</strong>: growth and inflation both accelerating.</li>
+        <li><strong>Stagflation</strong>: growth decelerating, inflation accelerating.</li>
+        <li><strong>Deflation</strong>: growth and inflation both decelerating.</li>
+      </ul>
+      <p style={p}>
+        Rather than wait for economic reports, the tab reads the regime from prices that react to growth and inflation within
+        days. Eleven indicators each get a trend state (the same trend score used for the ETFs, explained below):
+      </p>
+      <table style={{ borderCollapse: 'collapse', marginBottom: '1rem', fontSize: '0.9rem' }}>
+        <thead><tr><th style={th}>Axis</th><th style={th}>Indicator</th><th style={th}>Why it tracks the axis</th></tr></thead>
+        <tbody>
+          <tr><td style={td} rowSpan={6}>Growth</td><td style={td}>S&amp;P 500 (SPY)</td><td style={td}>Stocks rise when earnings are expected to grow.</td></tr>
+          <tr><td style={td}>Discretionary vs. Staples (XLY / XLP)</td><td style={td}>Spending on wants outpaces needs when the economy is strong.</td></tr>
+          <tr><td style={td}>Industrials vs. Utilities (XLI / XLU)</td><td style={td}>Cyclical businesses beat steady ones in an expansion.</td></tr>
+          <tr><td style={td}>Copper vs. Gold</td><td style={td}>Copper is an industrial metal; gold is a haven.</td></tr>
+          <tr><td style={td}>High Yield vs. Treasurys (HYG / IEF)</td><td style={td}>Riskier borrowers do better when growth is improving.</td></tr>
+          <tr><td style={td}>Small vs. Large Caps (IWM / SPY)</td><td style={td}>Smaller companies are more sensitive to the economy.</td></tr>
+          <tr><td style={td} rowSpan={5}>Inflation</td><td style={td}>TIPS vs. Treasurys (TIP / IEF)</td><td style={td}>Rises when markets expect more inflation.</td></tr>
+          <tr><td style={td}>Commodities (DBC)</td><td style={td}>Raw-material prices feed straight into inflation.</td></tr>
+          <tr><td style={td}>Energy vs. S&amp;P 500 (XLE / SPY)</td><td style={td}>Energy leads when oil and gas prices climb.</td></tr>
+          <tr><td style={td}>Treasury yields (IEF, inverted)</td><td style={td}>Falling bond prices mean rising yields, which tend to come with inflation.</td></tr>
+          <tr><td style={td}>Copper</td><td style={td}>A widely used input whose price moves with demand and inflation.</td></tr>
+        </tbody>
+      </table>
+      <ul style={ul}>
+        <li><strong>Growth vote / Inflation vote</strong>: each indicator votes +1 (rising), 0 (neutral) or −1 (falling) and the votes are
+          averaged, so the vote runs from −1 to +1. An axis is rising when the vote is above zero.</li>
+        <li><strong>The % in each quadrant box</strong> is the share of the 11 indicators whose trend agrees with that quadrant. The highlighted
+          box is the confirmed regime.</li>
+        <li><strong>Confirmation</strong>: a new quadrant has to lead for 5 sessions in a row before it takes over, which filters out
+          one-week wobbles. While a new quadrant is waiting, a <em>Pending</em> line shows how many of the 5 sessions it has.</li>
+        <li><strong>The colored strip</strong> shows the regime at each week&apos;s close for the last two years. Hover a block for its date.</li>
+        <li>The regime is also logged each trading day in the dashboard&apos;s verdict strip at the top of the page, under <em>Trend Overlay</em>,
+          so you can see how long it has held and when it last changed.</li>
+      </ul>
+
+      <h3 style={h3}>The trend score</h3>
+      <p style={p}>
+        Each ETF (and each regime indicator) gets one number that says how strongly it is trending. The tab takes the price change over
+        the last 1, 3 and 6 months and divides each by the move the fund&apos;s own recent volatility would make normal over that span.
+        The three results are averaged. A score of +1 means the fund has risen about one &quot;normal move&quot; more than chance would
+        explain. Dividing by volatility lets a calm bond fund and a wild crypto fund be judged on the same scale.
+      </p>
+      <ul style={ul}>
+        <li><span style={L}>Bullish</span>: score +0.5 or higher.</li>
+        <li><span style={S}>Bearish</span>: score −0.5 or lower.</li>
+        <li><span style={N}>Neutral</span>: in between. A bullish or bearish trend only returns to neutral once the score crosses back through
+          ±0.25, so a score sitting right on the line does not flip the trend every day.</li>
+      </ul>
+
+      <h3 style={h3}>The position tables</h3>
+      {shot('position-tables.png', 'Trend Overlay position tables for the five ETF groups',
+        'Five groups of ETFs. The badge on the right is the position; the date beside it is when that position started.')}
+      <table style={{ borderCollapse: 'collapse', marginBottom: '1rem', fontSize: '0.9rem' }}>
+        <thead><tr><th style={th}>Column</th><th style={th}>What it shows</th></tr></thead>
+        <tbody>
+          <tr><td style={td}>ETF</td><td style={td}>Ticker and fund name. Click the ticker for a price chart; hover the row for the full name and its bucket.</td></tr>
+          <tr><td style={td}>3 mo</td><td style={td}>Price change over the last three months.</td></tr>
+          <tr><td style={td}>Trend</td><td style={td}>The trend score, colored green (bullish), grey (neutral) or red (bearish).</td></tr>
+          <tr><td style={td}>RSI</td><td style={td}>14-day Relative Strength Index. 70 or more (red) is stretched up, 30 or less (green) stretched down. Context only: it does not change the position.</td></tr>
+          <tr><td style={td}>Regime</td><td style={td}>The direction this kind of asset is expected to trade in the current regime: Long, Short or No view.</td></tr>
+          <tr><td style={td}>Position</td><td style={td}>Long · Max, Long · Half, No position, Short · Half or Short · Max.</td></tr>
+          <tr><td style={td}>Since</td><td style={td}>The date (YY-MM-DD) the position last changed.</td></tr>
+        </tbody>
+      </table>
+
+      <h4 style={h4}>How the position is set</h4>
+      <table style={{ borderCollapse: 'collapse', marginBottom: '1rem', fontSize: '0.9rem' }}>
+        <thead><tr><th style={th}>Trend</th><th style={th}>Regime says Long</th><th style={th}>Regime says Short</th><th style={th}>Regime has no view</th></tr></thead>
+        <tbody>
+          <tr><td style={td}>Bullish</td><td style={td}>Long · Max</td><td style={td}>No position</td><td style={td}>No position</td></tr>
+          <tr><td style={td}>Neutral</td><td style={td}>Long · Half</td><td style={td}>Short · Half (No position for equities and crypto)</td><td style={td}>No position</td></tr>
+          <tr><td style={td}>Bearish</td><td style={td}>No position</td><td style={td}>Short · Max</td><td style={td}>No position</td></tr>
+        </tbody>
+      </table>
+      <p style={p}>
+        &quot;Max&quot; means whatever a full position is in your own portfolio, and &quot;half&quot; is half of that. The tab never says how
+        much of your portfolio that should be. Most people will only ever use the long side.
+      </p>
+
+      <h4 style={h4}>Which direction each kind of asset is expected to go</h4>
+      <p style={p}>
+        Every ETF belongs to a bucket, and each bucket has an expected direction in each regime. This map follows the usual
+        growth/inflation playbook. It is a starting assumption, not a proven rule: the accuracy section is there to check it.
+        The same table is inside <em>How to read this tab</em> on the page.
+      </p>
+      <table style={{ borderCollapse: 'collapse', marginBottom: '1rem', fontSize: '0.85rem' }}>
+        <thead><tr><th style={th}>Bucket</th><th style={th}>Goldilocks</th><th style={th}>Reflation</th><th style={th}>Stagflation</th><th style={th}>Deflation</th></tr></thead>
+        <tbody>
+          {buckets.map(([name, g, r, s3, d, eq]) => (
+            <tr key={name}>
+              <td style={td}>{name}{eq && <span style={N}> · no half shorts</span>}</td>
+              <td style={td}>{dir(g)}</td><td style={td}>{dir(r)}</td><td style={td}>{dir(s3)}</td><td style={td}>{dir(d)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h4 style={h4}>Position changes</h4>
+      <p style={p}>
+        The panel at the top right lists every position that changed in the last 10 sessions: date, ticker, the old position and the
+        new one. A regime change usually moves many rows at once; a single row changing means that ETF&apos;s own trend crossed a line.
+      </p>
+
+      <h3 style={h3}>Accuracy over time</h3>
+      <p style={p}>
+        The lower half of the tab answers two questions with 20 years of history: which way of reading the regime has been most
+        accurate, and whether combining the regime with each ETF&apos;s trend actually helps. Two switches at the top change the
+        <strong> regime horizon</strong> (1, 4 or 13 weeks) and whether positions are <strong>Long only</strong> or <strong>Long / short</strong>.
+      </p>
+
+      <h4 style={h4}>The three regime methods</h4>
+      <p style={p}>
+        The dashboard has three separate ways of naming the growth/inflation quadrant. They look at different evidence at different
+        speeds, so they often disagree:
+      </p>
+      <table style={{ borderCollapse: 'collapse', marginBottom: '1rem', fontSize: '0.88rem' }}>
+        <thead>
+          <tr><th style={th}></th><th style={th}>Trend Overlay regime</th><th style={th}>Market Price Map</th><th style={th}>Economic Data Map</th></tr>
+        </thead>
+        <tbody>
+          <tr><td style={td}><strong>Where</strong></td><td style={td}>This tab</td><td style={td}>Regime Quadrants tab</td><td style={td}>Regime Quadrants tab</td></tr>
+          <tr><td style={td}><strong>Evidence</strong></td><td style={td}>11 market indicators (stocks, credit, copper, gold, commodities, TIPS, yields)</td>
+            <td style={td}>Two market gauges: growth = average 13-week change of SPY and XLI; inflation = 13-week change of TIP / IEF</td>
+            <td style={td}>Government data from FRED: industrial production, housing starts, payrolls, jobless claims and unemployment for growth; CPI and core CPI for inflation</td></tr>
+          <tr><td style={td}><strong>Updated</strong></td><td style={td}>Daily</td><td style={td}>Weekly</td><td style={td}>Monthly</td></tr>
+          <tr><td style={td}><strong>Filter</strong></td><td style={td}>New quadrant must hold 5 sessions</td><td style={td}>None, so it switches most often</td>
+            <td style={td}>Each month is used only from the end of the next month, when its data would actually have been published</td></tr>
+          <tr><td style={td}><strong>Strength</strong></td><td style={td}>Fast, and many independent gauges have to agree</td><td style={td}>Simple and quick</td><td style={td}>Measures the real economy, not expectations</td></tr>
+          <tr><td style={td}><strong>Weakness</strong></td><td style={td}>Markets can price a turn that never comes</td><td style={td}>Two inputs; whipsaws in choppy markets</td><td style={td}>Late: reports describe the past</td></tr>
+          <tr><td style={td}><strong>Needs</strong></td><td style={td}>Nothing</td><td style={td}>Nothing</td><td style={td}>A FRED API key (Settings → FRED Economic Data)</td></tr>
+        </tbody>
+      </table>
+      {shot('methods-guide.png', 'The in-page guide that explains the three regime methods',
+        'The in-page guide above the scores, opened. Click "What these methods are, and how they are scored" on the tab to see it.')}
+
+      <h4 style={h4}>How the regime calls are scored</h4>
+      <p style={p}>
+        Each quadrant has one favored asset: <strong>QQQ</strong> in Goldilocks, <strong>DBC</strong> (commodities) in Reflation,
+        <strong> GLD</strong> (gold) in Stagflation and <strong>TLT</strong> (long Treasurys) in Deflation. Every week, each method names a
+        quadrant, and the week counts as a <strong>hit</strong> when that quadrant&apos;s favored asset beats the other three over the chosen
+        horizon. All methods are scored on exactly the same weeks.
+      </p>
+      <ul style={ul}>
+        <li><strong>Hit rate vs. chance</strong>: picking one of four at random is right 25% of the time, so the edge is the hit rate minus 25 points.</li>
+        <li><strong>z</strong>: how far above chance the hit rate is, allowing for overlapping 4- and 13-week windows. Below 2, the edge could easily be luck.</li>
+        <li><strong>Regime changes / yr</strong>: how often the method switched quadrant. Fewer switches means fewer trades.</li>
+        <li><strong>Years best</strong>: in how many calendar years this method had the highest hit rate.</li>
+        <li><strong>Favored-asset CAGR / Max DD</strong>: the yearly return and worst fall from holding the method&apos;s favored asset each week.</li>
+        <li><strong>Baseline</strong>: how often simply always picking the most frequent winner would have been right. If a method cannot beat it,
+          its regime calls are not adding much on their own.</li>
+        <li><strong>Hit rate over time</strong>: each method&apos;s trailing 52-week hit rate against the 25% chance line, to show whether an edge
+          is steady or came from a few periods.</li>
+        <li><strong>Hit rate by year</strong>: the best method each year is in bold; green years beat chance.</li>
+      </ul>
+      {shot('regime-accuracy.png', 'Section 1 of the accuracy statistics: which regime call is most accurate',
+        'Section 1 compares the three regime methods on the same weeks. The sentence at the top summarizes the result.')}
+
+      <h4 style={h4}>Does combining regime and trend help?</h4>
+      <p style={p}>
+        Section 2 holds every ETF in the tables at equal weight and sizes each one by four rules: the full overlay (regime + trend),
+        trend only, regime only, and plain buy and hold. A position set at one day&apos;s close earns the next day&apos;s return, so no rule
+        uses information it would not have had. Money not invested earns nothing in this test, which slightly understates the rules
+        that sit out more often.
+      </p>
+      <ul style={ul}>
+        <li><strong>CAGR, Volatility, Sharpe, Max DD, Calmar</strong>: yearly return, how much it swings, return per unit of swing, worst fall
+          from a peak, and return per unit of worst fall.</li>
+        <li><strong>Direction right</strong>: the share of positions whose direction matched the next month&apos;s move.</li>
+        <li><strong>Avg invested</strong> and <strong>Changes / ETF / yr</strong>: how much of the money is working on average, and how often each
+          ETF&apos;s position changes.</li>
+        <li><strong>What each position went on to do</strong>: the average next-month return after each kind of position. If the positions
+          carried information, returns would fall steadily from Long · Max down to Short · Max, and shorts would average below zero.</li>
+      </ul>
+      {shot('position-accuracy.png', 'Section 2 of the accuracy statistics: overlay vs. trend only, regime only and buy and hold',
+        'Section 2: the same ETFs under four rules. Long only is selected here.')}
+
+      <h4 style={h4}>One ETF at a time</h4>
+      <p style={p}>
+        Section 3 runs the same four rules on a single ETF chosen from the list, with its own growth chart and how much of the time
+        each rule was long or short.
+      </p>
+      {shot('single-etf.png', 'Section 3: the four rules applied to one ETF',
+        'Section 3: pick any ETF from the tables to see the four rules on that fund alone.')}
+
+      <h3 style={h3}>How it fits with the other tabs</h3>
+      <ul style={ul}>
+        <li><strong>Regime Quadrants</strong> provides the other two regime methods (the Market Price Map and the Economic Data Map) and a forecast of
+          the next quadrant.</li>
+        <li><strong>Macro Pulse</strong> shows the monthly economic regime with a weekly market cross-check, and the yield curve.</li>
+        <li>Disagreement between tabs is normal: a market-based reading can turn weeks or months before the economic data does, and sometimes
+          turns back without the data ever following.</li>
+      </ul>
+
+      <h3 style={h3}>Limits to keep in mind</h3>
+      <ul style={ul}>
+        <li>The bucket map and the thresholds were chosen from the usual playbook, with hindsight of how markets have tended to behave.
+          A rule that looked good in the past can stop working.</li>
+        <li>Backtests ignore trading costs, taxes, bid/ask spreads and the cost of borrowing shares to short.</li>
+        <li>Short positions in the tables are shown for completeness. Shorting can lose more than the amount invested.</li>
+        <li>Prices come from Yahoo Finance; a missing or late price can delay a change by a day.</li>
+      </ul>
+    </div>
+  )
+}
+
 const CONTENT_MAP = {
   overview: Overview,
   'action-center': ActionCenterHelp,
@@ -14541,6 +14824,7 @@ const CONTENT_MAP = {
   consolidation: ConsolidationHelp,
   'macro-dashboard': MacroDashboardHelp,
   'macro-pulse': MacroPulseHelp,
+  'trend-overlay': TrendOverlayHelp,
   'risk-consensus': RiskConsensusHelp,
   'market-snapshot': MarketSnapshotHelp,
   orca: OrcaHelp,

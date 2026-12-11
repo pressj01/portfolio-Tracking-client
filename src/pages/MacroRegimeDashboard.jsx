@@ -8,6 +8,7 @@ import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 import { robustScale, sideStrength, signalVerdict } from '../utils/regimeSignal'
 import RiskConsensusTab from './RiskConsensusTab'
 import MacroPulseTab from './MacroPulseTab'
+import TrendOverlayTab from './TrendOverlayTab'
 import OrcaTab from './OrcaTab'
 import VixTab from './VixTab'
 import BreadthTab from './BreadthTab'
@@ -3055,6 +3056,7 @@ const TAB_GROUPS = [
     { id: 'quadrants', label: 'Regime Quadrants' },
     { id: 'consensus', label: 'Risk Consensus' },
     { id: 'pulse', label: 'Macro Pulse' },
+    { id: 'overlay', label: 'Trend Overlay' },
     { id: 'orca', label: 'Orca' },
   ] },
   { label: 'Market internals', tabs: [
@@ -3128,6 +3130,7 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'quadrants' && <QuadrantTab pf={pf} key={selection?.id || 'quad'} />}
       {activeTab === 'consensus' && <RiskConsensusTab pf={pf} key={selection?.id || 'consensus'} />}
       {activeTab === 'pulse' && <MacroPulseTab pf={pf} key={selection?.id || 'pulse'} />}
+      {activeTab === 'overlay' && <TrendOverlayTab pf={pf} />}
       {activeTab === 'orca' && <OrcaTab />}
       {activeTab === 'vix' && <VixTab pf={pf} />}
       {activeTab === 'breadth' && <BreadthTab pf={pf} />}
