@@ -27,6 +27,7 @@ const PAGE_KEYWORDS = {
   'dividend-ledger': ['payments', 'paid', 'daily', 'weekly', 'monthly'],
   'dividend-calendar': ['div calendar', 'pay date'],
   dividends: ['yield', 'safety', 'payout'],
+  distributions: ['distribution health', 'coverage', 'return of capital', 'roc', 'analyzer', 'drip ledger', 'income floor'],
   'dividend-history': ['history', 'paid'],
   'dividend-compare': ['compare dividends'],
   'retirement-readiness': ['cover my life', 'retirement'],

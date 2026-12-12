@@ -1,12 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { formatMoney } from '../utils/money'
-import { sortByValue } from '../utils/lotTableSort'
-import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
-
-// Distribution Health: for every held option-income fund and closed-end fund,
-// is the distribution being earned or paid out of capital? Backed by
-// GET /api/distribution-health (backend/distribution_health.py).
+import DistributionSortHeader from '../components/DistributionSortHeader'
+import useTableSort from '../utils/useTableSort'
+// Distribution Health tab of the Distributions page: for every held
+// option-income fund and closed-end fund, is the distribution being earned or
+// paid out of capital? Backed by GET /api/distribution-health
+// (backend/distribution_health.py). It reads the selected portfolio's
+// holdings; a Portfolio Builder model on the Distributions page doesn't apply.
 
 const STATUS = {
   uncovered: { label: 'Uncovered', color: 'var(--neg-2)', note: 'Earned under half the payout, or the payout was cut 20%+' },
@@ -23,18 +24,18 @@ const windowOf = (f, long) => {
   return ws.find(w => w.label === '1Y') || null
 }
 
-// Sortable columns. Numbers open highest first; text and status open A–Z /
-// worst first. Blank values stay at the bottom either way (sortByValue).
+// Columns for the shared Distributions table sorting (useTableSort +
+// DistributionSortHeader): first click ascending, again to reverse, blanks
+// stay at the bottom. Why isn't sortable.
 const COLUMNS = [
-  { key: 'fund', label: 'Fund', type: 'string', value: f => f.ticker },
-  { key: 'status', label: 'Status', type: 'number', first: 'asc', value: f => STATUS_RANK[f.status] ?? 4 },
-  { key: 'yield', label: 'Yield', type: 'number', value: f => f.ttm_yield, title: 'Trailing-12-month distributions over the current price' },
-  { key: 'payout', label: 'Payout change', type: 'number', value: f => f.ttm_change, title: 'Payout per share, last 12 months vs the 12 before, and the cut record' },
-  { key: 'cov1', label: '1Y coverage', type: 'number', value: f => windowOf(f, false)?.coverage, title: "Last year's total return as a share of last year's distributions" },
-  { key: 'covLong', label: 'Long-run coverage', type: 'number', value: f => windowOf(f, true)?.coverage, title: 'The same over the longest window available (3 or 5 years, annualized)' },
-  { key: 'cef', label: 'CEF details', type: 'number', value: f => f.cef?.premium_discount, title: 'Sorts by premium / discount to NAV' },
-  { key: 'income', label: 'Income', type: 'number', value: f => f.annual_income, title: 'Estimated yearly income from this holding' },
-  { key: 'why', label: 'Why', sortable: false },
+  { key: 'fund', label: 'Fund', type: 'string', text: true, value: f => f.ticker },
+  { key: 'status', label: 'Status', type: 'number', text: true, value: f => STATUS_RANK[f.status] ?? 4, tip: 'Worst first when ascending.' },
+  { key: 'yield', label: 'Yield', type: 'number', value: f => f.ttm_yield, tip: 'Trailing-12-month distributions over the current price.' },
+  { key: 'payout', label: 'Payout change', type: 'number', value: f => f.ttm_change, tip: 'Payout per share, last 12 months vs the 12 before, and the cut record.' },
+  { key: 'cov1', label: '1Y coverage', type: 'number', value: f => windowOf(f, false)?.coverage, tip: "Last year's total return as a share of last year's distributions." },
+  { key: 'covLong', label: 'Long-run coverage', type: 'number', value: f => windowOf(f, true)?.coverage, tip: 'The same over the longest window available (3 or 5 years, annualized).' },
+  { key: 'cef', label: 'CEF details', type: 'number', text: true, value: f => f.cef?.premium_discount, tip: 'Sorts by premium / discount to NAV.' },
+  { key: 'income', label: 'Income', type: 'number', value: f => f.annual_income, tip: 'Estimated yearly income from this holding.' },
 ]
 
 const pct = (v, digits = 1) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(digits)}%`)
@@ -77,14 +78,13 @@ function PayoutCell({ f }) {
   )
 }
 
-export default function DistributionHealth() {
+export default function DistributionHealth({ refreshKey = 0, model = null }) {
   const pf = useProfileFetch()
   const { selection } = useProfile()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [filter, setFilter] = useState('all')
-  const [sort, setSort] = useState(null) // null = the server's order (worst status, then income)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -96,38 +96,26 @@ export default function DistributionHealth() {
       .finally(() => setLoading(false))
   }, [pf])
 
-  useEffect(() => { load() }, [load, selection?.id])
+  useEffect(() => { load() }, [load, selection?.id, refreshKey])
 
-  const funds = useMemo(() => {
-    const rows = (data?.funds || []).filter(f => filter === 'all' || f.kind === filter)
-    const col = sort && COLUMNS.find(c => c.key === sort.key)
-    return col ? sortByValue(rows, { valueOf: col.value, type: col.type, direction: sort.direction }) : rows
-  }, [data, filter, sort])
-  const clickSort = col => {
-    if (col.sortable === false) return
-    setSort(cur => (cur?.key === col.key
-      ? { key: col.key, direction: cur.direction === 'asc' ? 'desc' : 'asc' }
-      : { key: col.key, direction: col.first || (col.type === 'number' ? 'desc' : 'asc') }))
-  }
+  // Until a heading is clicked, rows keep the server's order: worst status, then income.
+  const filtered = useMemo(() => (data?.funds || []).filter(f => filter === 'all' || f.kind === filter), [data, filter])
+  const { sorted: funds, sort, onSort } = useTableSort(filtered, COLUMNS)
   const s = data?.summary
-  // Header cells stick to the top of the table's own scroll area (the shared
-  // .sticky-table-wrap), with a solid fill so rows don't show through.
-  const th = {
-    textAlign: 'left', padding: '6px 8px', color: 'var(--text-dim-2)', fontWeight: 600, fontSize: '0.75rem',
-    whiteSpace: 'nowrap', position: 'sticky', top: 0, zIndex: 2, background: 'var(--surface-sunken, var(--surface))',
-    borderBottom: '1px solid var(--grid-line)', userSelect: 'none',
-  }
-  const td = { padding: '6px 8px', fontSize: '0.8rem', verticalAlign: 'top' }
+  const td = { verticalAlign: 'top' }
 
   return (
-    <div className="page" style={{ padding: '1rem' }}>
-      <h1 style={{ color: 'var(--accent)', margin: '0 0 0.25rem' }}>Distribution Health</h1>
-      <p style={{ color: 'var(--text-dim)', margin: '0 0 0.75rem', fontSize: '0.85rem', maxWidth: 980 }}>
+    <div className="dist-health">
+      {model && (
+        <div className="alert" role="note" style={{ marginBottom: '0.5rem' }}>
+          Distribution Health always covers the funds held in the selected portfolio, not the Portfolio Builder model.
+        </div>
+      )}
+      <p className="dist-note" style={{ margin: '0 0 0.75rem', maxWidth: 980 }}>
         For each option-income fund and closed-end fund you hold: is the distribution being earned, or paid out of the
         fund&rsquo;s capital? Coverage compares total return with the distributions over the same years: at 100% or
         more the fund earned its payout; below that, the gap came out of capital and shows up as a falling price or NAV.
       </p>
-      <NotFinancialAdviceNotice />
 
       {loading && <p style={{ color: 'var(--accent-2)' }}>Loading price and distribution history for your funds…</p>}
       {error && <p style={{ color: 'var(--neg-2)' }}>{error}</p>}
@@ -153,7 +141,6 @@ export default function DistributionHealth() {
                 {label}
               </button>
             ))}
-            <button type="button" className="btn btn-secondary" onClick={load} style={{ marginLeft: 'auto' }}>Refresh</button>
           </div>
 
           {funds.length === 0 ? (
@@ -161,22 +148,12 @@ export default function DistributionHealth() {
               No option-income funds or closed-end funds in this portfolio.
             </div>
           ) : (
-            <div className="sticky-table-wrap" style={{ maxHeight: 'calc(100vh - 220px)' }}>
-              <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
+            <div className="holdings-table-wrap dist-table-wrap">
+              <table className="holdings-table dist-table">
                 <thead>
                   <tr>
-                    {COLUMNS.map(col => {
-                      const active = sort?.key === col.key
-                      const sortable = col.sortable !== false
-                      return (
-                        <th key={col.key} style={{ ...th, cursor: sortable ? 'pointer' : 'default', color: active ? 'var(--accent-2)' : th.color }}
-                          title={sortable ? `${col.title ? col.title + '. ' : ''}Click to sort` : col.title}
-                          aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
-                          onClick={() => clickSort(col)}>
-                          {col.label}{active ? (sort.direction === 'asc' ? ' ▲' : ' ▼') : ''}
-                        </th>
-                      )
-                    })}
+                    {COLUMNS.map(col => <DistributionSortHeader key={col.key} column={col} sort={sort} onSort={onSort} />)}
+                    <th scope="col" className="dist-left">Why</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -186,12 +163,12 @@ export default function DistributionHealth() {
                     const wl = (f.windows || []).length > 1 ? f.windows[f.windows.length - 1] : null
                     const c = f.cef
                     return (
-                      <tr key={f.ticker} style={{ borderBottom: '1px solid var(--grid-line)' }}>
+                      <tr key={f.ticker}>
                         <td style={td}>
                           <strong>{f.ticker}</strong> <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{KIND_LABEL[f.kind]}</span>
                           <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', maxWidth: 220 }}>{f.name}</div>
                         </td>
-                        <td style={{ ...td, color: st.color, fontWeight: 700, whiteSpace: 'nowrap' }} title={st.note}>{st.label}</td>
+                        <td className="dist-left" style={{ ...td, color: st.color, fontWeight: 700, whiteSpace: 'nowrap' }} title={st.note}>{st.label}</td>
                         <td style={td}>
                           {plainPct(f.ttm_yield)}
                           {f.frequency && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{f.frequency}</div>}
@@ -202,7 +179,7 @@ export default function DistributionHealth() {
                           <CoverageCell w={wl} />
                           {wl && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{wl.label}</div>}
                         </td>
-                        <td style={{ ...td, fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        <td className="dist-left" style={{ ...td, fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                           {c ? (
                             <>
                               <div title="Market price vs NAV">{c.premium_discount == null ? '—' : `${c.premium_discount > 0 ? 'Premium' : 'Discount'} ${Math.abs(c.premium_discount).toFixed(1)}%`}</div>
@@ -216,7 +193,7 @@ export default function DistributionHealth() {
                           ) : '—'}
                         </td>
                         <td style={{ ...td, whiteSpace: 'nowrap' }}>{formatMoney(f.annual_income || 0)}</td>
-                        <td style={{ ...td, fontSize: '0.72rem', color: 'var(--text-dim)', maxWidth: 320 }}>
+                        <td className="dist-left" style={{ ...td, fontSize: '0.72rem', color: 'var(--text-dim)', minWidth: 260, maxWidth: 360 }}>
                           {(f.reasons || []).join(' · ')}
                         </td>
                       </tr>

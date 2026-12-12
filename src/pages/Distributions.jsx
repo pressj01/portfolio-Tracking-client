@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useCurrency } from '../context/CurrencyContext'
 import ThemedPlot from '../components/ThemedPlot'
 import DistributionIncomeFloor from './DistributionIncomeFloor'
 import DistributionDripLedger from './DistributionDripLedger'
 import DistributionChanges from './DistributionChanges'
+import DistributionHealth from './DistributionHealth'
 import DistributionSortHeader from '../components/DistributionSortHeader'
 import BuilderModelSelect from '../components/BuilderModelSelect'
 import useTableSort from '../utils/useTableSort'
@@ -15,7 +16,8 @@ import { formatMoney, formatMoneyDelta } from '../utils/money'
 import './Distributions.css'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const TABS = [['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'], ['portfolio', 'Portfolio Income'], ['floor', 'Income Floor'], ['drip', 'DRIP Ledger']]
+const TABS = [['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'], ['health', 'Distribution Health'], ['portfolio', 'Portfolio Income'], ['floor', 'Income Floor'], ['drip', 'DRIP Ledger']]
+const TAB_IDS = new Set(TABS.map(([id]) => id))
 // Tabs that leave out the tickers switched off in the exclusion picker.
 const EXCLUSION_TABS = new Set(['monthly', 'analyzer', 'portfolio', 'floor'])
 const DASH = '—'
@@ -451,7 +453,9 @@ export default function Distributions() {
   const pf = useProfileFetch()
   useCurrency() // Reformat the tables and cards when display currency changes.
   const { currentProfileName, profileQueryString } = useProfile()
-  const [tab, setTab] = useState('monthly')
+  // ?tab=health (any tab id) in the address opens that tab, so other pages can link to one.
+  const [searchParams] = useSearchParams()
+  const [tab, setTab] = useState(() => (TAB_IDS.has(searchParams.get('tab')) ? searchParams.get('tab') : 'monthly'))
   const [year, setYear] = useState(null)
   const [includeEstimates, setIncludeEstimates] = useState(true)
   const [floorIncludeEstimates, setFloorIncludeEstimates] = useState(false)
@@ -629,6 +633,7 @@ export default function Distributions() {
       {tab === 'monthly' && <MonthlyIncome history={shownData} holdings={shownHoldings} year={year} setYear={setYear} includeEstimates={includeEstimates} setIncludeEstimates={setIncludeEstimates} query={monthlyQuery} setQuery={setMonthlyQuery} model={model} />}
       {tab === 'changes' && <DistributionChanges rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={holdings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
       {tab === 'analyzer' && <Analyzer rows={marketRowsFor(analyzerSymbols)} loading={loadingMarket} holdings={shownIncomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
+      {tab === 'health' && <DistributionHealth refreshKey={refresh} model={model} />}
       {tab === 'portfolio' && <PortfolioIncome holdings={shownIncomeHoldings} history={shownData} market={market} loading={loadingMarket} model={model} />}
       {tab === 'drip' && <DistributionDripLedger key={viewKey} refreshKey={refresh} showSold={model ? true : showSold} setShowSold={model ? null : setShowSold} heldTickers={heldTickers} dripStatus={dripStatus} model={model} />}
       {tab === 'floor' && <DistributionIncomeFloor key={viewKey} history={shownData} holdings={shownHoldings} year={year} setYear={setYear} includeEstimates={floorIncludeEstimates} setIncludeEstimates={setFloorIncludeEstimates} model={model} />}

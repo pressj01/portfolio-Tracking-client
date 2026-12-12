@@ -39,7 +39,7 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
 ## Income and risk
 
 - [x] **Distribution-health dashboard for covered-call funds and CEFs.**
-  Done: Analysis → Income & NAV Risk → Distribution Health
+  Done: the Distribution Health tab of Portfolio → Distributions
   (`backend/distribution_health.py`, `GET /api/distribution-health`).
   Coverage, estimated capital paid out, payout change and cuts, CEF
   discount/UNII/managed distribution, status and income by status. Still

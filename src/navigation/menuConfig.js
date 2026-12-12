@@ -88,7 +88,6 @@ export const NAVIGATION_ITEMS = [
       items: [
         link('nav-erosion', 'NAV Erosion', '/nav-erosion'),
         link('nav-erosion-screener', 'NAV Erosion Screener', '/nav-erosion-portfolio'),
-        link('distribution-health', 'Distribution Health', '/distribution-health'),
         link('drip-cash-analyzer', 'DRIP vs. Cash Analyzer', '/drip-score'),
         link('income-simulator', 'Income Simulator', '/income-sim'),
         link('income-growth', 'Income Growth', '/income-growth'),
@@ -372,7 +371,6 @@ export const MENU_PRESETS = [
       'growth-income-freedom',
       'nav-erosion',
       'nav-erosion-screener',
-      'distribution-health',
       'drip-cash-analyzer',
       'etf-comparer',
       'stock-comparer',
