@@ -11,7 +11,10 @@ import useTableSort from '../utils/useTableSort'
 
 const STATUS = {
   uncovered: { label: 'Uncovered', color: 'var(--neg-2)', note: 'Earned under half the payout, or the payout was cut 20%+' },
-  watch: { label: 'Watch', color: 'var(--p-ff9800)', note: 'Earned most but not all of it, cut lately, or negative UNII' },
+  watch: {
+    label: 'Watch', color: 'var(--p-ff9800)',
+    note: 'Watch can reflect partial payout coverage, a recent payout cut, or negative UNII. UNII stands for undistributed net investment income. A negative balance means the fund has distributed more than it earned in investment income after expenses.',
+  },
   covered: { label: 'Covered', color: 'var(--p-4caf50)', note: 'Total return at least matched the payout' },
   unknown: { label: 'Not enough data', color: 'var(--text-muted)', note: 'Too little history to judge' },
 }
