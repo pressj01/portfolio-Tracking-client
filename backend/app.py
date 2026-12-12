@@ -66616,6 +66616,19 @@ def macro_quadrant():
         except Exception:
             app.logger.exception("Regime projection bands failed")
 
+        # Step 6c: long-run share of each quad and typical stay, with bands,
+        # from the same (untilted) posterior, plus observed spell lengths.
+        long_run = None
+        try:
+            import regime_uncertainty as _ru
+            long_run = _ru.long_run_stats(
+                transition_counts,
+                states=[r - 1 for r in regimes],
+                alpha=smoothing_alpha,
+            )
+        except Exception:
+            app.logger.exception("Regime long-run stats failed")
+
         # Step 7: Confidence = adjusted self-transition probability
         confidence = round(adjusted_row[transition_anchor_quad - 1] * 100, 1)
 
@@ -67006,6 +67019,7 @@ def macro_quadrant():
             "projection_bands_meta": projection_bands_meta,
             "brier_scores": brier_scores if brier_scores else None,
             "band_checks": band_checks or None,
+            "long_run": long_run,
             "asset_tilts": QUADRANT_ASSET_TILTS[current_quad],
             "all_asset_tilts": QUADRANT_ASSET_TILTS,
             "interpretation": interpretation,

@@ -7755,6 +7755,17 @@ function MacroDashboardHelp() {
         <li>The headline percentages and the Brier scores are unchanged; the band is shown beside them.</li>
       </ul>
 
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Long Run and Typical Stay (Historical Regime Distribution)</h4>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Under each quadrant's share of past weeks, three more lines describe the transition matrix itself:
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Long run</strong> — The share of weeks the matrix settles at if it runs for a very long time, with a 95% band. It is usually close to the historical share; a big gap means the history is still far from its long-run mix (for example, one long stretch dominates it).</li>
+        <li><strong>Typical stay</strong> — How many weeks a stay in this quadrant usually lasts, worked out from the chance of staying another week, with a 95% band.</li>
+        <li><strong>Seen</strong> — How many completed stays the weekly history actually has and their average length, for comparison. The stay still going on today isn't counted.</li>
+        <li>Stays look short (a few weeks) partly because weeks near a border can flick into the next quadrant and straight back; the long-run share is less affected by that.</li>
+      </ul>
+
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Band Check (under the Brier Scores)</h4>
       <p style={{ marginBottom: '0.75rem' }}>
         Each weekly prediction is saved with its band, so the bands can be checked against what actually happened.

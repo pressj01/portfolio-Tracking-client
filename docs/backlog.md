@@ -17,12 +17,10 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
   predictions per horizon minimum). Still to do: once months of checks have
   built up, see whether misses cluster, and revisit L = 2 if they do.
 
-- [ ] **Stationary distribution and dwell-time intervals.** Long-run share of
-  weeks in each quad, and expected stay in each quad, both with credible
-  bands from the same posterior draws (`sample_matrices` in
-  `regime_uncertainty.py`). Stationary: solve `pi P = pi`, `sum(pi) = 1` per
-  draw. Dwell: with `p_ii ~ Beta(a, b)`, `b = a_i0 - a_ii`, the posterior mean
-  of `1 / (1 - p_ii)` is `(a + b - 1) / (b - 1)` for `b > 1`.
+- [x] **Stationary distribution and dwell-time intervals.** Done: the
+  Historical Regime Distribution cards show the long-run share and typical
+  stay per quad with 95% bands, plus observed spells (`long_run_stats` in
+  `backend/regime_uncertainty.py`, `long_run` in the quadrant response).
 
 - [ ] **Regime-conditional asset stats.** Replace the fixed Best / Good / Low
   fit table ("Asset Class Performance by Quadrant", `QUADRANT_ASSET_TILTS`)

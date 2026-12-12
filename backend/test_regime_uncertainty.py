@@ -341,6 +341,62 @@ class QuadrantEndpointTests(unittest.TestCase):
         self.assertEqual(checks["4_week"]["status"], "collecting")
         self.assertEqual(checks["4_week"]["n"], 0)
 
+    def test_long_run_in_response(self):
+        lr = self._post()["long_run"]
+        self.assertEqual(set(lr), {"Q1", "Q2", "Q3", "Q4"})
+        self.assertAlmostEqual(sum(v["share"]["mean"] for v in lr.values()), 1.0, delta=1e-3)
+        for v in lr.values():
+            self.assertIn("dwell_weeks", v)
+            self.assertIn("observed_spells", v)
+
+
+class LongRunTests(unittest.TestCase):
+    P = np.array([
+        [0.70, 0.15, 0.05, 0.10],
+        [0.10, 0.65, 0.20, 0.05],
+        [0.05, 0.10, 0.70, 0.15],
+        [0.20, 0.05, 0.10, 0.65],
+    ])
+
+    def test_stationary_solves_pi_p(self):
+        pi = ru.stationary_draws(self.P[None])[0]
+        np.testing.assert_allclose(pi @ self.P, pi, atol=1e-12)
+        self.assertAlmostEqual(pi.sum(), 1.0, places=12)
+
+    def test_dwell_closed_form_matches_draws(self):
+        c = np.zeros((4, 4))
+        c[0] = [6, 3, 2, 1]
+        a = ru.posterior_params(c, alpha=0.5, effective_sample_factor=1)
+        d = ru.sample_matrices(a, 400_000, seed=5)
+        mc = (1 / (1 - d[:, 0, 0])).mean()
+        self.assertLess(abs(ru.expected_dwell(a)[0] - mc) / mc, 0.01)
+
+    def test_observed_spells_skip_the_open_run(self):
+        # Q1 x3, Q2 x2, Q1 x1, then an unfinished Q4 run.
+        sp = ru.observed_spells([0, 0, 0, 1, 1, 0, 3, 3])
+        self.assertEqual(sp[0], {"spells": 2, "mean": 2.0})
+        self.assertEqual(sp[1], {"spells": 1, "mean": 2.0})
+        self.assertEqual(sp[3], {"spells": 0, "mean": None})
+
+    def test_long_run_stats_shape_and_bands(self):
+        out = ru.long_run_stats(COUNTS, states=[0, 0, 1, 1, 2], n_draws=4_000)
+        self.assertEqual(set(out), set(ru.QUAD_KEYS))
+        self.assertAlmostEqual(sum(v["share"]["mean"] for v in out.values()), 1.0, delta=1e-3)
+        # Point matrix for comparison: stationary share and 1 / (1 - p_ii).
+        smoothed = COUNTS + 0.35
+        P_hat = smoothed / smoothed.sum(axis=1, keepdims=True)
+        pi_hat = ru.stationary_draws(P_hat[None])[0]
+        for j, key in enumerate(ru.QUAD_KEYS):
+            share, dwell = out[key]["share"], out[key]["dwell_weeks"]
+            self.assertLessEqual(share["lo"], share["mean"])
+            self.assertLessEqual(share["mean"], share["hi"])
+            self.assertLessEqual(share["lo"], pi_hat[j])
+            self.assertGreaterEqual(share["hi"], pi_hat[j])
+            self.assertLessEqual(dwell["lo"], dwell["median"])
+            self.assertLessEqual(dwell["median"], dwell["hi"])
+            self.assertAlmostEqual(dwell["median"], 1 / (1 - P_hat[j, j]), delta=0.15 * dwell["median"])
+        self.assertEqual(out["Q1"]["observed_spells"], {"count": 1, "mean_weeks": 2.0})
+
 
 def _rows(probs, bands, actuals):
     """Logged-prediction rows with the same probabilities and band each time."""

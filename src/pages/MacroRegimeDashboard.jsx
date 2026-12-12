@@ -3087,6 +3087,7 @@ function QuadrantTab({ pf }) {
         <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
           {QUAD_IDS.map(q => {
             const d = data.regime_distribution?.[`Q${q}`] || {}
+            const lr = data.long_run?.[`Q${q}`]
             return (
               <div key={q} style={{
                 flex: 1, minWidth: 150, background: `${QUAD_COLORS[q]}12`,
@@ -3096,6 +3097,23 @@ function QuadrantTab({ pf }) {
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-dim-2)', marginBottom: 4 }}>{QUAD_LABELS[q]}</div>
                 <div style={{ fontSize: '1.3rem', fontWeight: 700, color: QUAD_COLORS[q] }}>{d.pct || 0}%</div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--p-666)' }}>{d.count || 0} weeks</div>
+                {lr && (
+                  <div style={{ marginTop: 6, paddingTop: 6, borderTop: `1px solid ${QUAD_COLORS[q]}33`, fontSize: '0.7rem', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                    <div title="Share of weeks this quadrant settles at in the long run under the historical transition matrix, with its 95% band">
+                      Long run: <strong style={{ color: 'var(--text-dim-2)' }}>{(lr.share.mean * 100).toFixed(0)}%</strong>
+                      {' '}({(lr.share.lo * 100).toFixed(0)}–{(lr.share.hi * 100).toFixed(0)}%)
+                    </div>
+                    <div title="Typical number of weeks a stay in this quadrant lasts, from its weekly stay probability, with its 95% band">
+                      Typical stay: <strong style={{ color: 'var(--text-dim-2)' }}>{lr.dwell_weeks.median.toFixed(1)} wks</strong>
+                      {' '}({lr.dwell_weeks.lo.toFixed(1)}–{lr.dwell_weeks.hi.toFixed(1)})
+                    </div>
+                    {lr.observed_spells?.count > 0 && (
+                      <div title="Completed stays in the weekly history (the current, unfinished stay is left out)">
+                        Seen: {lr.observed_spells.count} stays, avg {lr.observed_spells.mean_weeks} wks
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )
           })}

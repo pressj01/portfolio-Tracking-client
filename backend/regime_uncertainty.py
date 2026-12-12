@@ -214,6 +214,102 @@ def projection_bands(counts, anchor: int, adjusted_row, horizons,
 
 
 # --------------------------------------------------------------------------
+# Long run: stationary mix and dwell times
+# --------------------------------------------------------------------------
+def stationary_draws(draws: np.ndarray) -> np.ndarray:
+    """Solve ``pi P = pi``, ``sum(pi) = 1`` for every draw. Shape (M, K).
+
+    Dirichlet draws are strictly positive almost surely, so each P is
+    irreducible and aperiodic and pi is unique.
+    """
+    m, k, _ = draws.shape
+    A = np.transpose(draws, (0, 2, 1)) - np.eye(k)  # (P^T - I) pi = 0
+    A[:, -1, :] = 1.0                                # swap one equation for sum = 1
+    b = np.zeros((m, k, 1))
+    b[:, -1, 0] = 1.0
+    return np.linalg.solve(A, b)[..., 0]
+
+
+def expected_dwell(a: np.ndarray) -> np.ndarray:
+    """Posterior mean of ``1 / (1 - p_ii)``, the expected stay in each state.
+
+    With ``p_ii ~ Beta(a, b)``, ``b = a_i0 - a_ii``:
+    ``E[1 / (1 - p)] = (a + b - 1) / (b - 1)`` for ``b > 1``; infinite otherwise.
+    """
+    aii = np.diag(a)
+    b = a.sum(axis=1) - aii
+    out = np.full_like(aii, np.inf, dtype=float)
+    ok = b > 1
+    out[ok] = (aii[ok] + b[ok] - 1) / (b[ok] - 1)
+    return out
+
+
+def observed_spells(states, k: int = K) -> list:
+    """Completed runs per state: ``[{"spells": n, "mean": weeks}, ...]``.
+
+    The run still going at the end of the history is left out (its length
+    isn't known yet); the first run is kept, which slightly understates
+    lengths if the history starts mid-run.
+    """
+    s = np.asarray(states, dtype=int)
+    lengths = [[] for _ in range(k)]
+    start = 0
+    for t in range(1, len(s)):
+        if s[t] != s[t - 1]:
+            lengths[s[t - 1]].append(t - start)
+            start = t
+    return [{"spells": len(x), "mean": float(np.mean(x)) if x else None} for x in lengths]
+
+
+def long_run_stats(counts, states=None, alpha: float = 0.35,
+                   effective_sample_factor: float = DEFAULT_EFFECTIVE_SAMPLE_FACTOR,
+                   n_draws: int = DEFAULT_DRAWS, level: float = DEFAULT_LEVEL,
+                   seed: int | None = DEFAULT_SEED) -> dict:
+    """Long-run share of each quad and how long a stay lasts, with bands.
+
+    Uses the untilted posterior: the week-to-week adjustments fade within a
+    quarter, so the long run is the historical matrix's. ``states`` (0-based)
+    adds the observed spell lengths for comparison.
+
+    Dwell is reported as the median and quantiles of ``1 / (1 - p_ii)``
+    across draws (the mean is pulled up by rare very sticky draws); the
+    closed-form posterior mean is included as ``dwell_mean``.
+    """
+    a = posterior_params(np.asarray(counts, dtype=float), alpha, effective_sample_factor)
+    draws = sample_matrices(a, n_draws, seed)
+    q = (1.0 - level) / 2.0
+    pi = stationary_draws(draws)
+    stay = np.einsum("mii->mi", draws)
+    dwell = 1.0 / np.clip(1.0 - stay, 1e-12, None)
+    dwell_mean = expected_dwell(a)
+    spells = observed_spells(states) if states is not None else [None] * K
+
+    out = {}
+    for j, key in enumerate(QUAD_KEYS):
+        entry = {
+            "share": {
+                "mean": round(float(pi[:, j].mean()), 4),
+                "lo": round(float(np.quantile(pi[:, j], q)), 4),
+                "hi": round(float(np.quantile(pi[:, j], 1.0 - q)), 4),
+            },
+            "dwell_weeks": {
+                "median": round(float(np.median(dwell[:, j])), 1),
+                "lo": round(float(np.quantile(dwell[:, j], q)), 1),
+                "hi": round(float(np.quantile(dwell[:, j], 1.0 - q)), 1),
+                "mean": round(float(dwell_mean[j]), 1) if np.isfinite(dwell_mean[j]) else None,
+            },
+        }
+        sp = spells[j]
+        if sp is not None:
+            entry["observed_spells"] = {
+                "count": sp["spells"],
+                "mean_weeks": round(sp["mean"], 1) if sp["mean"] is not None else None,
+            }
+        out[key] = entry
+    return out
+
+
+# --------------------------------------------------------------------------
 # Calibration against logged predictions
 # --------------------------------------------------------------------------
 BAND_CHECK_MIN_N = 8
