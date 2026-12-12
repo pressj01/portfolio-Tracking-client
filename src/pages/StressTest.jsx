@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { formatMoney } from '../utils/money'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
+import LotSortHeader from '../components/LotSortHeader'
+import useTableSort from '../utils/useTableSort'
 
 // Stress Test tab of the Diversification page: portfolio value and income if a
 // past crash (or a market move you choose) happened again. Backed by
@@ -27,6 +29,22 @@ const SOURCE_NOTE = {
   no_data: 'No price data (a bond held by CUSIP, a sweep fund): left unchanged',
 }
 const KIND_LABEL = { cef: 'CEF', option_income: 'Option income', etf: 'ETF', other: '' }
+
+// Sortable columns (shared useTableSort + LotSortHeader, as on the page's
+// fund table): first click ascending, again to reverse, blanks at the bottom.
+// Until a heading is clicked, the biggest dollar loss comes first.
+const RIGHT = { textAlign: 'right' }
+const LEFT = { textAlign: 'left' }
+const COLUMNS = [
+  { key: 'ticker', label: 'Holding', type: 'string', align: LEFT },
+  { key: 'value', label: 'Value', type: 'number', align: RIGHT },
+  { key: 'shock_pct', label: 'Change', type: 'number', align: RIGHT, tip: 'Price change in the scenario.' },
+  { key: 'value_after', label: 'Value after', type: 'number', align: RIGHT },
+  { key: 'dollar_change', label: '$ change', type: 'number', align: RIGHT, value: r => r.value_after - r.value },
+  { key: 'source', label: 'Source', type: 'string', align: LEFT, value: r => SOURCE_LABEL[r.source] || r.source, tip: 'How the holding was moved; hover a cell for details.' },
+  { key: 'annual_income', label: 'Income', type: 'number', align: RIGHT },
+  { key: 'income_after', label: 'Income after', type: 'number', align: RIGHT },
+]
 
 const signedPct = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`)
 
@@ -62,6 +80,7 @@ export default function StressTest() {
   useEffect(() => { run(scenario) }, [run, selection?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = id => { setScenario(id); setAssumptions(null); run(id) }
+  const { sorted: holdingRows, sort, onSort } = useTableSort(result?.holdings, COLUMNS)
   const t = result?.totals
   // Header cells stick to the top of the table's own scroll area.
   const th = {
@@ -140,19 +159,12 @@ export default function StressTest() {
           <div className="sticky-table-wrap" style={{ maxHeight: 'calc(100vh - 260px)' }}>
             <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
               <thead>
-                <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
-                  <th style={th}>Holding</th>
-                  <th style={{ ...th, textAlign: 'right' }}>Value</th>
-                  <th style={{ ...th, textAlign: 'right' }}>Change</th>
-                  <th style={{ ...th, textAlign: 'right' }}>Value after</th>
-                  <th style={{ ...th, textAlign: 'right' }}>$ change</th>
-                  <th style={th}>Source</th>
-                  <th style={{ ...th, textAlign: 'right' }}>Income</th>
-                  <th style={{ ...th, textAlign: 'right' }}>Income after</th>
+                <tr>
+                  {COLUMNS.map(col => <LotSortHeader key={col.key} column={col} sort={sort} onSort={onSort} style={{ ...th, ...col.align }} />)}
                 </tr>
               </thead>
               <tbody>
-                {result.holdings.map(r => (
+                {holdingRows.map(r => (
                   <tr key={r.ticker} style={{ borderBottom: '1px solid var(--grid-line)' }}>
                     <td style={td}>
                       <strong>{r.ticker}</strong>{' '}
