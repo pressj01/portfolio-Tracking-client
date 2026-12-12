@@ -65874,6 +65874,82 @@ def distribution_health_report():
     return jsonify(funds=rows, summary=dh.summarize(rows), as_of=today.isoformat())
 
 
+_stress_price_cache = {}  # {tuple(symbols): (timestamp, DataFrame)}
+
+
+def _stress_closes(tickers):
+    """Daily split-adjusted closes (no dividend adjustment) per held ticker,
+    plus SPY, from each ticker's full history; cached for 6 hours."""
+    symbols = {t: _yahoo_symbol_for_ticker(t) for t in tickers}
+    wanted = sorted(set(symbols.values()) | {"SPY"})
+    key = tuple(wanted)
+    hit = _stress_price_cache.get(key)
+    if hit and time.time() - hit[0] < 6 * 3600:
+        return hit[1], symbols
+    raw = _chunked_yf_download(wanted, period="max", auto_adjust=False, progress=False)
+    close = raw["Close"] if raw is not None and "Close" in raw else pd.DataFrame()
+    if isinstance(close, pd.Series):
+        close = close.to_frame(wanted[0])
+    close = close.sort_index()
+    if len(_stress_price_cache) > 20:
+        _stress_price_cache.clear()
+    _stress_price_cache[key] = (time.time(), close)
+    return close, symbols
+
+
+@app.route("/api/stress-test", methods=["POST"])
+def stress_test_report():
+    """Portfolio value and income if a past crash, or a chosen market move,
+    happened again (see stress_scenarios). Body: {scenario, assumptions?}."""
+    import stress_scenarios as ss
+
+    body = request.get_json(silent=True) or {}
+    scenario_id = body.get("scenario") or "gfc"
+    if scenario_id not in ss.SCENARIOS:
+        return jsonify(error=f"Unknown scenario: {scenario_id}"), 400
+
+    _, pids = get_profile_filter()
+    marks = ",".join("?" for _ in pids)
+    conn = get_connection()
+    try:
+        held = [dict(r) for r in conn.execute(
+            f"""SELECT UPPER(ticker) AS ticker, MAX(description) AS description,
+                       SUM(current_value) AS value, SUM(estim_payment_per_year) AS annual_income
+                FROM all_account_info
+                WHERE profile_id IN ({marks}) AND quantity > 0 AND ticker IS NOT NULL
+                GROUP BY UPPER(ticker)""", pids)]
+    finally:
+        conn.close()
+    held = [h for h in held if h["ticker"]]
+    if not held:
+        return jsonify(scenarios=ss.scenario_list(), holdings=[], totals=None,
+                       message="No holdings in this portfolio.")
+
+    try:
+        cef_map = _cef_row_map()
+        holdings = []
+        for h in held:
+            try:
+                kind = _classify_fund_kind(h["ticker"], {}, h.get("description") or "", cef_universe=cef_map)
+            except Exception:
+                kind = "other"
+            holdings.append({"ticker": h["ticker"], "name": h.get("description"), "kind": kind,
+                             "value": h.get("value") or 0, "annual_income": h.get("annual_income") or 0})
+        close, symbols = _stress_closes([h["ticker"] for h in holdings])
+        cols = {t: close[sym] for t, sym in symbols.items() if sym in close}
+        if "SPY" in close:
+            cols["SPY"] = close["SPY"]
+        by_ticker = pd.DataFrame(cols, index=close.index)
+        result = ss.run_scenario(holdings, by_ticker, scenario_id, body.get("assumptions"))
+    except ValueError as e:
+        return jsonify(error=str(e)), 422
+    except Exception as e:
+        app.logger.exception("Stress test failed")
+        return jsonify(error=str(e)), 502
+    result["scenarios"] = ss.scenario_list()
+    return jsonify(result)
+
+
 def _drip_ledger_flag(value):
     return str(value or "").strip().lower() in ("1", "true", "yes", "on")
 

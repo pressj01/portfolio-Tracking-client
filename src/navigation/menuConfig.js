@@ -103,6 +103,7 @@ export const NAVIGATION_ITEMS = [
         link('sector-exposure', 'Sector Exposure', '/diversification/sectors'),
         link('fund-definitions', 'Fund Definitions', '/fund-definitions'),
         link('correlation-matrix', 'Correlation Matrix', '/correlation'),
+        link('stress-test', 'Stress Test', '/stress-test'),
         link('consolidation-analysis', 'Consolidation Analysis', '/consolidation'),
         link('macro-regime-dashboard', 'Macro Regime Dashboard', '/macro-dashboard'),
       ],
