@@ -34,9 +34,18 @@ const COLUMNS = [
   { key: 'payout', label: 'Payout change', type: 'number', value: f => f.ttm_change, tip: 'Payout per share, last 12 months vs the 12 before, and the cut record.' },
   { key: 'cov1', label: '1Y coverage', type: 'number', value: f => windowOf(f, false)?.coverage, tip: "Last year's total return as a share of last year's distributions." },
   { key: 'covLong', label: 'Long-run coverage', type: 'number', value: f => windowOf(f, true)?.coverage, tip: 'The same over the longest window available (3 or 5 years, annualized).' },
-  { key: 'cef', label: 'CEF details', type: 'number', text: true, value: f => f.cef?.premium_discount, tip: 'Sorts by premium / discount to NAV.' },
+  // Its sort value comes from the field picked in the header (CEF_SORT_FIELDS).
+  { key: 'cef', label: 'CEF details', type: 'number', text: true, value: f => f.cef?.premium_discount },
   { key: 'income', label: 'Income', type: 'number', value: f => f.annual_income, tip: 'Estimated yearly income from this holding.' },
 ]
+
+// What the CEF details column sorts by. Funds that aren't CEFs have no value
+// and stay at the bottom either way.
+const CEF_SORT_FIELDS = {
+  discount: { label: 'Discount', tip: 'premium / discount to NAV (most negative = deepest discount)', value: f => f.cef?.premium_discount },
+  unii: { label: 'UNII', tip: 'UNII per share (negative = paying out more income than earned)', value: f => f.cef?.unii_per_share },
+  managed: { label: 'Managed', tip: 'managed distribution (ascending puts funds without one first)', value: f => (f.cef ? (f.cef.managed_distribution ? 1 : 0) : null) },
+}
 
 const pct = (v, digits = 1) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(digits)}%`)
 const plainPct = (v, digits = 1) => (v == null ? '—' : `${Number(v).toFixed(digits)}%`)
@@ -100,7 +109,11 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
 
   // Until a heading is clicked, rows keep the server's order: worst status, then income.
   const filtered = useMemo(() => (data?.funds || []).filter(f => filter === 'all' || f.kind === filter), [data, filter])
-  const { sorted: funds, sort, onSort } = useTableSort(filtered, COLUMNS)
+  const [cefField, setCefField] = useState('discount')
+  const columns = useMemo(() => COLUMNS.map(c => (c.key === 'cef'
+    ? { ...c, value: CEF_SORT_FIELDS[cefField].value, tip: `Sorts by ${CEF_SORT_FIELDS[cefField].tip}.` }
+    : c)), [cefField])
+  const { sorted: funds, sort, onSort } = useTableSort(filtered, columns)
   const s = data?.summary
   const td = { verticalAlign: 'top' }
 
@@ -152,7 +165,25 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
               <table className="holdings-table dist-table">
                 <thead>
                   <tr>
-                    {COLUMNS.map(col => <DistributionSortHeader key={col.key} column={col} sort={sort} onSort={onSort} />)}
+                    {columns.map(col => (col.key === 'cef' ? (
+                      <th key={col.key} scope="col" className="dist-left"
+                        aria-sort={sort?.key === 'cef' ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                        <button type="button" className="dist-sort" onClick={() => onSort('cef')} title={`${col.tip} Click to sort.`}>
+                          <span>{col.label}</span>
+                          <span className={`dist-sort-indicator${sort?.key === 'cef' ? ' is-active' : ''}`} aria-hidden="true">
+                            {sort?.key === 'cef' ? (sort.direction === 'asc' ? '▲' : '▼') : '↕'}
+                          </span>
+                        </button>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 400, fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                          by
+                          <select aria-label="Sort CEF details by" value={cefField}
+                            onChange={e => { setCefField(e.target.value); if (sort?.key !== 'cef') onSort('cef') }}
+                            style={{ fontSize: '0.7rem', padding: '0 2px', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 3 }}>
+                            {Object.entries(CEF_SORT_FIELDS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}
+                          </select>
+                        </label>
+                      </th>
+                    ) : <DistributionSortHeader key={col.key} column={col} sort={sort} onSort={onSort} />))}
                     <th scope="col" className="dist-left">Why</th>
                   </tr>
                 </thead>
