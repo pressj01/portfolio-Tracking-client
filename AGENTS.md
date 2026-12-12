@@ -20,3 +20,10 @@ schema or data changes in `backend/schema_migrations.py` as the next numbered
 `Migration`: each runs once, in order, inside a savepoint, and is recorded in
 the `schema_migrations` table. Never renumber or edit a migration that has
 shipped; fix forward with a new one, and add a test for it.
+
+## Backend Route Modules
+
+`backend/app.py` is being split into route modules under `backend/routes/`
+with `scripts/split_app_routes.py`; see `docs/backend-routes.md`. Inside a
+route module, names app.py still owns are read as `_app.<name>`. A test that
+patches a moved function must patch it on its route module, not on `app`.

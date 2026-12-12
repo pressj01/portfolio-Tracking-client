@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import app as app_module  # noqa: E402
 import database  # noqa: E402
+from routes import regime as regime_routes  # noqa: E402
 from test_regime_uncertainty import _synthetic_prices  # noqa: E402
 
 
@@ -100,7 +101,8 @@ class _EndpointBase(unittest.TestCase):
         self.patches = [
             patch.object(app_module, "_chunked_yf_download", side_effect=_prices_for),
             patch.object(app_module, "_fetch_fred_series", side_effect=_fetch_revised),
-            patch.object(app_module, "_fetch_fred_series_first_release", side_effect=_fetch_first),
+            # Lives in routes/regime.py now; the backtest calls it there.
+            patch.object(regime_routes, "_fetch_fred_series_first_release", side_effect=_fetch_first),
         ]
         for p in self.patches:
             p.start()
