@@ -1957,6 +1957,89 @@ function BandCheckPanel({ checks }) {
   )
 }
 
+// Asset Class Performance by Quadrant, measured: each ETF's average return in
+// the week after a Friday in each market quadrant, annualized. Cells are
+// colored by rank within the quadrant; the old rule-of-thumb rating is kept in
+// the tooltip.
+const RULE_OF_THUMB_KEY = { Staples: 'Healthcare/Staples' }
+
+function MeasuredAssetTable({ stats, tilts, currentQuadrant }) {
+  const classes = stats.classes || []
+  const rankedCount = classes.filter(c => c.ranked).length
+  const signed = v => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
+  const rankColor = (rank) => {
+    if (!rank) return 'var(--text-dim-2)'
+    if (rank === 1) return 'var(--p-4caf50)'
+    if (rank === rankedCount) return 'var(--neg-2)'
+    return 'var(--text-dim-2)'
+  }
+  return (
+    <>
+      <table style={{ width: '100%', fontSize: '0.82rem', borderCollapse: 'collapse' }}>
+        <thead>
+          <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
+            <th style={{ ...thStyle, textAlign: 'left' }}>Asset Class</th>
+            {QUAD_IDS.map(q => (
+              <th key={q} style={{
+                ...thStyle, textAlign: 'center',
+                color: q === currentQuadrant ? QUAD_COLORS[q] : 'var(--text-dim-2)',
+                fontWeight: q === currentQuadrant ? 700 : 600,
+              }}>
+                Q{q}{q === currentQuadrant ? ' *' : ''}
+                <div style={{ fontSize: '0.62rem', fontWeight: 400, color: 'var(--text-muted)' }}>
+                  {stats.quadrants?.[`Q${q}`]?.weeks ?? 0} wks
+                </div>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {classes.map(({ label, ticker, ranked }) => (
+            <tr key={ticker} style={{ borderBottom: '1px solid var(--p-0a1628)', opacity: ranked ? 1 : 0.75 }}>
+              <td style={{ ...tdStyle, fontWeight: 600 }}>
+                {label} <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: '0.72rem' }}>({ticker})</span>
+              </td>
+              {QUAD_IDS.map(q => {
+                const c = stats.quadrants?.[`Q${q}`]?.assets?.[ticker]
+                const isCurrentQ = q === currentQuadrant
+                const rule = tilts?.[q]?.[RULE_OF_THUMB_KEY[label] || label]
+                const cellStyle = {
+                  ...tdStyle, textAlign: 'center',
+                  background: isCurrentQ ? `${QUAD_COLORS[q]}10` : 'transparent',
+                }
+                if (!c || c.ann_return == null) {
+                  return <td key={q} style={{ ...cellStyle, color: 'var(--text-muted)' }} title={`Only ${c?.weeks ?? 0} weeks of data`}>--</td>
+                }
+                const title = [
+                  `${label} (${ticker}) in Q${q}: ${signed(c.ann_return)} a year on average`,
+                  `95% range of that average: ${signed(c.ann_return_lo)} to ${signed(c.ann_return_hi)}`,
+                  `Volatility ${c.ann_vol.toFixed(1)}% a year · rose in ${c.hit_pct.toFixed(0)}% of weeks · ${c.weeks} weeks`,
+                  c.rank ? `Rank ${c.rank} of ${rankedCount} in this quadrant` : 'Reference only (not ranked)',
+                  rule ? `Rule of thumb: ${fitReading(rule)}` : null,
+                ].filter(Boolean).join('\n')
+                return (
+                  <td key={q} style={{ ...cellStyle, color: ranked ? rankColor(c.rank) : 'var(--text-dim-2)', fontWeight: isCurrentQ || c.rank === 1 ? 700 : 400 }} title={title}>
+                    {signed(c.ann_return)}
+                    <div style={{ fontSize: '0.62rem', fontWeight: 400, color: 'var(--text-muted)' }}>
+                      up {c.hit_pct.toFixed(0)}% of wks
+                    </div>
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '0.4rem', lineHeight: 1.5 }}>
+        Average return in the week after each Friday in that market quadrant, annualized
+        {stats.range?.start ? `, ${stats.range.start.slice(0, 4)}–${stats.range.end.slice(0, 4)}` : ''}.
+        Green = best of the five in that quadrant, red = worst. Hover a cell for its range, volatility and the old rule-of-thumb rating.
+        Averages over a few hundred weeks are noisy: a range that crosses zero is not a reliable edge.
+      </div>
+    </>
+  )
+}
+
 // 95% credible band for one quad at one horizon, as "12–55%"; null when the
 // backend sent no bands (older cache or the band step failed).
 function formatProjectionBand(band) {
@@ -1985,6 +2068,22 @@ function QuadrantTab({ pf }) {
   }, [pf])
 
   useEffect(() => { load() }, [load])
+
+  // Measured asset returns per quadrant (full ETF history, cached 6h on the
+  // server). Loaded on its own so a slow price download never holds up the tab.
+  const [assetStats, setAssetStats] = useState(null)
+  const [assetStatsState, setAssetStatsState] = useState('loading')
+  useEffect(() => {
+    let cancelled = false
+    pf('/api/macro/quadrant/asset-stats')
+      .then(r => r.json())
+      .then(d => {
+        if (cancelled) return
+        if (d.error) { setAssetStatsState('error') } else { setAssetStats(d); setAssetStatsState('ok') }
+      })
+      .catch(() => { if (!cancelled) setAssetStatsState('error') })
+    return () => { cancelled = true }
+  }, [pf])
 
   const safeData = data || {}
   const h = safeData.history || {}
@@ -3038,7 +3137,24 @@ function QuadrantTab({ pf }) {
 
         {/* Asset Class Tilts - All Quadrants */}
         <div className="card" style={{ padding: '0.75rem 1rem' }}>
-          <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.75rem', fontSize: '1rem' }}>Asset Class Performance by Quadrant</h3>
+          <h3 style={{ color: 'var(--accent-2)', margin: '0 0 0.75rem', fontSize: '1rem' }}>
+            Asset Class Performance by Quadrant
+            {assetStats && <SourceTag kind="market" style={{ marginLeft: 8 }} />}
+          </h3>
+          {assetStats ? (
+            <MeasuredAssetTable stats={assetStats} tilts={data.all_asset_tilts} currentQuadrant={currentQuadrant} />
+          ) : (
+          <>
+          {assetStatsState === 'loading' && (
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.4rem' }}>
+              Loading measured returns… showing the rule-of-thumb ratings meanwhile.
+            </div>
+          )}
+          {assetStatsState === 'error' && (
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '0.4rem' }}>
+              Measured returns couldn't load (price data unavailable); showing the rule-of-thumb ratings.
+            </div>
+          )}
           <table style={{ width: '100%', fontSize: '0.82rem', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
@@ -3076,6 +3192,8 @@ function QuadrantTab({ pf }) {
               ))}
             </tbody>
           </table>
+          </>
+          )}
         </div>
       </div>
 

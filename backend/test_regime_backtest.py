@@ -123,3 +123,78 @@ class DrawdownTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AssetStatsTests(unittest.TestCase):
+    def test_cells_use_the_following_weeks_return(self):
+        from regime_backtest import asset_stats_by_quadrant, market_signals as ms
+
+        weekly = _synthetic_weekly(weeks=600)
+        out = asset_stats_by_quadrant(weekly, min_weeks=5)
+        quads = ms(weekly)["quad"].astype(int)
+        nxt = weekly["QQQ"].pct_change(fill_method=None).shift(-1)
+        for q in (1, 2, 3, 4):
+            cell = out["quadrants"][f"Q{q}"]["assets"]["QQQ"]
+            r = nxt.loc[quads.index[quads == q]].dropna()
+            self.assertEqual(cell["weeks"], len(r))
+            if len(r) >= 5:
+                self.assertAlmostEqual(cell["ann_return"], round(r.mean() * 52 * 100, 1))
+                self.assertAlmostEqual(cell["hit_pct"], round((r > 0).mean() * 100, 1))
+                self.assertLessEqual(cell["ann_return_lo"], cell["ann_return"])
+                self.assertGreaterEqual(cell["ann_return_hi"], cell["ann_return"])
+
+    def test_ranks_exclude_the_spy_reference_row(self):
+        from regime_backtest import asset_stats_by_quadrant
+
+        out = asset_stats_by_quadrant(_synthetic_weekly(weeks=600), min_weeks=5)
+        self.assertEqual([c["ticker"] for c in out["classes"]], ["QQQ", "DBC", "GLD", "TLT", "XLP", "SPY"])
+        self.assertFalse(out["classes"][-1]["ranked"])
+        for q in out["quadrants"].values():
+            cells = q["assets"]
+            self.assertNotIn("rank", cells["SPY"])
+            ranked = sorted((c for t, c in cells.items() if "rank" in c), key=lambda c: c["rank"])
+            self.assertEqual([c["rank"] for c in ranked], list(range(1, len(ranked) + 1)))
+            returns = [c["ann_return"] for c in ranked]
+            self.assertEqual(returns, sorted(returns, reverse=True))
+
+    def test_thin_cells_have_no_stats(self):
+        from regime_backtest import asset_stats_by_quadrant
+
+        out = asset_stats_by_quadrant(_synthetic_weekly(weeks=60), min_weeks=1000)
+        for q in out["quadrants"].values():
+            for cell in q["assets"].values():
+                self.assertEqual(set(cell), {"weeks"})
+
+
+class AssetStatsEndpointTests(unittest.TestCase):
+    def setUp(self):
+        import app as app_module
+
+        self.app_module = app_module
+        self._orig_testing = app_module.app.testing
+        self._orig_db_init = getattr(app_module.app, "_db_initialized", False)
+        app_module.app.testing = True
+        app_module.app._db_initialized = True
+        app_module._regime_backtest_prices.update(data=None, timestamp=0)
+        self.client = app_module.app.test_client()
+
+    def tearDown(self):
+        self.app_module._regime_backtest_prices.update(data=None, timestamp=0)
+        self.app_module.app.testing = self._orig_testing
+        self.app_module.app._db_initialized = self._orig_db_init
+
+    def test_endpoint_returns_measured_cells(self):
+        from unittest.mock import patch
+
+        weekly = _synthetic_weekly(weeks=600)
+        daily = weekly.copy()
+        daily.columns = pd.MultiIndex.from_product([["Close"], daily.columns])
+        with patch.object(self.app_module, "_chunked_yf_download", return_value=daily) as dl:
+            first = self.client.get("/api/macro/quadrant/asset-stats")
+            second = self.client.get("/api/macro/quadrant/asset-stats")
+        self.assertEqual(first.status_code, 200, first.get_data(as_text=True)[:300])
+        self.assertEqual(dl.call_count, 1)  # second call served from the cache
+        data = first.get_json()
+        self.assertEqual(data, second.get_json())
+        self.assertEqual(set(data["quadrants"]), {"Q1", "Q2", "Q3", "Q4"})
+        self.assertIn("ann_return", data["quadrants"]["Q1"]["assets"]["QQQ"])

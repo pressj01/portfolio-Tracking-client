@@ -170,6 +170,91 @@ def _quadrant_table(quads, forward, assets):
     return rows
 
 
+# Rows of the Asset Class table on the page and the ETF that stands in for each.
+ASSET_CLASS_PROXIES = [
+    ("Tech/Growth", "QQQ"),
+    ("Commodities", "DBC"),
+    ("Gold", "GLD"),
+    ("Long-Treasuries", "TLT"),
+    ("Staples", "XLP"),
+    ("S&P 500", "SPY"),
+]
+
+
+def asset_stats_by_quadrant(weekly, min_weeks=20):
+    """Measured next-week returns of each asset class in each market quadrant.
+
+    For every week, the market-proxy quadrant known at that Friday's close is
+    paired with each asset's return over the *following* week, so nothing
+    uses information from after the signal. Per quadrant and asset:
+
+      weeks       weeks with both a signal and a next-week return
+      ann_return  mean weekly return x 52, in %
+      ann_return_lo / _hi
+                  95% range of that mean (1.96 standard errors x 52)
+      ann_vol     weekly standard deviation x sqrt(52), in %
+      hit_pct     share of weeks the asset rose
+      rank        1 = highest ann_return among the classes in that quadrant
+                  (S&P 500 is shown for reference and not ranked)
+
+    Cells with fewer than ``min_weeks`` weeks are returned without stats.
+    """
+    weekly = weekly.sort_index()
+    market = market_signals(weekly)
+    tickers = [t for _, t in ASSET_CLASS_PROXIES if t in weekly.columns]
+    next_ret = weekly[tickers].pct_change(fill_method=None).shift(-1)
+    quads = market["quad"].astype(int)
+    idx = quads.index.intersection(next_ret.index)
+    quads = quads.loc[idx]
+    next_ret = next_ret.loc[idx]
+
+    out = {"quadrants": {}, "classes": []}
+    for label, ticker in ASSET_CLASS_PROXIES:
+        if ticker in tickers:
+            out["classes"].append({"label": label, "ticker": ticker,
+                                   "ranked": ticker != "SPY"})
+    first = None
+    last = None
+    for q in (1, 2, 3, 4):
+        mask = quads == q
+        cells = {}
+        for label, ticker in ASSET_CLASS_PROXIES:
+            if ticker not in tickers:
+                continue
+            r = next_ret.loc[mask, ticker].dropna()
+            n = int(len(r))
+            if n:
+                first = min(first, r.index[0]) if first is not None else r.index[0]
+                last = max(last, r.index[-1]) if last is not None else r.index[-1]
+            if n < min_weeks:
+                cells[ticker] = {"weeks": n}
+                continue
+            mean = float(r.mean())
+            sd = float(r.std())
+            se = sd / np.sqrt(n)
+            cells[ticker] = {
+                "weeks": n,
+                "ann_return": round(mean * WEEKS_PER_YEAR * 100, 1),
+                "ann_return_lo": round((mean - 1.96 * se) * WEEKS_PER_YEAR * 100, 1),
+                "ann_return_hi": round((mean + 1.96 * se) * WEEKS_PER_YEAR * 100, 1),
+                "ann_vol": round(sd * np.sqrt(WEEKS_PER_YEAR) * 100, 1),
+                "hit_pct": round(float((r > 0).mean()) * 100, 1),
+            }
+        ranked = sorted(
+            (t for t, c in cells.items() if t != "SPY" and "ann_return" in c),
+            key=lambda t: -cells[t]["ann_return"],
+        )
+        for i, t in enumerate(ranked, start=1):
+            cells[t]["rank"] = i
+        out["quadrants"][f"Q{q}"] = {"weeks": int(mask.sum()), "assets": cells}
+    out["range"] = {
+        "start": first.strftime("%Y-%m-%d") if first is not None else None,
+        "end": last.strftime("%Y-%m-%d") if last is not None else None,
+    }
+    out["min_weeks"] = int(min_weeks)
+    return out
+
+
 def data_bounds(weekly, market, econ):
     """First and last signal weeks for which the backtest can run."""
     favored_cols = list(FAVORED.values())

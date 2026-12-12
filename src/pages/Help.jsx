@@ -7801,11 +7801,18 @@ function MacroDashboardHelp() {
 
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Asset Class Performance Table</h4>
       <p style={{ marginBottom: '0.75rem' }}>
-        Shows how five asset classes (Tech/Growth, Commodities, Gold, Long-Treasuries, Healthcare/Staples)
-        historically perform in each quadrant, rated as Best, Good, Neutral, Underperform, or Low fit.
-        The current quadrant column is highlighted with a star (★). The labels describe historical relative performance for each asset
-        class tilts based on the current regime.
+        Shows how five asset classes actually did in each quadrant, measured from their own price history: Tech/Growth
+        (QQQ), Commodities (DBC), Gold (GLD), Long-Treasuries (TLT) and Staples (XLP), with the S&amp;P 500 (SPY) as a
+        reference row. Each cell is the average return in the week <em>after</em> a Friday in that market-price quadrant,
+        annualized, so nothing uses information from after the signal. The current quadrant column is marked with a star.
       </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Colors</strong> — Green is the best of the five in that quadrant, red the worst. The S&amp;P 500 row is for comparison and isn't ranked.</li>
+        <li><strong>Up X% of wks</strong> — How often the asset rose in the following week.</li>
+        <li><strong>Hover a cell</strong> — The 95% range of the average, volatility, number of weeks, rank, and the old rule-of-thumb rating (Best, Good, Neutral, Underperform, Low fit) for comparison.</li>
+        <li><strong>How much to trust it</strong> — Weekly returns are noisy, so an average over a few hundred weeks can move a lot. If a cell's range crosses zero, the history doesn't show a reliable edge there. Quadrants are the market-price ones (the forecast's map), and the star follows the headline quadrant.</li>
+        <li>If the price download fails, the table falls back to the rule-of-thumb ratings and says so.</li>
+      </ul>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 7: Risk Consensus</h3>
       <p style={{ marginBottom: '0.75rem' }}>

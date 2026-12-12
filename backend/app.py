@@ -67048,6 +67048,36 @@ def macro_quadrant():
 _regime_backtest_prices = {"data": None, "timestamp": 0, "ttl": 6 * 3600}
 
 
+def _regime_weekly_prices():
+    """Weekly closes for the regime backtest tickers, cached for 6 hours."""
+    import regime_backtest
+
+    now = time.time()
+    cached = _regime_backtest_prices
+    if cached["data"] is None or now - cached["timestamp"] > cached["ttl"]:
+        raw = _chunked_yf_download(regime_backtest.ALL_TICKERS, period="max", auto_adjust=True, progress=False)
+        close = raw["Close"].dropna(how="all")
+        cached["data"] = regime_backtest.weekly_closes(close)
+        cached["timestamp"] = now
+    return cached["data"]
+
+
+@app.route("/api/macro/quadrant/asset-stats", methods=["GET"])
+def macro_quadrant_asset_stats():
+    """Measured next-week returns per asset class in each market quadrant.
+
+    Replaces the fixed rule-of-thumb table on the Regime Quadrants tab with
+    numbers from each ETF's full weekly history (see
+    regime_backtest.asset_stats_by_quadrant).
+    """
+    import regime_backtest
+
+    try:
+        return jsonify(regime_backtest.asset_stats_by_quadrant(_regime_weekly_prices()))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
 @app.route("/api/macro/quadrant/backtest", methods=["POST"])
 def macro_quadrant_backtest():
     """Backtest each quadrant map against later asset returns.
@@ -67072,16 +67102,8 @@ def macro_quadrant_backtest():
             quadrant = resp.get_json()
         fred_history = quadrant.get("fred_history") if quadrant else None
 
-        now = time.time()
-        cached = _regime_backtest_prices
-        if cached["data"] is None or now - cached["timestamp"] > cached["ttl"]:
-            raw = _chunked_yf_download(regime_backtest.ALL_TICKERS, period="max", auto_adjust=True, progress=False)
-            close = raw["Close"].dropna(how="all")
-            cached["data"] = regime_backtest.weekly_closes(close)
-            cached["timestamp"] = now
-
         result = regime_backtest.run_backtest(
-            cached["data"],
+            _regime_weekly_prices(),
             fred_history,
             start=body.get("start") or None,
             end=body.get("end") or None,

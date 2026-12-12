@@ -22,10 +22,12 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
   stay per quad with 95% bands, plus observed spells (`long_run_stats` in
   `backend/regime_uncertainty.py`, `long_run` in the quadrant response).
 
-- [ ] **Regime-conditional asset stats.** Replace the fixed Best / Good / Low
-  fit table ("Asset Class Performance by Quadrant", `QUADRANT_ASSET_TILTS`)
-  with measured returns, volatility and hit rates per quad from the same
-  weekly history, ideally with the sample size shown per cell.
+- [x] **Regime-conditional asset stats.** Done: the Asset Class table shows
+  measured next-week returns (annualized, with range, volatility, hit rate
+  and weeks) per market quad, ranked within each quad
+  (`asset_stats_by_quadrant` in `backend/regime_backtest.py`,
+  `GET /api/macro/quadrant/asset-stats`). `QUADRANT_ASSET_TILTS` still feeds
+  the headline tilts and narrative; the rule of thumb shows in cell tooltips.
 
 - [ ] **Walk-forward backtest on ALFRED vintage data.** Re-run the FRED
   classification using the data as first published (ALFRED vintages), not
