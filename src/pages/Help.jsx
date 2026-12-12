@@ -3633,7 +3633,7 @@ function DistributionsHelp() {
         <li><strong>Cards</strong> — core coverage and total coverage (income ÷ floor) for the latest completed month, how many completed months were covered, and the current or latest month against the floor.</li>
         <li><strong>Assign core &amp; satellite holdings</strong> — mark which holdings you rely on for the floor (<em>Core</em>) and which are extra (<em>Satellite</em>). Category names containing “Core” or “Satellite” are recognized automatically; your choices are saved for this portfolio.</li>
         <li><strong>Monthly distributions vs. income floor</strong> — each month&apos;s income by group, with the floor as a dashed line. The <strong>Monthly floor coverage</strong> table lists the same figures.</li>
-        <li><strong>Income floor stress test</strong> — pick a month and a payer to see the month&apos;s income with a 50% or 100% cut to that payer, or with core holdings only.</li>
+        <li><strong>Income floor stress test</strong> — pick a month and a payer to see the month&apos;s income with a 50% or 100% cut to that payer, or with core holdings only. For a market crash instead, and its effect on both value and income, its note links to <strong>Diversification → Stress Test</strong>.</li>
         <li>Tickers you switched off, and holdings you no longer own (unless included), are left out of the income, the core and satellite lists and the stress test.</li>
       </ul>
       {shot('distributions-floor.png', 'Income Floor tab with the include and exclude bar, the year, plan, floor calculation and funding controls, the My income floor panel, the coverage cards, and the Monthly distributions vs. income floor chart', 'Income Floor: the monthly floor from the Cash Flow plan, coverage of it, and each month’s income against it.')}
@@ -6056,7 +6056,8 @@ function StressTestTabHelp() {
       <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Stress Test tab</h3>
       <p style={{ marginBottom: '1rem' }}>
         The third tab on this page. What would the selected portfolio be worth, and what would it pay,
-        if a past crash happened again, or if the market moved by an amount you choose?
+        if a past crash happened again, or if the market moved by an amount you choose? The Income Floor tab on
+        Distributions links here from its own stress test, which tests a single payer cutting its distribution instead.
       </p>
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.5rem' }}>Scenarios</h4>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>

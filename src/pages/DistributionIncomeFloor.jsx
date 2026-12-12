@@ -91,7 +91,8 @@ function FloorStressTest({ rows, history, tickers, hasCore }) {
   const sourceShare = row?.confirmed > 0 && source ? Math.max(0, source.amount) / row.confirmed * 100 : null
   return <section className="dist-floor-stress">
     <h2>Income floor stress test</h2>
-    <p className="dist-note">What happens if a major payer cuts its distributions? Apply hypothetical cuts to a selected month's confirmed income, with the same cash-flow floor.</p>
+    <p className="dist-note">What happens if a major payer cuts its distributions? Apply hypothetical cuts to a selected month's confirmed income, with the same cash-flow floor.
+      {' '}For a market crash instead (the 2008, 2020 or 2022 fall, or a move you choose) and what it would do to both value and income, see <Link to="/diversification/stress">Diversification → Stress Test</Link>.</p>
     <div className="dist-controls">
       <label>Stress test month <select aria-label="Stress test month" value={row?.month || ''} onChange={e => setMonth(Number(e.target.value))}>{rows.map(r => <option key={r.month} value={r.month}>{monthLabel(r)}</option>)}</select></label>
       <label>Payer to stress <select aria-label="Payer to stress" value={source?.id || ''} disabled={!sources.length} onChange={e => setSourceId(e.target.value)}>{!sources.length && <option value="">No income tickers</option>}{sources.map(s => <option key={s.id} value={s.id}>{s.label} · {money(s.amount)}</option>)}</select></label>
