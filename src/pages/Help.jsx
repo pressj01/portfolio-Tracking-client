@@ -119,6 +119,7 @@ const GROUPS = [
       { type: 'heading', label: 'Income & NAV Risk' },
       { id: 'nav-erosion', label: 'NAV Erosion' },
       { id: 'nav-screener', label: 'NAV Erosion Screener' },
+      { id: 'distribution-health', label: 'Distribution Health' },
       { id: 'drip-score', label: 'DRIP vs. Cash Analyzer' },
       { id: 'income-sim', label: 'Income Simulator' },
       { id: 'income-growth', label: 'Income Growth' },
@@ -5419,6 +5420,35 @@ function NavErosionHelp() {
         <li>Run at <strong>0% reinvestment</strong> and again at <strong>100%</strong> to see whether reinvesting covers the price decline.</li>
         <li>Find the reinvestment percentage where Shares Needed falls to zero or becomes Extra — that&apos;s the break-even DRIP rate for this fund.</li>
       </ol>
+    </div>
+  )
+}
+
+function DistributionHealthHelp() {
+  return (
+    <div>
+      <h2>Distribution Health</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        Analysis → Income &amp; NAV Risk → Distribution Health. For every option-income fund and closed-end fund in the selected
+        portfolio, it answers one question: is the distribution being <strong>earned</strong>, or paid out of the fund&apos;s
+        capital? A fund that pays out more than its total return has to shrink to do it, which shows up as a falling price or NAV.
+      </p>
+      <h3 style={{ color: 'var(--accent)', marginTop: '1rem', marginBottom: '0.5rem' }}>Columns</h3>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Status</strong> — <em>Covered</em>: total return at least matched the payout. <em>Watch</em>: it covered most but not all of it, the payout was cut lately, or a CEF has negative UNII. <em>Uncovered</em>: it covered less than half, or the payout per share fell 20% or more on the year before. The reasons are listed in the last column.</li>
+        <li><strong>Yield</strong> — The last 12 months of distributions over today&apos;s price, and the payment schedule.</li>
+        <li><strong>Payout change</strong> — Payout per share over the last 12 months against the 12 months before. Below it, the cut record for the last 24 months. Funds whose payment changes every time (most weekly option-income ETFs) show <em>Variable</em> instead: for them a lower payment is normal, not a cut.</li>
+        <li><strong>1Y coverage</strong> and <strong>Long-run coverage</strong> — Total return as a share of the distributions over the same window (long run is 3 years, or 5 for CEFs that report it, per year). 100% or more means the payout was earned. &ldquo;From capital&rdquo; underneath is the estimated part of the yearly payout that total return didn&apos;t cover. Hover for the numbers behind it.</li>
+        <li><strong>CEF details</strong> — Discount or premium to NAV, UNII per share (undistributed net investment income; negative means it has paid out more income than it earned), and whether the fund runs a managed distribution (a set rate regardless of earnings, where return of capital is common).</li>
+        <li><strong>Income</strong> — The holding&apos;s estimated yearly income. The cards at the top add it up by status, so you can see how much of your income comes from funds that aren&apos;t earning their payout.</li>
+      </ul>
+      <h3 style={{ color: 'var(--accent)', marginTop: '1rem', marginBottom: '0.5rem' }}>Where the numbers come from</h3>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li>CEFs are measured on <strong>NAV</strong> from CEF Connect (a CEF&apos;s market price can sit far from its NAV). Option-income ETFs are measured on <strong>price</strong>, with distributions reinvested, since an ETF&apos;s price tracks its NAV closely.</li>
+        <li>&ldquo;From capital&rdquo; is an <strong>estimate</strong>. Issuers&apos; return-of-capital (Section 19) notices aren&apos;t loaded, and return of capital for tax purposes can differ from this economic measure.</li>
+        <li>A bad year for markets makes almost every fund look uncovered over one year. Weigh the long-run column more, and use the NAV Erosion page for a fund-by-fund comparison against its own benchmark.</li>
+        <li>Funds are picked from your current holdings: CEFs by their listing in CEF Connect, option-income funds by the same rules the fund scanners use.</li>
+      </ul>
     </div>
   )
 }
@@ -14859,6 +14889,7 @@ const CONTENT_MAP = {
   'buy-sell': BuySellHelp,
   'nav-erosion': NavErosionHelp,
   'nav-screener': NavScreenerHelp,
+  'distribution-health': DistributionHealthHelp,
   'drip-score': DripScoreHelp,
   'single-strategy': SingleStrategyHelp,
   'income-sim': IncomeSimHelp,

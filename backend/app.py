@@ -65795,6 +65795,85 @@ def portfolio_distributions_analyzer():
     return jsonify(rows=rows, as_of=today.isoformat())
 
 
+@app.route("/api/distribution-health", methods=["GET"])
+def distribution_health_report():
+    """Is each held option-income fund and CEF earning its distribution?
+
+    Per fund: payout record (trailing-year change, cuts or variable payer),
+    total-return coverage of the distribution (NAV-based from CEF Connect for
+    CEFs, price-based for ETFs), the estimated share paid from capital, and a
+    Covered / Watch / Uncovered call with reasons (see distribution_health).
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    import distribution_health as dh
+
+    _, pids = get_profile_filter()
+    marks = ",".join("?" for _ in pids)
+    conn = get_connection()
+    try:
+        held = [dict(r) for r in conn.execute(
+            f"""SELECT ticker, MAX(description) AS description, MAX(div_frequency) AS frequency,
+                       SUM(current_value) AS value, SUM(estim_payment_per_year) AS annual_income
+                FROM all_account_info
+                WHERE profile_id IN ({marks}) AND quantity > 0 AND ticker IS NOT NULL
+                GROUP BY UPPER(ticker)""", pids)]
+    finally:
+        conn.close()
+
+    cef_map = _cef_row_map()
+    funds = []
+    for h in held:
+        ticker = str(h["ticker"] or "").strip().upper()
+        if not ticker:
+            continue
+        try:
+            kind = _classify_fund_kind(ticker, {}, h.get("description") or "", cef_universe=cef_map)
+        except Exception:
+            kind = "other"
+        if kind in ("cef", "option_income"):
+            funds.append({**h, "ticker": ticker, "kind": kind})
+
+    today = datetime.date.today()
+
+    def assess(f):
+        ticker = f["ticker"]
+        try:
+            market_symbol = _yahoo_symbol_for_ticker(ticker)
+            end = _distribution_market_end(market_symbol, today)
+            market = _nav_screen_market_history(market_symbol, datetime.date(1900, 1, 1), end)
+            hint = str(f.get("frequency") or "").upper()
+            analysis = analyze_distribution_market(market, end, _distribution_frequency_code(hint) or hint)
+            prices = {}
+            for p in (market or {}).get("prices") or []:
+                try:
+                    d = datetime.date.fromisoformat(str(p["date"])[:10])
+                    c = float(p["close"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if c > 0 and d <= end:
+                    prices[d] = c
+            result = dh.assess_fund(f["kind"], analysis, prices, cef_map.get(ticker))
+        except Exception:
+            app.logger.warning("Distribution health unavailable for %s", ticker, exc_info=True)
+            result = {"kind": f["kind"], "status": "unknown",
+                      "reasons": ["Could not load market history. Try again later."]}
+        return {
+            "ticker": ticker,
+            "name": f.get("description"),
+            "value": round(float(f.get("value") or 0), 2),
+            "annual_income": round(float(f.get("annual_income") or 0), 2),
+            **result,
+        }
+
+    rows = []
+    if funds:
+        with ThreadPoolExecutor(max_workers=min(6, len(funds))) as pool:
+            rows = list(pool.map(assess, funds))
+    order = {"uncovered": 0, "watch": 1, "covered": 2, "unknown": 3}
+    rows.sort(key=lambda r: (order.get(r["status"], 4), -(r["annual_income"] or 0)))
+    return jsonify(funds=rows, summary=dh.summarize(rows), as_of=today.isoformat())
+
+
 def _drip_ledger_flag(value):
     return str(value or "").strip().lower() in ("1", "true", "yes", "on")
 

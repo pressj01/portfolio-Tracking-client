@@ -38,9 +38,12 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
 
 ## Income and risk
 
-- [ ] **Distribution-health dashboard for covered-call funds and CEFs.**
-  One place to see whether distributions are covered: NAV erosion, return of
-  capital, coverage ratio, distribution cuts.
+- [x] **Distribution-health dashboard for covered-call funds and CEFs.**
+  Done: Analysis → Income & NAV Risk → Distribution Health
+  (`backend/distribution_health.py`, `GET /api/distribution-health`).
+  Coverage, estimated capital paid out, payout change and cuts, CEF
+  discount/UNII/managed distribution, status and income by status. Still
+  estimated: return of capital (Section 19 notices aren't loaded).
 
 - [ ] **Drawdown and implied-volatility stress scenarios.** Portfolio value
   and income under scenarios such as a 2008- or 2020-style drawdown, or an

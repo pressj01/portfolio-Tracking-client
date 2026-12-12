@@ -1,0 +1,206 @@
+"""Distribution health: is each option-income fund and CEF earning its payout?
+
+All tickers, prices and payouts here are made up.
+"""
+
+import sqlite3
+import sys
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import distribution_health as dh  # noqa: E402
+
+TODAY = date(2026, 6, 30)
+
+
+def _monthly(amounts, end=TODAY, close=10.0):
+    """Monthly regular payouts ending at ``end``, oldest first."""
+    n = len(amounts)
+    return [{"date": (end - timedelta(days=round(365.25 / 12 * (n - 1 - i)))).isoformat(), "amount": a,
+             "close": close, "special": False} for i, a in enumerate(amounts)]
+
+
+def _prices(start_price, end_price, years=4, end=TODAY):
+    """Daily closes moving in a straight line (weekdays only)."""
+    days = []
+    d = end - timedelta(days=round(365.25 * years))
+    while d <= end:
+        if d.weekday() < 5:
+            days.append(d)
+        d += timedelta(days=1)
+    step = (end_price - start_price) / (len(days) - 1)
+    return {d: start_price + step * i for i, d in enumerate(days)}
+
+
+def _analysis(events, last_day=TODAY, **extra):
+    base = {"status": "ok", "price_date": last_day.isoformat(), "events": events,
+            "history_start": (last_day - timedelta(days=4 * 365)).isoformat(),
+            "frequency": "Monthly", "ttm_yield": 10.0, "latest": 10.0,
+            "latest_amount": events[-1]["amount"], "latest_date": events[-1]["date"], "payout_trend": 0.0}
+    base.update(extra)
+    return base
+
+
+class PayoutTests(unittest.TestCase):
+    def test_ttm_change_compares_two_years(self):
+        events = _monthly([0.10] * 12 + [0.08] * 12)
+        start = (TODAY - timedelta(days=740)).isoformat()
+        self.assertAlmostEqual(dh.payout_change(events, TODAY, start), -20.0, places=6)
+
+    def test_ttm_change_needs_two_years(self):
+        start = (TODAY - timedelta(days=600)).isoformat()
+        self.assertIsNone(dh.payout_change(_monthly([0.1] * 18), TODAY, start))
+
+    def test_fixed_payer_cuts_are_counted(self):
+        events = _monthly([0.10] * 10 + [0.09] * 8 + [0.085] * 6)
+        cuts = dh.cut_summary(events, TODAY)
+        self.assertFalse(cuts["variable"])
+        self.assertEqual(cuts["cuts"], 2)
+        self.assertEqual(cuts["largest_cut_pct"], -10.0)
+
+    def test_small_monthly_wobble_is_variable_not_cuts(self):
+        # Changes a few percent every month, never repeating: not a fixed payer.
+        amounts = [0.40, 0.38, 0.41, 0.37, 0.39, 0.42, 0.36, 0.40, 0.38, 0.41, 0.39, 0.37]
+        cuts = dh.cut_summary(_monthly(amounts), TODAY)
+        self.assertTrue(cuts["variable"])
+        self.assertIsNone(cuts["cuts"])
+
+    def test_variable_payer_is_not_scored_for_cuts(self):
+        amounts = [0.30, 0.18, 0.41, 0.22, 0.35, 0.15, 0.28, 0.40, 0.19, 0.33, 0.25, 0.37]
+        cuts = dh.cut_summary(_monthly(amounts), TODAY)
+        self.assertTrue(cuts["variable"])
+        self.assertIsNone(cuts["cuts"])
+
+
+class PriceWindowTests(unittest.TestCase):
+    def test_flat_price_total_return_equals_reinvested_yield(self):
+        prices = _prices(10.0, 10.0, years=2)
+        events = _monthly([0.1] * 12)
+        r = dh.price_window_returns(prices, events, TODAY, 1)
+        self.assertAlmostEqual(r["price_change"], 0.0, places=6)
+        self.assertAlmostEqual(r["distribution_yield"], 12.0, delta=0.1)
+        # Reinvesting 1% a month compounds to a little more than 12%.
+        self.assertAlmostEqual(r["total_return"], (1.01 ** 12 - 1) * 100, delta=0.15)
+
+    def test_window_longer_than_history_is_none(self):
+        self.assertIsNone(dh.price_window_returns(_prices(10, 10, years=2), _monthly([0.1] * 12), TODAY, 3))
+
+
+class AssessTests(unittest.TestCase):
+    def test_etf_losing_capital_is_uncovered(self):
+        # Pays 12% a year while the price falls by a third over three years.
+        prices = _prices(15.0, 10.0, years=4)
+        events = _monthly([0.1] * 40)
+        out = dh.assess_fund("option_income", _analysis(events), prices)
+        self.assertEqual(out["status"], "uncovered")
+        three = out["windows"][-1]
+        self.assertEqual(three["label"], "3Y")
+        self.assertLess(three["coverage"], dh.UNCOVERED_BELOW)
+        self.assertGreater(three["paid_from_capital"], 0)
+
+    def test_etf_with_steady_price_is_covered(self):
+        out = dh.assess_fund("option_income", _analysis(_monthly([0.1] * 40)), _prices(10.0, 10.5, years=4))
+        self.assertEqual(out["status"], "covered")
+        self.assertEqual(out["windows"][-1]["paid_from_capital"], 0.0)
+
+    def test_cef_uses_nav_figures_and_unii(self):
+        cef = {"distribution_rate_nav": 8.0, "return_on_nav_1y": 9.0, "return_on_nav_5y": 7.0,
+               "unii_per_share": -0.05, "premium_discount": -6.5, "is_managed_distribution": True}
+        out = dh.assess_fund("cef", _analysis(_monthly([0.1] * 30)), {}, cef)
+        self.assertEqual([w["label"] for w in out["windows"]], ["1Y", "5Y"])
+        self.assertTrue(all(w["source"] == "nav" for w in out["windows"]))
+        self.assertEqual(out["windows"][-1]["coverage"], 0.88)
+        self.assertEqual(out["status"], "watch")
+        self.assertTrue(any("UNII" in r for r in out["reasons"]))
+        self.assertTrue(out["cef"]["managed_distribution"])
+
+    def test_big_payout_cut_is_uncovered_even_if_returns_cover(self):
+        events = _monthly([0.10] * 12 + [0.07] * 12)
+        out = dh.assess_fund("option_income", _analysis(events), _prices(10.0, 11.0, years=3))
+        self.assertEqual(out["status"], "uncovered")
+        self.assertTrue(any("down 30%" in r for r in out["reasons"]))
+
+    def test_missing_history_is_unknown(self):
+        out = dh.assess_fund("cef", {"status": "unavailable", "message": "No market price history returned."})
+        self.assertEqual(out["status"], "unknown")
+
+    def test_summary_counts_and_income(self):
+        s = dh.summarize([{"status": "covered", "annual_income": 100},
+                          {"status": "uncovered", "annual_income": 40.5},
+                          {"status": "uncovered", "annual_income": 9.5}])
+        self.assertEqual((s["covered"], s["uncovered"], s["watch"]), (1, 2, 0))
+        self.assertEqual(s["income"]["uncovered"], 50.0)
+
+
+class EndpointTests(unittest.TestCase):
+    def setUp(self):
+        import app as app_module
+        import database
+
+        self.app = app_module
+        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        self.tmp.close()
+        conn = self._conn()
+        database.ensure_tables_exist(conn)
+        conn.execute("INSERT OR IGNORE INTO profiles (id, name) VALUES (1, 'Owner')")
+        for t, desc, qty in (("AAAA", "Made Up Option Income ETF", 10), ("BBBB", "Made Up Muni Fund", 5),
+                             ("CCCC", "Made Up Stock", 3), ("DDDD", "Sold Option Income ETF", 0)):
+            conn.execute(
+                """INSERT INTO all_account_info (ticker, profile_id, description, quantity, current_value,
+                   estim_payment_per_year) VALUES (?, 1, ?, ?, 1000, 100)""", (t, desc, qty))
+        conn.commit()
+        conn.close()
+        self._orig = (app_module.get_connection, app_module.app.testing,
+                      getattr(app_module.app, "_db_initialized", False))
+        app_module.get_connection = self._conn
+        app_module.app.testing = True
+        app_module.app._db_initialized = True
+        self.client = app_module.app.test_client()
+
+    def tearDown(self):
+        self.app.get_connection, self.app.app.testing, self.app.app._db_initialized = self._orig
+        try:
+            Path(self.tmp.name).unlink(missing_ok=True)
+        except PermissionError:
+            pass
+
+    def _conn(self):
+        conn = sqlite3.connect(self.tmp.name)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def test_reports_only_held_cefs_and_option_income_funds(self):
+        prices = _prices(10.0, 10.0, years=3)
+        market = {"prices": [{"date": d.isoformat(), "close": c} for d, c in prices.items()],
+                  "distributions": [{"date": e["date"], "amount": e["amount"]} for e in _monthly([0.1] * 30)],
+                  "distributions_complete": True, "corporate_actions_resolved": True, "provider": "test"}
+
+        def kind(ticker, info, name, cef_universe=None):
+            if ticker in (cef_universe or {}):
+                return "cef"
+            return "option_income" if "Option Income" in name else "other"
+
+        cef_rows = {"BBBB": {"distribution_rate_nav": 6.0, "return_on_nav_1y": 7.0, "return_on_nav_3y": 6.5}}
+        with patch.object(self.app, "_cef_row_map", return_value=cef_rows), \
+             patch.object(self.app, "_classify_fund_kind", side_effect=kind), \
+             patch.object(self.app, "_nav_screen_market_history", return_value=market), \
+             patch.object(self.app, "_distribution_market_end", return_value=TODAY), \
+             patch.object(self.app, "get_profile_filter", return_value=(1, [1])):
+            resp = self.client.get("/api/distribution-health")
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True)[:300])
+        data = resp.get_json()
+        by_ticker = {f["ticker"]: f for f in data["funds"]}
+        self.assertEqual(set(by_ticker), {"AAAA", "BBBB"})
+        self.assertEqual(by_ticker["AAAA"]["kind"], "option_income")
+        self.assertEqual(by_ticker["BBBB"]["kind"], "cef")
+        self.assertEqual(by_ticker["BBBB"]["windows"][0]["source"], "nav")
+        self.assertEqual(sum(data["summary"][k] for k in ("covered", "watch", "uncovered", "unknown")), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

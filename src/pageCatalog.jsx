@@ -35,6 +35,7 @@ import Watchlist from './pages/Watchlist'
 import BuySellSignals from './pages/BuySellSignals'
 import NavErosion from './pages/NavErosion'
 import NavErosionPortfolio from './pages/NavErosionPortfolio'
+import DistributionHealth from './pages/DistributionHealth'
 import DripScore from './pages/DripScore'
 import PortfolioIncomeSim from './pages/PortfolioIncomeSim'
 import Correlation from './pages/Correlation'
@@ -174,6 +175,7 @@ export const PAGE_GROUPS = [
       { path: '/buy-sell-signals', label: 'Technical Readings', element: <BuySellSignals /> },
       { path: '/nav-erosion', label: 'NAV Erosion', element: <NavErosion /> },
       { path: '/nav-erosion-portfolio', label: 'NAV Erosion Screener', element: <NavErosionPortfolio /> },
+      { path: '/distribution-health', label: 'Distribution Health', element: <DistributionHealth /> },
       { path: '/drip-score', label: 'DRIP vs. Cash Analyzer', element: <DripScore /> },
       { path: '/income-sim', label: 'Income Simulator', element: <PortfolioIncomeSim /> },
       { path: '/income-growth', label: 'Income Growth', element: <IncomeGrowthSim /> },
