@@ -33,6 +33,13 @@ const KIND_LABEL = { cef: 'CEF', option_income: 'Option income', etf: 'ETF', oth
 // Sortable columns (shared useTableSort + LotSortHeader, as on the page's
 // fund table): first click ascending, again to reverse, blanks at the bottom.
 // Until a heading is clicked, the biggest dollar loss comes first.
+// Source sorts by how solid the estimate is, not alphabetically: a holding's
+// own crash history, then a measured beta (ordered by the beta itself, which
+// is clipped to -1..3 so it stays inside its band), then an assumed beta of 1,
+// then no price data at all.
+const SOURCE_ORDER = { own_history: 0, beta: 1, assumed_beta: 2, no_data: 3 }
+const sourceSortValue = r => (SOURCE_ORDER[r.source] ?? 4) * 10 + (r.source === 'beta' && r.beta != null ? r.beta + 1 : 0)
+
 const RIGHT = { textAlign: 'right' }
 const LEFT = { textAlign: 'left' }
 const COLUMNS = [
@@ -41,7 +48,7 @@ const COLUMNS = [
   { key: 'shock_pct', label: 'Change', type: 'number', align: RIGHT, tip: 'Price change in the scenario.' },
   { key: 'value_after', label: 'Value after', type: 'number', align: RIGHT },
   { key: 'dollar_change', label: '$ change', type: 'number', align: RIGHT, value: r => r.value_after - r.value },
-  { key: 'source', label: 'Source', type: 'string', align: LEFT, value: r => SOURCE_LABEL[r.source] || r.source, tip: 'How the holding was moved; hover a cell for details.' },
+  { key: 'source', label: 'Source', type: 'number', align: LEFT, value: sourceSortValue, tip: 'Ascending: own history first, then beta × S&P (lowest beta first), assumed beta 1, and no price data. Hover a cell for details.' },
   { key: 'annual_income', label: 'Income', type: 'number', align: RIGHT },
   { key: 'income_after', label: 'Income after', type: 'number', align: RIGHT },
 ]
