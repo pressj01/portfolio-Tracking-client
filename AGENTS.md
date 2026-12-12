@@ -12,3 +12,11 @@ At the start of every coding task in this repository, before editing files:
 4. If synchronization produces or would require resolving conflicts, stop and report the conflicts. Do not overwrite or discard changes made by Claude, the user, or another agent.
 5. Begin editing only after the working branch includes the latest `origin/master`.
 
+
+## Database Schema Changes
+
+`backend/database.py`'s `ensure_tables_exist` is the baseline schema. Put new
+schema or data changes in `backend/schema_migrations.py` as the next numbered
+`Migration`: each runs once, in order, inside a savepoint, and is recorded in
+the `schema_migrations` table. Never renumber or edit a migration that has
+shipped; fix forward with a new one, and add a test for it.

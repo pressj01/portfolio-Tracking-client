@@ -2234,5 +2234,11 @@ def ensure_tables_exist(conn=None):
     ensure_one_time_distribution_schema(conn)
 
     conn.commit()
+
+    # Versioned migrations (schema_migrations.py) run last, so each step can
+    # read every table created above. New schema changes go there, not here.
+    from schema_migrations import run_migrations
+    run_migrations(conn)
+
     if close:
         conn.close()

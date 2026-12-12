@@ -54,15 +54,20 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
 
 ## Platform
 
-- [ ] **Schwab sync.** Pull positions and transactions from Schwab directly
-  instead of importing files.
+- [ ] **Schwab sync (skipped for now).** Pull positions and transactions from
+  Schwab directly instead of importing files. Needs an app registered on
+  Schwab's Developer Portal (App Key, Secret, callback URL) and a browser
+  sign-in about every 7 days when the refresh token expires.
 
-- [ ] **Alembic migrations.** Versioned schema changes in place of the
-  create-if-missing setup in `database.py`.
+- [x] **Versioned migrations (instead of Alembic).** Done:
+  `backend/schema_migrations.py`, a small runner in plain sqlite3 (Alembic
+  would have added SQLAlchemy to the installer for this alone). Numbered
+  steps run once, in order, each in a savepoint, recorded in the
+  `schema_migrations` table; version 1 is the baseline that
+  `ensure_tables_exist` builds. New schema changes go there.
 
-- [ ] **SQLite file in the user app-data folder (mostly done).** Under
-  Electron, `PORTFOLIO_DB_DIR` already puts `portfolio.db` in
-  `%APPDATA%/Portfolio Tracking Client` (`backend/config.py`). Only running
-  the backend directly (`py backend/app.py`) still falls back to the
-  `backend/` folder. Decide whether that dev path should use app-data too, or
-  close this item.
+- [x] **SQLite file in the user app-data folder.** Closed: the installed app
+  already keeps `portfolio.db` in `%APPDATA%/Portfolio Tracking Client`
+  (`PORTFOLIO_DB_DIR`). Running the backend directly keeps using
+  `backend/portfolio.db` on purpose: that is the live dev database, while the
+  app-data copy on a dev machine is a different, mostly empty one.

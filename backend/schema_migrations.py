@@ -1,0 +1,113 @@
+"""Versioned schema migrations for the SQLite database.
+
+``database.ensure_tables_exist`` stays the baseline: it creates every table a
+fresh install needs and carries the historical create-if-missing upgrades.
+Changes from here on go in MIGRATIONS below, as numbered steps that run once,
+in order, and are recorded in the ``schema_migrations`` table.
+
+Adding a migration
+------------------
+1. Write a function that takes a sqlite3 connection and changes the schema or
+   data. Don't commit inside it; the runner wraps each step in a savepoint, so
+   a step that fails is rolled back completely (DDL included) and isn't
+   recorded.
+2. Append ``Migration(<next number>, "<short name>", <function>)`` to
+   MIGRATIONS. Never renumber, reorder or edit a migration that has shipped:
+   databases that already ran it won't run it again. Fix forward with a new
+   one.
+3. Add a test that runs it on a database built by ``ensure_tables_exist``
+   (see test_schema_migrations.py).
+
+Migrations run at the end of ``ensure_tables_exist``, after every table it
+creates, so a step can read any of them. If a step fails, later steps are not
+attempted and the error is raised; the database keeps every step before it.
+"""
+
+from __future__ import annotations
+
+import datetime
+import logging
+from dataclasses import dataclass
+from typing import Callable
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Migration:
+    version: int
+    name: str
+    apply: Callable
+
+
+def _baseline(conn):
+    """Version 1: the schema as ensure_tables_exist builds it. Nothing to do;
+    recording it marks where versioned migrations start."""
+
+
+MIGRATIONS = [
+    Migration(1, "baseline", _baseline),
+]
+
+
+def ensure_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version    INTEGER PRIMARY KEY,
+            name       TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        )
+    """)
+
+
+def applied_versions(conn):
+    ensure_table(conn)
+    return {row[0] for row in conn.execute("SELECT version FROM schema_migrations")}
+
+
+def pending(conn, migrations=None):
+    done = applied_versions(conn)
+    return [m for m in sorted(migrations or MIGRATIONS, key=lambda m: m.version) if m.version not in done]
+
+
+def _check(migrations):
+    versions = [m.version for m in migrations]
+    if len(set(versions)) != len(versions):
+        raise ValueError("Duplicate migration version")
+    if any(v < 1 for v in versions):
+        raise ValueError("Migration versions start at 1")
+
+
+def run_migrations(conn, migrations=None):
+    """Apply pending migrations in order. Returns the versions applied."""
+    migrations = list(migrations or MIGRATIONS)
+    _check(migrations)
+    if conn.in_transaction:
+        conn.commit()
+    applied = []
+    for m in pending(conn, migrations):
+        conn.execute(f"SAVEPOINT migration_{m.version}")
+        try:
+            m.apply(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                (m.version, m.name, datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")),
+            )
+        except Exception:
+            conn.execute(f"ROLLBACK TO SAVEPOINT migration_{m.version}")
+            conn.execute(f"RELEASE SAVEPOINT migration_{m.version}")
+            if conn.in_transaction:
+                conn.commit()
+            log.exception("Schema migration %s (%s) failed; later migrations were not run", m.version, m.name)
+            raise
+        conn.execute(f"RELEASE SAVEPOINT migration_{m.version}")
+        if conn.in_transaction:
+            conn.commit()
+        applied.append(m.version)
+        log.info("Applied schema migration %s (%s)", m.version, m.name)
+    return applied
+
+
+def current_version(conn):
+    done = applied_versions(conn)
+    return max(done) if done else 0

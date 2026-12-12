@@ -1,0 +1,121 @@
+"""Versioned schema migrations: run once, in order, atomically."""
+
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import database  # noqa: E402
+import schema_migrations as sm  # noqa: E402
+
+
+def _cols(conn, table):
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+class _DbCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        self.tmp.close()
+        self.conn = sqlite3.connect(self.tmp.name)
+
+    def tearDown(self):
+        self.conn.close()
+        try:
+            Path(self.tmp.name).unlink(missing_ok=True)
+        except PermissionError:
+            pass
+
+
+class BaselineTests(_DbCase):
+    def test_fresh_database_records_the_baseline(self):
+        database.ensure_tables_exist(self.conn)
+        rows = self.conn.execute("SELECT version, name FROM schema_migrations").fetchall()
+        self.assertEqual(rows, [(1, "baseline")])
+        self.assertEqual(sm.current_version(self.conn), max(m.version for m in sm.MIGRATIONS))
+
+    def test_running_again_applies_nothing(self):
+        database.ensure_tables_exist(self.conn)
+        database.ensure_tables_exist(self.conn)
+        self.assertEqual(sm.run_migrations(self.conn), [])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0],
+                         len(sm.MIGRATIONS))
+
+    def test_shipped_migrations_are_well_formed(self):
+        versions = [m.version for m in sm.MIGRATIONS]
+        self.assertEqual(versions, sorted(versions))
+        self.assertEqual(versions, list(range(1, len(versions) + 1)))
+
+
+class RunnerTests(_DbCase):
+    def setUp(self):
+        super().setUp()
+        self.conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT)")
+        self.conn.execute("INSERT INTO t (a) VALUES ('x')")
+        self.conn.commit()
+
+    def test_pending_steps_run_in_version_order(self):
+        order = []
+
+        def add_column(c):
+            c.execute("ALTER TABLE t ADD COLUMN b TEXT")
+            order.append(2)
+
+        steps = [
+            sm.Migration(3, "third", lambda c: order.append(3)),
+            sm.Migration(1, "first", lambda c: order.append(1)),
+            sm.Migration(2, "second", add_column),
+        ]
+        self.assertEqual(sm.run_migrations(self.conn, steps), [1, 2, 3])
+        self.assertEqual(order, [1, 2, 3])
+        self.assertIn("b", _cols(self.conn, "t"))
+        # Only new versions run later.
+        steps.append(sm.Migration(4, "fourth", lambda c: order.append(4)))
+        self.assertEqual(sm.run_migrations(self.conn, steps), [4])
+        self.assertEqual(order, [1, 2, 3, 4])
+
+    def test_failed_step_is_rolled_back_and_stops_the_run(self):
+        def half_done(c):
+            c.execute("ALTER TABLE t ADD COLUMN c TEXT")
+            c.execute("UPDATE t SET a = 'changed'")
+            raise RuntimeError("boom")
+
+        ran_after = []
+        steps = [
+            sm.Migration(1, "ok", lambda c: c.execute("CREATE TABLE u (id INTEGER)")),
+            sm.Migration(2, "bad", half_done),
+            sm.Migration(3, "after", lambda c: ran_after.append(True)),
+        ]
+        with self.assertLogs("schema_migrations", level="ERROR"), self.assertRaises(RuntimeError):
+            sm.run_migrations(self.conn, steps)
+        # Step 1 is kept; step 2 is fully undone, DDL included; step 3 never ran.
+        self.assertEqual(sm.applied_versions(self.conn), {1})
+        self.assertIn("u", {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master")})
+        self.assertNotIn("c", _cols(self.conn, "t"))
+        self.assertEqual(self.conn.execute("SELECT a FROM t").fetchone()[0], "x")
+        self.assertEqual(ran_after, [])
+        self.assertFalse(self.conn.in_transaction)
+        # A fixed step 2 then runs on the next start, followed by step 3.
+        steps[1] = sm.Migration(2, "fixed", lambda c: c.execute("ALTER TABLE t ADD COLUMN c TEXT"))
+        self.assertEqual(sm.run_migrations(self.conn, steps), [2, 3])
+
+    def test_open_transaction_is_committed_first(self):
+        self.conn.execute("INSERT INTO t (a) VALUES ('y')")
+        self.assertTrue(self.conn.in_transaction)
+        sm.run_migrations(self.conn, [sm.Migration(1, "noop", lambda c: None)])
+        other = sqlite3.connect(self.tmp.name)
+        try:
+            self.assertEqual(other.execute("SELECT COUNT(*) FROM t").fetchone()[0], 2)
+        finally:
+            other.close()
+
+    def test_duplicate_versions_are_rejected(self):
+        with self.assertRaises(ValueError):
+            sm.run_migrations(self.conn, [sm.Migration(1, "a", lambda c: None), sm.Migration(1, "b", lambda c: None)])
+
+
+if __name__ == "__main__":
+    unittest.main()
