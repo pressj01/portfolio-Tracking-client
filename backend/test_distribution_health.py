@@ -92,6 +92,35 @@ class PriceWindowTests(unittest.TestCase):
 
 
 class AssessTests(unittest.TestCase):
+    def test_young_fund_uses_actual_return_and_payouts_since_first_close(self):
+        start = TODAY - timedelta(days=150)
+        prices = {start: 10.0, TODAY: 9.6}
+        events = _monthly([1.0])
+        analysis = _analysis(events, history_start=start.isoformat(), ttm_yield=None)
+        out = dh.assess_fund("option_income", analysis, prices)
+        self.assertEqual(out["status"], "watch")
+        self.assertIsNone(out["ttm_yield"])
+        self.assertIsNone(out["ttm_change"])
+        self.assertEqual(out["windows"], [{
+            "label": "Since first close", "source": "price", "start": start.isoformat(),
+            "end": TODAY.isoformat(), "days": 150, "price_change": -4.0,
+            "total_return": 5.6, "distribution_yield": 10.0, "coverage": 0.56, "paid_from_capital": 4.4,
+        }])
+        self.assertIn("150 days", out["reasons"][0])
+
+        cef = dh.assess_fund("cef", analysis, prices, {"distribution_rate_nav": 10.0})
+        self.assertEqual(cef["status"], "watch")
+        self.assertEqual(cef["windows"][0]["source"], "price")
+
+    def test_short_window_needs_two_closes_and_a_payout_after_the_first_close(self):
+        start = TODAY - timedelta(days=14)
+        events = _monthly([0.1], end=start)
+        analysis = _analysis(events, history_start=start.isoformat(), ttm_yield=None)
+        for prices in ({start: 10.0}, {start: 10.0, TODAY: 10.0}):
+            out = dh.assess_fund("option_income", analysis, prices)
+            self.assertEqual(out["status"], "unknown")
+            self.assertEqual(out["windows"], [])
+
     def test_etf_losing_capital_is_uncovered(self):
         # Pays 12% a year while the price falls by a third over three years.
         prices = _prices(15.0, 10.0, years=4)
@@ -180,6 +209,11 @@ class EndpointTests(unittest.TestCase):
                   "distributions": [{"date": e["date"], "amount": e["amount"]} for e in _monthly([0.1] * 30)],
                   "distributions_complete": True, "corporate_actions_resolved": True, "provider": "test"}
 
+        young_prices = _prices(10.0, 10.0, years=0.5)
+        young_market = {**market,
+                        "prices": [{"date": d.isoformat(), "close": c} for d, c in young_prices.items()],
+                        "distributions": market["distributions"][-5:]}
+
         def kind(ticker, info, name, cef_universe=None):
             if ticker in (cef_universe or {}):
                 return "cef"
@@ -188,7 +222,7 @@ class EndpointTests(unittest.TestCase):
         cef_rows = {"BBBB": {"distribution_rate_nav": 6.0, "return_on_nav_1y": 7.0, "return_on_nav_3y": 6.5}}
         with patch.object(self.app, "_cef_row_map", return_value=cef_rows), \
              patch.object(self.app, "_classify_fund_kind", side_effect=kind), \
-             patch.object(self.app, "_nav_screen_market_history", return_value=market), \
+             patch.object(self.app, "_nav_screen_market_history", side_effect=lambda t, *_: young_market if t == "AAAA" else market), \
              patch.object(self.app, "_distribution_market_end", return_value=TODAY), \
              patch.object(self.app, "get_profile_filter", return_value=(1, [1])):
             resp = self.client.get("/api/distribution-health")
@@ -197,9 +231,13 @@ class EndpointTests(unittest.TestCase):
         by_ticker = {f["ticker"]: f for f in data["funds"]}
         self.assertEqual(set(by_ticker), {"AAAA", "BBBB"})
         self.assertEqual(by_ticker["AAAA"]["kind"], "option_income")
+        self.assertEqual(by_ticker["AAAA"]["status"], "covered")
+        self.assertEqual(by_ticker["AAAA"]["windows"][0]["start"], min(young_prices).isoformat())
+        self.assertIsNone(by_ticker["AAAA"]["ttm_yield"])
         self.assertEqual(by_ticker["BBBB"]["kind"], "cef")
         self.assertEqual(by_ticker["BBBB"]["windows"][0]["source"], "nav")
         self.assertEqual(sum(data["summary"][k] for k in ("covered", "watch", "uncovered", "unknown")), 2)
+        self.assertEqual(data["summary"]["income"]["covered"], 200.0)
 
 
 if __name__ == "__main__":

@@ -19,26 +19,32 @@ const ASSUMPTION_LABELS = {
 const SOURCE_LABEL = {
   own_history: 'Own history',
   beta: 'Beta × S&P',
+  reference_history: 'NAV reference history',
+  reference_beta: 'NAV reference beta',
   assumed_beta: 'Assumed beta 1',
+  cash: 'Cash equivalent',
   no_data: 'No price data',
 }
 const SOURCE_NOTE = {
   own_history: 'Its actual price change over the scenario window',
-  beta: 'Did not trade then: its beta to SPY (last 3 years) times the S&P move',
-  assumed_beta: 'Under a year of prices to measure a beta, so it is assumed to move like the S&P',
-  no_data: 'No price data (a bond held by CUSIP, a sweep fund): left unchanged',
+  beta: 'The holding’s beta to SPY from up to 3 years of weekly returns, multiplied by the S&P move',
+  reference_history: 'The NAV reference’s price change over the scenario window',
+  reference_beta: 'The NAV reference’s beta to SPY multiplied by the S&P move',
+  assumed_beta: 'With too little history for beta and no usable NAV reference, the holding moves with the S&P',
+  cash: 'Money-market value and income are held steady',
+  no_data: 'Value and income are held steady because price history is unavailable',
 }
-const KIND_LABEL = { cef: 'CEF', option_income: 'Option income', etf: 'ETF', other: '' }
+const KIND_LABEL = { cef: 'CEF', option_income: 'Option income', etf: 'ETF', cash: 'Money market', other: '' }
 
 // Sortable columns (shared useTableSort + LotSortHeader, as on the page's
 // fund table): first click ascending, again to reverse, blanks at the bottom.
 // Until a heading is clicked, the biggest dollar loss comes first.
-// Source sorts by how solid the estimate is, not alphabetically: a holding's
-// own crash history, then a measured beta (ordered by the beta itself, which
-// is clipped to -1..3 so it stays inside its band), then an assumed beta of 1,
-// then no price data at all.
-const SOURCE_ORDER = { own_history: 0, beta: 1, assumed_beta: 2, no_data: 3 }
-const sourceSortValue = r => (SOURCE_ORDER[r.source] ?? 4) * 10 + (r.source === 'beta' && r.beta != null ? r.beta + 1 : 0)
+const SOURCE_ORDER = Object.keys(SOURCE_LABEL)
+const sourceSortValue = r => SOURCE_ORDER.indexOf(r.source) * 10 + (r.beta == null ? 0 : r.beta + 1)
+const sourceNote = r => [
+  SOURCE_NOTE[r.source],
+  r.upside_capture_pct != null && `Covered-call assumption: ${r.upside_capture_pct}% of a gain and the full loss in a decline`,
+].filter(Boolean).join('. ')
 
 const RIGHT = { textAlign: 'right' }
 const LEFT = { textAlign: 'left' }
@@ -48,7 +54,7 @@ const COLUMNS = [
   { key: 'shock_pct', label: 'Change', type: 'number', align: RIGHT, tip: 'Price change in the scenario.' },
   { key: 'value_after', label: 'Value after', type: 'number', align: RIGHT },
   { key: 'dollar_change', label: '$ change', type: 'number', align: RIGHT, value: r => r.value_after - r.value },
-  { key: 'source', label: 'Source', type: 'number', align: LEFT, value: sourceSortValue, tip: 'Ascending: own history first, then beta × S&P (lowest beta first), assumed beta 1, and no price data. Hover a cell for details.' },
+  { key: 'source', label: 'Source', type: 'number', align: LEFT, value: sourceSortValue, tip: 'Sorts from own history through beta, NAV reference, assumed beta, cash equivalent and no price data.' },
   { key: 'annual_income', label: 'Income', type: 'number', align: RIGHT },
   { key: 'income_after', label: 'Income after', type: 'number', align: RIGHT },
 ]
@@ -132,6 +138,7 @@ export default function StressTest() {
 
       {loading && !result && <p style={{ color: 'var(--accent-2)' }}>Downloading price history for your holdings…</p>}
       {error && <p style={{ color: 'var(--neg-2)' }}>{error}</p>}
+      {!loading && result?.message && <p style={{ color: 'var(--text-muted)' }}>{result.message}</p>}
 
       {result && t && (
         <div style={{ opacity: loading ? 0.5 : 1 }}>
@@ -144,10 +151,13 @@ export default function StressTest() {
               </div>
             </div>
             <div className="card" style={{ flex: 1, minWidth: 200, padding: '0.6rem 0.8rem' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim-2)' }}>Holdings value</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim-2)' }}>Account value</div>
               <div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{formatMoney(t.value_after)}</div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                 from {formatMoney(t.value)} · <span style={{ color: t.value_change_pct < 0 ? 'var(--neg-2)' : 'var(--p-4caf50)' }}>{signedPct(t.value_change_pct)}</span>
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                Includes {formatMoney(t.cash ?? 0)} in account cash
               </div>
             </div>
             <div className="card" style={{ flex: 1, minWidth: 200, padding: '0.6rem 0.8rem' }}>
@@ -158,12 +168,11 @@ export default function StressTest() {
               </div>
             </div>
           </div>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.4rem' }}>
-            {Object.entries(result.sources || {}).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${SOURCE_LABEL[k].toLowerCase()}`).join(' · ')}
-            {' '}— hover a source for what it means. Cash balances are not included.
-          </div>
+          {holdingRows.length > 0 && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.4rem' }}>
+            {SOURCE_ORDER.filter(k => result.sources?.[k] > 0).map(k => `${result.sources[k]} ${SOURCE_LABEL[k]}`).join(' · ')}
+          </div>}
 
-          <div className="sticky-table-wrap" style={{ maxHeight: 'calc(100vh - 260px)' }}>
+          {holdingRows.length > 0 && <div className="sticky-table-wrap" style={{ maxHeight: 'calc(100vh - 260px)' }}>
             <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
               <thead>
                 <tr>
@@ -181,8 +190,9 @@ export default function StressTest() {
                     <td style={{ ...num, color: r.shock_pct < 0 ? 'var(--neg-2)' : r.shock_pct > 0 ? 'var(--p-4caf50)' : 'var(--text-muted)' }}>{signedPct(r.shock_pct)}</td>
                     <td style={num}>{formatMoney(r.value_after)}</td>
                     <td style={{ ...num, color: r.value_after < r.value ? 'var(--neg-2)' : 'var(--text-muted)' }}>{formatMoney(r.value_after - r.value)}</td>
-                    <td style={{ ...td, fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }} title={SOURCE_NOTE[r.source]}>
-                      {SOURCE_LABEL[r.source]}{r.source === 'beta' && r.beta != null ? ` (β ${r.beta.toFixed(2)})` : ''}
+                    <td style={{ ...td, fontSize: '0.72rem', color: 'var(--text-muted)' }} title={sourceNote(r)}>
+                      {SOURCE_LABEL[r.source]}{r.source !== 'assumed_beta' && r.beta != null ? ` (β ${r.beta.toFixed(2)})` : ''}
+                      {r.reference && <div>{r.reference}</div>}
                     </td>
                     <td style={num}>{formatMoney(r.annual_income)}</td>
                     <td style={{ ...num, color: r.income_after < r.annual_income ? 'var(--neg-2)' : r.income_after > r.annual_income ? 'var(--p-4caf50)' : 'var(--text-muted)' }}>{formatMoney(r.income_after)}</td>
@@ -190,10 +200,10 @@ export default function StressTest() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
           <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.6rem', maxWidth: 980, lineHeight: 1.5 }}>
-            Prices are split-adjusted closes without dividends, so the change is the drop in market value, not total return.
-            Holdings are moved over one fixed window (the S&amp;P&rsquo;s peak to trough), not each one&rsquo;s own worst stretch.
+            Historical scenarios measure price changes using split-adjusted closes over the S&amp;P&rsquo;s peak-to-trough window.
+            Account cash and money-market positions keep their value.
             Option-income funds&rsquo; income moves with their price and the premium change; CEF distributions and other
             dividends follow the two change assumptions.
           </p>

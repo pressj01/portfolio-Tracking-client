@@ -65850,7 +65850,7 @@ def distribution_health_report():
                     c = float(p["close"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                if c > 0 and d <= end:
+                if math.isfinite(c) and c > 0 and d <= end:
                     prices[d] = c
             result = dh.assess_fund(f["kind"], analysis, prices, cef_map.get(ticker))
         except Exception:
@@ -65878,8 +65878,10 @@ _stress_price_cache = {}  # {tuple(symbols): (timestamp, DataFrame)}
 
 
 def _stress_closes(tickers):
-    """Daily split-adjusted closes (no dividend adjustment) per held ticker,
-    plus SPY, from each ticker's full history; cached for 6 hours."""
+    """Full split-adjusted close history for holdings, NAV references and SPY.
+
+    Closes exclude dividends and are cached for 6 hours.
+    """
     symbols = {t: _yahoo_symbol_for_ticker(t) for t in tickers}
     wanted = sorted(set(symbols.values()) | {"SPY"})
     key = tuple(wanted)
@@ -65908,39 +65910,61 @@ def stress_test_report():
     if scenario_id not in ss.SCENARIOS:
         return jsonify(error=f"Unknown scenario: {scenario_id}"), 400
 
-    _, pids = get_profile_filter()
+    is_aggregate, pids = get_profile_filter()
     marks = ",".join("?" for _ in pids)
     conn = get_connection()
     try:
         held = [dict(r) for r in conn.execute(
             f"""SELECT UPPER(ticker) AS ticker, MAX(description) AS description,
+                       MAX(classification_type) AS classification_type,
                        SUM(current_value) AS value, SUM(estim_payment_per_year) AS annual_income
                 FROM all_account_info
                 WHERE profile_id IN ({marks}) AND quantity > 0 AND ticker IS NOT NULL
                 GROUP BY UPPER(ticker)""", pids)]
+        cash_ids = _cash_profile_ids_for_read(conn, is_aggregate, pids)
+        cash_marks = ",".join("?" for _ in cash_ids)
+        cash = conn.execute(
+            f"SELECT COALESCE(SUM(cash_value), 0) FROM profiles WHERE id IN ({cash_marks})", cash_ids,
+        ).fetchone()[0]
     finally:
         conn.close()
     held = [h for h in held if h["ticker"]]
-    if not held:
+    if not held and not cash:
         return jsonify(scenarios=ss.scenario_list(), holdings=[], totals=None,
-                       message="No holdings in this portfolio.")
+                       message="No holdings or cash in this portfolio.")
 
     try:
-        cef_map = _cef_row_map()
+        cef_map = _cef_row_map() if held else {}
         holdings = []
+        tickers = set()
         for h in held:
-            try:
-                kind = _classify_fund_kind(h["ticker"], {}, h.get("description") or "", cef_universe=cef_map)
-            except Exception:
-                kind = "other"
-            holdings.append({"ticker": h["ticker"], "name": h.get("description"), "kind": kind,
-                             "value": h.get("value") or 0, "annual_income": h.get("annual_income") or 0})
-        close, symbols = _stress_closes([h["ticker"] for h in holdings])
-        cols = {t: close[sym] for t, sym in symbols.items() if sym in close}
-        if "SPY" in close:
-            cols["SPY"] = close["SPY"]
-        by_ticker = pd.DataFrame(cols, index=close.index)
-        result = ss.run_scenario(holdings, by_ticker, scenario_id, body.get("assumptions"))
+            ticker = h["ticker"]
+            kind = "cash" if _is_money_market_holding(h) else "other"
+            if kind != "cash":
+                tickers.add(ticker)
+                try:
+                    kind = _classify_fund_kind(ticker, {}, h.get("description") or "", cef_universe=cef_map)
+                except Exception:
+                    pass
+            holding = {"ticker": ticker, "name": h.get("description"), "kind": kind,
+                       "value": h.get("value") or 0, "annual_income": h.get("annual_income") or 0}
+            registered = NAV_REFERENCE_REGISTRY.get(ticker, {}) if kind == "option_income" else {}
+            legs = registered.get("automatic_legs") or []
+            if legs and all(leg["symbol"] != ticker for leg in legs):
+                holding["reference"] = {
+                    "label": registered["automatic_label"], "legs": legs,
+                    "covered_call": (registered.get("screen_strategy") or {}).get("kind") == "covered_call",
+                }
+                tickers.update(leg["symbol"] for leg in legs)
+            holdings.append(holding)
+        by_ticker = pd.DataFrame()
+        if tickers or ss.SCENARIOS[scenario_id]["start"]:
+            close, symbols = _stress_closes(sorted(tickers))
+            cols = {t: close[sym] for t, sym in symbols.items() if sym in close}
+            if "SPY" in close:
+                cols["SPY"] = close["SPY"]
+            by_ticker = pd.DataFrame(cols, index=close.index)
+        result = ss.run_scenario(holdings, by_ticker, scenario_id, body.get("assumptions"), cash=cash)
     except ValueError as e:
         return jsonify(error=str(e)), 422
     except Exception as e:

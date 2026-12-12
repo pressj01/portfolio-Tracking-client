@@ -117,40 +117,52 @@ def cut_summary(events, last_day, months=24):
 
 
 # --------------------------------------------------------------------------
-# Total return vs distributions (price-based, for ETFs)
+# Total return vs distributions on market prices
 # --------------------------------------------------------------------------
 def price_window_returns(prices, events, last_day, years):
-    """Annualized total return, price change and distribution yield, in %.
+    """Total return, price change and distribution yield, in %.
 
     prices: {date: close}. events: payout events with date, amount and the
-    pre-ex-date close. Distributions are reinvested at that close. The
-    distribution yield is the window's payouts per year over the starting
-    price, so it is directly comparable with the total return.
+    pre-ex-date close. Distributions are reinvested at that close. Full-year
+    windows are annualized. ``years=None`` measures the actual returns and
+    payouts from the first close when there is less than a year of trading.
     """
     if not prices or last_day is None:
         return None
-    start_target = last_day - timedelta(days=round(365.25 * years))
     days = sorted(d for d in prices if d <= last_day)
-    before = [d for d in days if d <= start_target]
-    if not before or (start_target - before[-1]).days > 10:
-        return None  # not enough history for this window
-    d0 = before[-1]
-    p0, p1 = prices[d0], prices[days[-1]]
+    if len(days) < 2:
+        return None
+    end = days[-1]
+    if years is None:
+        d0 = days[0]
+        if (end - d0).days >= 365:
+            return None
+    else:
+        start_target = last_day - timedelta(days=round(365.25 * years))
+        before = [d for d in days if d <= start_target]
+        if not before or (start_target - before[-1]).days > 10:
+            return None  # not enough history for this window
+        d0 = before[-1]
+    p0, p1 = prices[d0], prices[end]
     if not p0 or not p1:
         return None
     units = 1.0
     paid = 0.0
     for e in events or []:
         d = _day(e["date"])
-        if d is None or not (d0 < d <= last_day):
+        if d is None or not (d0 < d <= end):
             continue
         paid += e["amount"]
         close = e.get("close") or p0
         units *= 1 + e["amount"] / close
     total = units * p1 / p0
-    span = max((days[-1] - d0).days / 365.25, 1e-9)
+    span_days = (end - d0).days
+    if years is None and paid <= 0:
+        return None
+    span = span_days / 365.25 if years is not None else 1
     return {
         "years": years,
+        "start": d0.isoformat(), "end": end.isoformat(), "days": span_days,
         "total_return": (total ** (1 / span) - 1) * 100,
         "price_change": ((p1 / p0) ** (1 / span) - 1) * 100,
         "distribution_yield": paid / span / p0 * 100,
@@ -185,7 +197,7 @@ def assess_fund(kind, analysis, market_prices=None, cef_row=None):
 
     kind:          "cef" or "option_income"
     analysis:      distribution_analysis.analyze_distribution_market output
-    market_prices: {date: close} from the same market history (ETFs)
+    market_prices: {date: close} from the same market history
     cef_row:       CEF Connect normalized row (CEFs)
     """
     out = {"kind": kind, "status": "unknown", "reasons": []}
@@ -232,26 +244,36 @@ def assess_fund(kind, analysis, market_prices=None, cef_row=None):
             if r:
                 windows.append(_window(label, "price", r["total_return"], r["distribution_yield"],
                                        r["price_change"]))
+    if not any(w["coverage"] is not None for w in windows):
+        r = price_window_returns(market_prices, events, last_day, None)
+        if r:
+            windows.append({
+                **_window("Since first close", "price", r["total_return"], r["distribution_yield"], r["price_change"]),
+                "start": r["start"], "end": r["end"], "days": r["days"],
+            })
     out["windows"] = windows
 
     # Status: the longest window decides coverage; the payout record and,
     # for CEFs, UNII add reasons and can raise the level.
     reasons = []
     level = 0  # 0 covered, 1 watch, 2 uncovered
-    primary = windows[-1] if windows else None
-    if primary and primary["coverage"] is not None:
+    primary = next((w for w in reversed(windows) if w["coverage"] is not None), None)
+    if primary:
         cov = primary["coverage"]
+        period = primary["label"]
+        if "days" in primary:
+            days = primary["days"]
+            period += f" ({days} {'day' if days == 1 else 'days'})"
+        share = f"{max(cov, 0):.0%}"
         if cov < UNCOVERED_BELOW:
             level = 2
-            reasons.append(f"{primary['label']} total return covered {max(cov, 0) * 100:.0f}% of the payout")
         elif cov < COVERED_AT:
             level = 1
-            reasons.append(f"{primary['label']} total return covered {cov * 100:.0f}% of the payout")
-        else:
-            reasons.append(f"{primary['label']} total return covered the payout ({cov * 100:.0f}%)")
-    if len(windows) > 1 and windows[0]["coverage"] is not None and windows[0]["coverage"] < COVERED_AT \
-            and level < 2:
-        reasons.append(f"Last year's total return covered {max(windows[0]['coverage'], 0) * 100:.0f}%")
+        result = f"{share} of the payout" if level else f"the payout ({share})"
+        reasons.append(f"{period} total return covered {result}")
+    year = next((w for w in windows if w["label"] == "1Y"), None)
+    if year and year is not primary and year["coverage"] is not None and year["coverage"] < COVERED_AT and level < 2:
+        reasons.append(f"Last year's total return covered {max(year['coverage'], 0) * 100:.0f}%")
         level = max(level, 1)
     ttm = out["ttm_change"]
     if ttm is not None and ttm <= TTM_CUT_SEVERE:

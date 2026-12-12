@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -82,7 +83,8 @@ class ScenarioTests(unittest.TestCase):
         self.assertAlmostEqual(self.rows["TINY"]["shock_pct"], -50.0, delta=0.1)
         self.assertEqual(self.rows["BOND"]["source"], "no_data")
         self.assertEqual(self.rows["BOND"]["shock_pct"], 0.0)
-        self.assertEqual(self.out["sources"], {"own_history": 1, "beta": 1, "assumed_beta": 1, "no_data": 1})
+        self.assertEqual(self.out["sources"], {"own_history": 1, "beta": 1, "reference_history": 0,
+                                               "reference_beta": 0, "assumed_beta": 1, "cash": 0, "no_data": 1})
 
     def test_income_rules_by_kind(self):
         self.assertAlmostEqual(self.rows["OLD"]["income_after"], 24.0)       # dividends -20%
@@ -109,6 +111,39 @@ class ScenarioTests(unittest.TestCase):
     def test_unknown_scenario(self):
         with self.assertRaises(ValueError):
             ss.run_scenario(HOLDINGS, _closes(), "nope")
+
+    def test_young_option_fund_uses_reference_history_then_beta(self):
+        young = {**HOLDINGS[2], "kind": "option_income", "reference": {
+            "label": "OLD", "legs": [{"symbol": "OLD", "weight": 1}], "covered_call": True,
+        }}
+        historical = ss.run_scenario([young], _closes(), "gfc")["holdings"][0]
+        self.assertEqual((historical["source"], historical["reference"]), ("reference_history", "OLD"))
+        self.assertEqual(historical["shock_pct"], -30.0)
+        self.assertEqual(historical["income_after"], 42.0)  # 40 x 70% x 150%
+
+        rise = ss.run_scenario([young], _closes(), "custom", {"market_move": 20})["holdings"][0]
+        self.assertEqual(rise["source"], "reference_beta")
+        self.assertEqual(rise["beta"], 1.0)
+        self.assertEqual(rise["upside_capture_pct"], 60.0)
+        self.assertEqual(rise["shock_pct"], 12.0)
+
+        mature = {**young, "ticker": "NEW"}
+        row = ss.run_scenario([mature], _closes(), "gfc")["holdings"][0]
+        self.assertEqual(row["source"], "beta")
+        missing_reference = _closes().drop(columns="OLD")
+        row = ss.run_scenario([young], missing_reference, "gfc")["holdings"][0]
+        self.assertEqual(row["source"], "assumed_beta")
+
+    def test_reference_basket_uses_weights_and_requires_all_legs(self):
+        young = {**HOLDINGS[2], "kind": "option_income", "reference": {
+            "label": "Half SPY, half OLD", "legs": [{"symbol": "SPY", "weight": 0.5}, {"symbol": "OLD", "weight": 0.5}],
+        }}
+        closes = _closes()
+        row = ss.run_scenario([young], closes, "gfc")["holdings"][0]
+        self.assertEqual(row["source"], "reference_history")
+        self.assertAlmostEqual(row["shock_pct"], -41.0, delta=0.5)
+        row = ss.run_scenario([young], closes.drop(columns="OLD"), "gfc")["holdings"][0]
+        self.assertEqual(row["source"], "assumed_beta")
 
 
 class EndpointTests(unittest.TestCase):
@@ -167,6 +202,54 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in data["scenarios"]], list(ss.SCENARIOS))
         bad = self.client.post("/api/stress-test", json={"scenario": "nope"})
         self.assertEqual(bad.status_code, 400)
+
+    def test_owner_stress_includes_source_cash_and_batches_nav_reference_prices(self):
+        with closing(self._conn()) as conn, conn:
+            conn.execute("UPDATE profiles SET owner_active = 1, cash_value = 9000 WHERE id = 1")
+            conn.executemany("INSERT INTO profiles (id, name, include_in_owner, cash_value) VALUES (?, ?, ?, ?)",
+                             [(2, "Source A", 1, 600), (3, "Source B", 1, -100), (4, "Other", 0, 2000)])
+            conn.executemany("""INSERT INTO all_account_info (ticker, profile_id, description, quantity,
+                                current_value, estim_payment_per_year) VALUES (?, 1, ?, 10, ?, ?)""",
+                             [("TINY", "Made Up Option Income ETF", 1000, 100), ("SPAXX", "Sweep", 500, 25)])
+        closes = _closes().drop(columns="NEW").rename(columns={"OLD": "UNDERLYING"})
+        closes["OLD"] = closes["UNDERLYING"]
+        raw = closes.copy()
+        raw.columns = pd.MultiIndex.from_product([["Close"], raw.columns])
+        registry = {"TINY": {"automatic_label": "Underlying", "automatic_legs": [{"symbol": "UNDERLYING", "weight": 1}],
+                             "screen_strategy": {"kind": "covered_call"}}}
+        with patch.object(self.app, "NAV_REFERENCE_REGISTRY", registry), \
+             patch.object(self.app, "_chunked_yf_download", return_value=raw) as dl, \
+             patch.object(self.app, "_cef_row_map", return_value={}), \
+             patch.object(self.app, "_classify_fund_kind", side_effect=lambda t, *a, **kw: "option_income" if t == "TINY" else "other"), \
+             patch.object(self.app, "_yahoo_symbol_for_ticker", side_effect=lambda t: t):
+            resp = self.client.post("/api/stress-test?profile_id=1", json={"scenario": "gfc"})
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True)[:300])
+        self.assertEqual(dl.call_args.args[0], ["NEW", "OLD", "SPY", "TINY", "UNDERLYING"])
+        data = resp.get_json()
+        rows = {r["ticker"]: r for r in data["holdings"]}
+        self.assertEqual(rows["TINY"]["source"], "reference_history")
+        self.assertEqual(rows["TINY"]["shock_pct"], -30.0)
+        self.assertEqual(rows["SPAXX"]["source"], "cash")
+        self.assertEqual((rows["SPAXX"]["value_after"], rows["SPAXX"]["income_after"]), (500.0, 25.0))
+        self.assertEqual(data["totals"]["cash"], 500.0)
+        self.assertEqual(data["totals"]["value"], 4000.0)
+        self.assertEqual(data["totals"]["value_after"], 3400.0)
+        self.assertEqual(data["totals"]["value_change_pct"], -15.0)
+
+    def test_cash_only_aggregate_needs_no_prices_for_custom_move(self):
+        with closing(self._conn()) as conn, conn:
+            conn.executemany("INSERT INTO profiles (id, name, cash_value) VALUES (?, ?, ?)",
+                             [(2, "Source A", 300), (3, "Source B", 200)])
+        with patch.object(self.app, "get_profile_filter", return_value=(True, [2, 3])), \
+             patch.object(self.app, "_chunked_yf_download") as dl:
+            resp = self.client.post("/api/stress-test", json={"scenario": "custom"})
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True)[:300])
+        dl.assert_not_called()
+        data = resp.get_json()
+        self.assertEqual(data["holdings"], [])
+        self.assertEqual(data["totals"]["value"], 500.0)
+        self.assertEqual(data["totals"]["value_after"], 500.0)
+        self.assertEqual(data["totals"]["value_change_pct"], 0.0)
 
 
 if __name__ == "__main__":

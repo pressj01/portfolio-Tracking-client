@@ -20,8 +20,8 @@ const KIND_LABEL = { cef: 'CEF', option_income: 'Option income' }
 const STATUS_RANK = { uncovered: 0, watch: 1, covered: 2, unknown: 3 }
 const windowOf = (f, long) => {
   const ws = f.windows || []
-  if (long) return ws.length > 1 ? ws[ws.length - 1] : null
-  return ws.find(w => w.label === '1Y') || null
+  if (long) return ws.find(w => w.label === '5Y' || w.label === '3Y')
+  return ws.find(w => w.days != null) || ws.find(w => w.label === '1Y')
 }
 
 // Columns for the shared Distributions table sorting (useTableSort +
@@ -32,7 +32,7 @@ const COLUMNS = [
   { key: 'status', label: 'Status', type: 'number', text: true, value: f => STATUS_RANK[f.status] ?? 4, tip: 'Worst first when ascending.' },
   { key: 'yield', label: 'Yield', type: 'number', value: f => f.ttm_yield, tip: 'Trailing-12-month distributions over the current price.' },
   { key: 'payout', label: 'Payout change', type: 'number', value: f => f.ttm_change, tip: 'Payout per share, last 12 months vs the 12 before, and the cut record.' },
-  { key: 'cov1', label: '1Y coverage', type: 'number', value: f => windowOf(f, false)?.coverage, tip: "Last year's total return as a share of last year's distributions." },
+  { key: 'cov1', label: 'Recent coverage', type: 'number', value: f => windowOf(f, false)?.coverage, tip: 'Total return as a share of distributions over the past year or since the first close for newer funds.' },
   { key: 'covLong', label: 'Long-run coverage', type: 'number', value: f => windowOf(f, true)?.coverage, tip: 'The same over the longest window available (3 or 5 years, annualized).' },
   // Its sort value comes from the field picked in the header (CEF_SORT_FIELDS).
   { key: 'cef', label: 'CEF details', type: 'number', text: true, value: f => f.cef?.premium_discount },
@@ -53,15 +53,18 @@ const plainPct = (v, digits = 1) => (v == null ? '—' : `${Number(v).toFixed(di
 function CoverageCell({ w }) {
   if (!w || w.coverage == null) return <span style={{ color: 'var(--text-muted)' }}>—</span>
   const color = w.coverage >= 1 ? 'var(--p-4caf50)' : w.coverage >= 0.5 ? 'var(--p-ff9800)' : 'var(--neg-2)'
+  const short = w.days != null
+  const period = short ? ' over this window' : ' a year'
   const title = [
-    `${w.label} on ${w.source === 'nav' ? 'NAV (CEF Connect)' : 'price, distributions reinvested'}`,
-    `Total return ${pct(w.total_return)} a year vs distributions ${plainPct(w.distribution_yield)} a year`,
-    w.price_change != null ? `Price change ${pct(w.price_change)} a year` : null,
-    `Paid from capital (est.): ${plainPct(w.paid_from_capital)} a year`,
+    `${short ? `${w.start} to ${w.end}` : w.label} on ${w.source === 'nav' ? 'NAV (CEF Connect)' : 'price, distributions reinvested'}`,
+    `Total return ${pct(w.total_return)} vs distributions ${plainPct(w.distribution_yield)}${period}`,
+    w.price_change != null ? `Price change ${pct(w.price_change)}${period}` : null,
+    `Estimated capital shortfall ${plainPct(w.paid_from_capital)}${period}`,
   ].filter(Boolean).join('\n')
   return (
     <span title={title}>
       <strong style={{ color }}>{(Math.max(w.coverage, 0) * 100).toFixed(0)}%</strong>
+      {short && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{w.label} · {w.days} {w.days === 1 ? 'day' : 'days'}</div>}
       {w.paid_from_capital > 0 && (
         <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{plainPct(w.paid_from_capital)} from capital</div>
       )}
@@ -126,7 +129,7 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
       )}
       <p className="dist-note" style={{ margin: '0 0 0.75rem', maxWidth: 980 }}>
         For each option-income fund and closed-end fund you hold: is the distribution being earned, or paid out of the
-        fund&rsquo;s capital? Coverage compares total return with the distributions over the same years: at 100% or
+        fund&rsquo;s capital? Coverage compares total return with the distributions over the same period. At 100% or
         more the fund earned its payout; below that, the gap came out of capital and shows up as a falling price or NAV.
       </p>
 
@@ -190,8 +193,8 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
                 <tbody>
                   {funds.map(f => {
                     const st = STATUS[f.status] || STATUS.unknown
-                    const w1 = (f.windows || []).find(w => w.label === '1Y')
-                    const wl = (f.windows || []).length > 1 ? f.windows[f.windows.length - 1] : null
+                    const recent = windowOf(f, false)
+                    const long = windowOf(f, true)
                     const c = f.cef
                     return (
                       <tr key={f.ticker}>
@@ -205,10 +208,10 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
                           {f.frequency && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{f.frequency}</div>}
                         </td>
                         <td style={td}><PayoutCell f={f} /></td>
-                        <td style={td}><CoverageCell w={w1} /></td>
+                        <td style={td}><CoverageCell w={recent} /></td>
                         <td style={td}>
-                          <CoverageCell w={wl} />
-                          {wl && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{wl.label}</div>}
+                          <CoverageCell w={long} />
+                          {long && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{long.label}</div>}
                         </td>
                         <td className="dist-left" style={{ ...td, fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                           {c ? (
@@ -235,10 +238,9 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
             </div>
           )}
           <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.6rem', maxWidth: 980, lineHeight: 1.5 }}>
-            CEFs are measured on NAV from CEF Connect; option-income ETFs on price with distributions reinvested (an ETF&rsquo;s
-            price tracks its NAV closely). &ldquo;From capital&rdquo; is an estimate: the part of the payout that total return didn&rsquo;t
-            cover. Issuers&rsquo; return-of-capital notices aren&rsquo;t loaded, and ROC from a tax point of view can differ. A bad
-            year for markets makes most funds look uncovered over 1 year, so weigh the long-run column more.
+            CEFs use NAV from CEF Connect when available. Option-income ETFs and funds assessed since their first close use market
+            prices with distributions reinvested. Short windows show the return and payouts for the days shown, without annualizing.
+            &ldquo;From capital&rdquo; estimates the gap between payouts and total return. Tax treatment can differ.
           </p>
         </>
       )}

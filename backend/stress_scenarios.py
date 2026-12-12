@@ -7,9 +7,10 @@ Value. Each holding gets the price change it actually had over the
 scenario's S&P 500 peak-to-trough window when it traded through it ("own
 history"). Holdings that didn't exist then get their beta to SPY times the
 S&P move over the same window ("beta x S&P"); beta comes from the last three
-years of weekly returns. With too little history to measure a beta, 1.0 is
-assumed and the row says so; with no price data at all (bonds held by CUSIP,
-sweep funds) the holding is left unchanged and flagged.
+years of weekly returns. With too little fund history, an option-income fund
+can use its NAV reference's window move or beta. Remaining holdings with
+prices assume beta 1. Cash, money-market funds and unpriced holdings keep
+their value.
 
 Income. Three editable assumptions, with defaults per scenario that are
 judgement calls, not measurements:
@@ -28,6 +29,8 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+
+from nav_price_screen import reference_price_index
 
 SCENARIOS = {
     "gfc": {
@@ -57,6 +60,10 @@ BETA_YEARS = 3
 MIN_BETA_WEEKS = 52
 BETA_CLIP = (-1.0, 3.0)
 EDGE_DAYS = 7  # a close this close to a window edge still counts as "traded then"
+# Approximate the upside sold through calls. The price-only shock does not
+# assume that the fund retains any premium to cushion a loss.
+COVERED_CALL_UPSIDE_CAPTURE = 0.60
+SOURCE_KEYS = ("own_history", "beta", "reference_history", "reference_beta", "assumed_beta", "cash", "no_data")
 
 
 def _close_on(series, day, before=True):
@@ -115,12 +122,65 @@ def resolve_assumptions(scenario_id, overrides=None):
     return base
 
 
-def run_scenario(holdings, closes, scenario_id, overrides=None, market="SPY"):
+def _reference_closes(reference, closes):
+    legs = reference["legs"]
+    if any(leg["symbol"] not in closes for leg in legs):
+        return None
+    if len(legs) == 1 and legs[0]["weight"] == 1:
+        return closes[legs[0]["symbol"]]
+    symbols = [leg["symbol"] for leg in legs]
+    shared = closes[symbols].where(closes[symbols] > 0).dropna()
+    if shared.empty:
+        return None
+    shared.index = shared.index.date
+    index = reference_price_index(reference, shared.index[0], shared.index[-1],
+                                  lambda symbol, _first, _last: shared[symbol].to_dict())
+    if index is None:
+        return None
+    series = pd.Series(index, dtype=float)
+    series.index = pd.to_datetime(series.index)
+    return series
+
+
+def _holding_shock(holding, closes, market, scenario, market_move):
+    """Return the price shock, its source, and any beta used to estimate it."""
+    ticker = holding["ticker"]
+    if holding.get("kind") == "cash":
+        return 0.0, "cash", None
+    s = closes[ticker] if ticker in closes else None
+    start, end = scenario["start"], scenario["end"]
+    own = window_move(s, start, end) if start else None
+    if own is not None:
+        return own, "own_history", None
+    beta = beta_to_market(s, market)
+    if beta is not None:
+        return beta * market_move, "beta", beta
+    reference = holding.get("reference")
+    if reference:
+        prices = _reference_closes(reference, closes)
+        move = window_move(prices, start, end) if start else None
+        source = "reference_history"
+        if move is None:
+            beta = beta_to_market(prices, market)
+            if beta is not None:
+                move, source = beta * market_move, "reference_beta"
+        if move is not None:
+            if reference.get("covered_call") and move > 0:
+                move *= COVERED_CALL_UPSIDE_CAPTURE
+            return move, source, beta
+    if s is None or s.dropna().empty:
+        return 0.0, "no_data", None
+    return market_move, "assumed_beta", 1.0
+
+
+def run_scenario(holdings, closes, scenario_id, overrides=None, market="SPY", *, cash=0):
     """Value and income after the scenario, per holding and in total.
 
     holdings: [{ticker, kind, value, annual_income, name?}], kind one of
-              cef / option_income / etf / other.
-    closes:   DataFrame of daily closes, one column per ticker plus ``market``.
+              cef / option_income / etf / other / cash. Option-income funds
+              may include a NAV reference with labeled, weighted legs.
+    closes:   DataFrame of daily closes for holdings, references and ``market``.
+    cash:     Account cash balance, separate from positions held in sweep funds.
     """
     if scenario_id not in SCENARIOS:
         raise ValueError(f"Unknown scenario: {scenario_id}")
@@ -137,45 +197,36 @@ def run_scenario(holdings, closes, scenario_id, overrides=None, market="SPY"):
 
     rows = []
     for h in holdings:
-        t = h["ticker"]
-        s = closes[t] if t in closes else None
-        own = window_move(s, sc["start"], sc["end"]) if sc["start"] else None
-        beta = None
-        if own is not None:
-            shock, source = own, "own_history"
-        elif s is None or s.dropna().empty:
-            # No price data at all (a bond held by CUSIP, a sweep fund): left
-            # unchanged rather than assumed to fall with stocks.
-            shock, source = 0.0, "no_data"
-        else:
-            beta = beta_to_market(s, mkt)
-            if beta is None:
-                beta, source = 1.0, "assumed_beta"
-            else:
-                source = "beta"
-            shock = beta * market_move
+        shock, source, beta = _holding_shock(h, closes, mkt, sc, market_move)
         shock = max(shock, -100.0)
         value = float(h.get("value") or 0)
         income = float(h.get("annual_income") or 0)
         kind = h.get("kind") or "other"
-        if source == "no_data":
-            factor = 1.0  # bonds and sweep funds: coupons and interest aren't cut
+        if source in ("cash", "no_data"):
+            factor = 1.0  # coupons and sweep interest stay flat
         elif kind == "option_income":
             factor = (1 + shock / 100) * (1 + a["option_premium_change"] / 100)
         elif kind == "cef":
             factor = 1 + a["cef_distribution_change"] / 100
         else:
             factor = 1 + a["dividend_change"] / 100
-        rows.append({
-            "ticker": t, "name": h.get("name"), "kind": kind,
+        row = {
+            "ticker": h["ticker"], "name": h.get("name"), "kind": kind,
             "value": round(value, 2), "value_after": round(value * (1 + shock / 100), 2),
             "shock_pct": round(shock, 1), "source": source,
             "beta": round(beta, 2) if beta is not None else None,
             "annual_income": round(income, 2), "income_after": round(max(income * factor, 0.0), 2),
-        })
+        }
+        if source in ("reference_history", "reference_beta"):
+            reference = h["reference"]
+            row["reference"] = reference["label"]
+            if reference.get("covered_call"):
+                row["upside_capture_pct"] = COVERED_CALL_UPSIDE_CAPTURE * 100
+        rows.append(row)
 
-    v0 = sum(r["value"] for r in rows)
-    v1 = sum(r["value_after"] for r in rows)
+    cash = round(float(cash or 0), 2)
+    v0 = sum(r["value"] for r in rows) + cash
+    v1 = sum(r["value_after"] for r in rows) + cash
     i0 = sum(r["annual_income"] for r in rows)
     i1 = sum(r["income_after"] for r in rows)
     rows.sort(key=lambda r: r["value_after"] - r["value"])
@@ -185,12 +236,12 @@ def run_scenario(holdings, closes, scenario_id, overrides=None, market="SPY"):
         "market_move": round(market_move, 1),
         "totals": {
             "value": round(v0, 2), "value_after": round(v1, 2),
+            "cash": cash,
             "value_change_pct": round((v1 / v0 - 1) * 100, 1) if v0 else None,
             "income": round(i0, 2), "income_after": round(i1, 2),
             "income_change_pct": round((i1 / i0 - 1) * 100, 1) if i0 else None,
         },
-        "sources": {k: sum(1 for r in rows if r["source"] == k)
-                    for k in ("own_history", "beta", "assumed_beta", "no_data")},
+        "sources": {k: sum(1 for r in rows if r["source"] == k) for k in SOURCE_KEYS},
         "holdings": rows,
     }
 
