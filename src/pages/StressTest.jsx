@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { formatMoney } from '../utils/money'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 
-// Stress Test: portfolio value and income if a past crash (or a market move
-// you choose) happened again. Backed by POST /api/stress-test
-// (backend/stress_scenarios.py).
+// Stress Test tab of the Diversification page: portfolio value and income if a
+// past crash (or a market move you choose) happened again. Backed by
+// POST /api/stress-test (backend/stress_scenarios.py). The page supplies the
+// title and intro.
 
 const ASSUMPTION_LABELS = {
   market_move: { label: 'S&P 500 move', hint: 'The market fall (or rise) to apply, in %' },
@@ -62,21 +63,19 @@ export default function StressTest() {
 
   const pick = id => { setScenario(id); setAssumptions(null); run(id) }
   const t = result?.totals
-  const th = { textAlign: 'left', padding: '6px 8px', color: 'var(--text-dim-2)', fontWeight: 600, fontSize: '0.75rem', whiteSpace: 'nowrap', position: 'static', background: 'transparent' }
+  // Header cells stick to the top of the table's own scroll area.
+  const th = {
+    textAlign: 'left', padding: '6px 8px', color: 'var(--text-dim-2)', fontWeight: 600, fontSize: '0.75rem',
+    whiteSpace: 'nowrap', position: 'sticky', top: 0, zIndex: 2, background: 'var(--surface-sunken, var(--surface))',
+    borderBottom: '1px solid var(--grid-line)',
+  }
   const td = { padding: '5px 8px', fontSize: '0.8rem' }
   const num = { ...td, textAlign: 'right', whiteSpace: 'nowrap' }
   const inputStyle = { width: 80, background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 4, padding: '3px 6px' }
 
   return (
-    <div className="page" style={{ padding: '1rem' }}>
-      <h1 style={{ color: 'var(--accent)', margin: '0 0 0.25rem' }}>Stress Test</h1>
-      <p style={{ color: 'var(--text-dim)', margin: '0 0 0.75rem', fontSize: '0.85rem', maxWidth: 980 }}>
-        What would this portfolio be worth, and what would it pay, if a past crash happened again? Each holding gets the
-        price change it actually had over the S&amp;P 500&rsquo;s peak-to-trough fall, or its beta times that fall if it
-        didn&rsquo;t trade then. Income follows the assumptions below, which you can change.
-      </p>
+    <div className="stress-test">
       <NotFinancialAdviceNotice />
-
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', margin: '0.75rem 0' }}>
         {(scenarios.length ? scenarios : [{ id: 'gfc', label: '2007–09 financial crisis' }]).map(s => (
           <button key={s.id} type="button" className={`btn ${scenario === s.id ? 'btn-primary' : 'btn-secondary'}`}
@@ -138,8 +137,8 @@ export default function StressTest() {
             {' '}— hover a source for what it means. Cash balances are not included.
           </div>
 
-          <div className="card" style={{ padding: '0.5rem', overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <div className="sticky-table-wrap" style={{ maxHeight: 'calc(100vh - 260px)' }}>
+            <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
                   <th style={th}>Holding</th>

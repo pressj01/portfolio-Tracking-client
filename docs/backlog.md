@@ -45,8 +45,9 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
   discount/UNII/managed distribution, status and income by status. Still
   estimated: return of capital (Section 19 notices aren't loaded).
 
-- [x] **Drawdown and implied-volatility stress scenarios.** Done: Analysis →
-  Portfolio Diagnostics → Stress Test (`backend/stress_scenarios.py`,
+- [x] **Drawdown and implied-volatility stress scenarios.** Done: the Stress
+  Test tab of Analysis → Portfolio Diagnostics → Diversification
+  (`backend/stress_scenarios.py`,
   `POST /api/stress-test`). Replays 2007–09, 2020 and 2022 (own history, or
   beta × S&P), or a custom move; income via editable dividend, CEF and
   option-premium assumptions. Not done: cash balances, and a path-based

@@ -4,6 +4,7 @@ import { useProfileFetch } from '../context/ProfileContext'
 import { useTheme } from '../context/ThemeContext'
 import ThemedPlot from '../components/ThemedPlot'
 import SectorExposurePanel from '../components/SectorExposurePanel'
+import StressTest from './StressTest'
 import { formatMoney } from '../utils/money'
 import LotSortHeader from '../components/LotSortHeader'
 import useTableSort from '../utils/useTableSort'
@@ -301,6 +302,12 @@ export default function Diversification({ initialTab = 'holdings' }) {
             to the companies underneath — three S&amp;P funds then become one NVDA slice
             rather than three fund slices.
           </>
+        ) : tab === 'stress' ? (
+          <>
+            What would these holdings be worth, and what would they pay, if a past crash happened again? Each
+            holding gets the price change it actually had over the S&amp;P 500&rsquo;s peak-to-trough fall, or its
+            beta times that fall if it didn&rsquo;t trade then. Income follows the assumptions below, which you can change.
+          </>
         ) : (
           <>
             The same look-through, folded up to the eleven sectors. Every weight names the
@@ -311,7 +318,7 @@ export default function Diversification({ initialTab = 'holdings' }) {
       </p>
 
       <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '1rem' }}>
-        {[['holdings', 'Holdings'], ['sectors', 'Sectors']].map(([key, label]) => (
+        {[['holdings', 'Holdings'], ['sectors', 'Sectors'], ['stress', 'Stress Test']].map(([key, label]) => (
           <button
             key={key}
             className={`btn btn-sm ${tab === key ? 'btn-active' : ''}`}
@@ -324,6 +331,7 @@ export default function Diversification({ initialTab = 'holdings' }) {
       </div>
 
       {tab === 'sectors' && <SectorExposurePanel />}
+      {tab === 'stress' && <StressTest />}
 
       {tab === 'holdings' && (
         <>

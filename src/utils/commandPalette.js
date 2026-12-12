@@ -28,6 +28,7 @@ const PAGE_KEYWORDS = {
   'dividend-calendar': ['div calendar', 'pay date'],
   dividends: ['yield', 'safety', 'payout'],
   distributions: ['distribution health', 'coverage', 'return of capital', 'roc', 'analyzer', 'drip ledger', 'income floor'],
+  diversification: ['stress test', 'crash', 'drawdown', 'scenario', 'x-ray', 'look-through'],
   'dividend-history': ['history', 'paid'],
   'dividend-compare': ['compare dividends'],
   'retirement-readiness': ['cover my life', 'retirement'],

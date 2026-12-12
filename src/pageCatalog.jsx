@@ -38,7 +38,6 @@ import NavErosionPortfolio from './pages/NavErosionPortfolio'
 import DripScore from './pages/DripScore'
 import PortfolioIncomeSim from './pages/PortfolioIncomeSim'
 import Correlation from './pages/Correlation'
-import StressTest from './pages/StressTest'
 import Analytics from './pages/Analytics'
 import PortfolioBuilder from './pages/PortfolioBuilder'
 import DistributionCompare from './pages/DistributionCompare'
@@ -183,7 +182,6 @@ export const PAGE_GROUPS = [
       { path: '/diversification/sectors', label: 'Sector Exposure', element: <Diversification key="sectors" initialTab="sectors" /> },
       { path: '/fund-definitions', label: 'Fund Definitions', element: <FundDefinitions /> },
       { path: '/correlation', label: 'Correlation Matrix', element: <Correlation /> },
-      { path: '/stress-test', label: 'Stress Test', element: <StressTest /> },
       { path: '/consolidation', label: 'Consolidation Analysis', element: <ConsolidationAnalysis /> },
       { path: '/macro-dashboard', label: 'Macro Regime Dashboard', element: <MacroRegimeDashboard /> },
       { path: '/growth-income-freedom', label: 'Growth & Income Freedom', element: <GrowthIncomeFreedom /> },

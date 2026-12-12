@@ -127,7 +127,6 @@ const GROUPS = [
       { id: 'diversification', label: 'Diversification' },
       { id: 'fund-definitions', label: 'Fund Definitions' },
       { id: 'correlation', label: 'Correlation Matrix' },
-      { id: 'stress-test', label: 'Stress Test' },
       { id: 'consolidation', label: 'Consolidation Analysis' },
       { id: 'macro-dashboard', label: 'Macro Regime Dashboard' },
       { id: 'risk-consensus', label: 'Risk Consensus' },
@@ -5949,6 +5948,8 @@ function DiversificationHelp() {
         first few rows distorts the chart far more than a missing small position, and those are
         the funds worth defining by hand first.
       </p>
+
+      <StressTestTabHelp />
     </div>
   )
 }
@@ -6048,20 +6049,21 @@ function FundDefinitionsHelp() {
   )
 }
 
-function StressTestHelp() {
+// Rendered at the end of DiversificationHelp: Stress Test is a tab there.
+function StressTestTabHelp() {
   return (
     <div>
-      <h2>Stress Test</h2>
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Stress Test tab</h3>
       <p style={{ marginBottom: '1rem' }}>
-        Analysis → Portfolio Diagnostics → Stress Test. What would the selected portfolio be worth, and what would it pay,
+        The third tab on this page. What would the selected portfolio be worth, and what would it pay,
         if a past crash happened again, or if the market moved by an amount you choose?
       </p>
-      <h3 style={{ color: 'var(--accent)', marginTop: '1rem', marginBottom: '0.5rem' }}>Scenarios</h3>
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.5rem' }}>Scenarios</h4>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
         <li><strong>2007–09 financial crisis</strong>, <strong>2020 COVID crash</strong> and <strong>2022 rate-hike bear market</strong> — each uses the S&amp;P 500&apos;s peak-to-trough window for that fall. Hover a button for the dates.</li>
         <li><strong>Custom market move</strong> — apply any S&amp;P 500 move. Pair a modest fall with a large option premium change to test a volatility spike for option-income funds.</li>
       </ul>
-      <h3 style={{ color: 'var(--accent)', marginTop: '1rem', marginBottom: '0.5rem' }}>How each holding is moved</h3>
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.5rem' }}>How each holding is moved</h4>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
         <li><strong>Own history</strong> — the holding traded through the window, so it gets the price change it actually had.</li>
         <li><strong>Beta × S&amp;P</strong> — it didn&apos;t exist then, so its beta to SPY over the last three years of weekly returns is multiplied by the S&amp;P move. A beta of 1.4 in a −30% scenario gives −42%.</li>
@@ -6069,7 +6071,7 @@ function StressTestHelp() {
         <li><strong>No price data</strong> — a bond held by CUSIP or a sweep fund with no price history is left unchanged, value and income.</li>
         <li>Prices are split-adjusted closes without dividends, so the change is the drop in market value. Everything is moved over the same window, not each holding&apos;s own worst stretch. Cash balances aren&apos;t included.</li>
       </ul>
-      <h3 style={{ color: 'var(--accent)', marginTop: '1rem', marginBottom: '0.5rem' }}>Income assumptions</h3>
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.5rem' }}>Income assumptions</h4>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
         <li><strong>Option premium change</strong> — an option-income fund pays out roughly its price times the premium it collects. Its income moves with its price after the shock, and by this change: premiums rise when implied volatility (the VIX) spikes, which can offset part of the price fall.</li>
         <li><strong>CEF distribution change</strong> — applied to closed-end funds.</li>
@@ -14915,7 +14917,6 @@ const CONTENT_MAP = {
   'single-strategy': SingleStrategyHelp,
   'income-sim': IncomeSimHelp,
   correlation: CorrelationHelp,
-  'stress-test': StressTestHelp,
   diversification: DiversificationHelp,
   'fund-definitions': FundDefinitionsHelp,
   analytics: AnalyticsHelp,
