@@ -72,3 +72,62 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
   (`PORTFOLIO_DB_DIR`). Running the backend directly keeps using
   `backend/portfolio.db` on purpose: that is the live dev database, while the
   app-data copy on a dev machine is a different, mostly empty one.
+
+## Further suggestions (2026-12-12)
+
+From building and checking the features above on a real portfolio. Suggested
+first: 1, 5 and 8.
+
+### Make the new features more accurate
+
+- [ ] **1. Better crash estimates for young funds in the Stress Test.** Holdings
+  with under a year of prices fall back to "assumed beta 1", which can be a
+  large share of an income portfolio. Many are option-income ETFs on a known underlying, already
+  recorded in `nav_reference_registry.json`: use the underlying's beta or its
+  own crash history, scaled for the covered-call cap, instead of the S&P.
+
+- [ ] **2. Judge young funds on Distribution Health.** Funds under a year old
+  land in "Not enough data". Measure them from their first trading day, with
+  the shorter window clearly labelled, so they get a status.
+
+- [ ] **3. Include cash in the Stress Test.** Cash balances
+  (`profiles.cash_value`) are left out, so the percentage drop overstates the
+  hit to the whole account.
+
+- [ ] **4. Fill the Band check from history.** It needs 8 scored weeks per
+  horizon, so it says "Collecting data" for about two months. A one-time walk
+  back through past weeks could fill it now and double as the second check on
+  the effective-sample factor (L = 2).
+
+### Surface problems without having to look
+
+- [ ] **5. Action Center alert when a fund turns Uncovered.** Flag a fund whose
+  Distribution Health status changes, for example "moved from Watch to
+  Uncovered", in the existing Action Center.
+
+- [ ] **6. Real return-of-capital figures for CEFs.** "Paid from capital" is an
+  estimate. Load issuers' Section 19 notices for held CEFs to replace it with
+  reported figures.
+
+### Release and upkeep
+
+- [ ] **7. Release notes and Help screenshots.** The features above need a
+  `RELEASE_NOTES_<version>.md`, a version bump, and Help screenshots for the
+  new tabs (other Help sections have them).
+
+- [ ] **8. Fix the dev server missing edits.** Vite's file watcher missed
+  edits several times, leaving the window on an old or empty module until a
+  `touch` and reload. Turn on polling in the Vite dev config
+  (`server.watch.usePolling`).
+
+- [ ] **9. Split up `backend/app.py`** (in progress). About 72,000 lines. Move
+  route groups into `backend/routes/` modules with
+  `scripts/split_app_routes.py`; see [backend-routes.md](backend-routes.md)
+  for the pattern, what's done and the suggested order.
+
+### Still open from earlier lists
+
+- [ ] **10. Older August review.** Some items in
+  [improvement-suggestions.md](improvement-suggestions.md) (safer backups, a
+  transaction duplicate check) may still be open; check them against the
+  current code before relying on that list. Schwab sync is listed above.
