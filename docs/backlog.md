@@ -10,13 +10,12 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
 
 ## Regime model (Macro Regime Dashboard → Regime Quadrants)
 
-- [ ] **Log the band ranges with each prediction, then check calibration.**
-  `regime_predictions` stores only the point probabilities, so there is no way
-  yet to test whether ~95% of realized outcomes fall inside the 95% bands. Add
-  `lo`/`hi` per quad (a schema change) when logging 1/4/8-week predictions,
-  and once enough targets have passed, report band coverage next to the Brier
-  scores. This is also the second validation of the effective-sample factor
-  (now L = 2, set from a block bootstrap; see `backend/regime_uncertainty.py`).
+- [x] **Log the band ranges with each prediction, then check calibration.**
+  Done: `regime_predictions` stores `lo_q*`/`hi_q*`, and a Band check under
+  the Brier scores compares each quad's realized share with the range its
+  bands allow (`band_check` in `backend/regime_uncertainty.py`, 8 scored
+  predictions per horizon minimum). Still to do: once months of checks have
+  built up, see whether misses cluster, and revisit L = 2 if they do.
 
 - [ ] **Stationary distribution and dwell-time intervals.** Long-run share of
   weeks in each quad, and expected stay in each quad, both with credible

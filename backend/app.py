@@ -66857,13 +66857,20 @@ def macro_quadrant():
         for n_weeks, label in [(1, "1_week"), (4, "4_week"), (8, "8_week")]:
             target_d = (dates[-1] + _td(weeks=n_weeks)).strftime("%Y-%m-%d")
             p = projections[label]
+            # The 95% band goes in alongside, for the band check below; NULL
+            # when the band step failed so the row is simply left out of it.
+            b = (projection_bands or {}).get(label) or {}
+            band_vals = [b.get(f"Q{q}", {}).get(side)
+                         for side in ("lo", "hi") for q in range(1, 5)]
             _pred_conn.execute(
                 """INSERT OR REPLACE INTO regime_predictions
                    (prediction_date, horizon, target_date,
-                    prob_q1, prob_q2, prob_q3, prob_q4)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    prob_q1, prob_q2, prob_q3, prob_q4,
+                    lo_q1, lo_q2, lo_q3, lo_q4,
+                    hi_q1, hi_q2, hi_q3, hi_q4)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (_today_str, label, target_d,
-                 p["Q1"], p["Q2"], p["Q3"], p["Q4"]),
+                 p["Q1"], p["Q2"], p["Q3"], p["Q4"], *band_vals),
             )
 
         # Back-fill actuals: pull hard quadrant AND the soft distribution
@@ -66929,6 +66936,26 @@ def macro_quadrant():
                                "Good" if total_bs < 0.25 else
                                "Fair" if total_bs < 0.5 else "Poor"),
                 }
+
+        # Band check: across scored predictions that were logged with a band,
+        # does each quad's realized share sit inside the expected range?
+        band_checks = {}
+        try:
+            import regime_uncertainty as _ru
+            for label in ["1_week", "4_week", "8_week"]:
+                rows = _pred_conn.execute(
+                    """SELECT prob_q1, prob_q2, prob_q3, prob_q4,
+                              lo_q1, lo_q2, lo_q3, lo_q4,
+                              hi_q1, hi_q2, hi_q3, hi_q4, actual_quadrant
+                       FROM regime_predictions
+                       WHERE horizon = ? AND actual_quadrant IS NOT NULL
+                         AND lo_q1 IS NOT NULL AND hi_q1 IS NOT NULL""",
+                    (label,),
+                ).fetchall()
+                band_checks[label] = _ru.band_check([dict(r) for r in rows])
+        except Exception:
+            app.logger.exception("Regime band check failed")
+            band_checks = {}
         _pred_conn.close()
 
         # Soft distribution over the 4 quadrants at the current state.
@@ -66978,6 +67005,7 @@ def macro_quadrant():
             "projection_bands": projection_bands,
             "projection_bands_meta": projection_bands_meta,
             "brier_scores": brier_scores if brier_scores else None,
+            "band_checks": band_checks or None,
             "asset_tilts": QUADRANT_ASSET_TILTS[current_quad],
             "all_asset_tilts": QUADRANT_ASSET_TILTS,
             "interpretation": interpretation,

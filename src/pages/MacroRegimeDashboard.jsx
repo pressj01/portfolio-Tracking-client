@@ -1881,6 +1881,82 @@ function getMaxProjectionQuadrant(projection = {}) {
   ), 1)
 }
 
+// Band check under the Brier cards: for each horizon, how often each quad
+// actually happened vs the range its logged 95% bands (plus sampling noise)
+// allow. Only predictions logged with a band count.
+function BandCheckPanel({ checks }) {
+  const pct = v => `${(v * 100).toFixed(0)}%`
+  return (
+    <div style={{ marginTop: '0.75rem' }}>
+      <div style={{ fontSize: '0.75rem', color: 'var(--text-dim-2)', fontWeight: 600, marginBottom: '0.3rem', textTransform: 'uppercase', letterSpacing: 1 }}>
+        Band check
+      </div>
+      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '0.5rem', lineHeight: 1.5 }}>
+        How often each quadrant actually happened, against the range its 95% bands allow once the luck of a limited number
+        of predictions is added. If the bands are honest, the realized share lands inside about 95% of the time.
+      </div>
+      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+        {BRIER_HORIZONS.map(({ key, label }) => {
+          const c = checks[key]
+          if (!c) return null
+          const box = {
+            flex: 1, minWidth: 220, background: 'var(--p-0e1525)', borderRadius: 8,
+            padding: '0.6rem 0.75rem', border: '1px solid var(--grid-line)',
+          }
+          if (c.status !== 'ok') {
+            return (
+              <div key={key} style={{ ...box, textAlign: 'center' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-dim-2)', marginBottom: 4 }}>{label}</div>
+                <div style={{ fontSize: '0.9rem', color: 'var(--p-666)' }}>Collecting data...</div>
+                <div style={{ fontSize: '0.65rem', color: 'var(--p-555)', marginTop: 4 }}>
+                  {c.n} of {c.min_n} predictions scored with a band
+                </div>
+              </div>
+            )
+          }
+          const allIn = c.inside === 4
+          return (
+            <div key={key} style={box}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: 4 }}>
+                <span style={{ color: 'var(--text-dim-2)' }}>{label}</span>
+                <span style={{ color: allIn ? 'var(--p-4caf50)' : 'var(--p-ff9800)', fontWeight: 600 }}>
+                  {c.inside} of 4 inside · {c.n} scored
+                </span>
+              </div>
+              <table style={{ width: '100%', fontSize: '0.7rem', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ color: 'var(--text-muted)' }}>
+                    <td style={{ padding: '2px 0' }}>Quad</td>
+                    <td style={{ textAlign: 'right' }}>Predicted</td>
+                    <td style={{ textAlign: 'right' }}>Range</td>
+                    <td style={{ textAlign: 'right' }}>Happened</td>
+                  </tr>
+                </thead>
+                <tbody>
+                  {QUAD_IDS.map(q => {
+                    const r = c.quads?.[`Q${q}`]
+                    if (!r) return null
+                    return (
+                      <tr key={q}>
+                        <td style={{ padding: '2px 0', color: QUAD_COLORS[q] }}>Q{q} {getQuadrantShortName(q)}</td>
+                        <td style={{ textAlign: 'right', color: 'var(--text-dim-2)' }}>{pct(r.predicted)}</td>
+                        <td style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{pct(r.lo)}–{pct(r.hi)}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 600, color: r.inside ? 'var(--p-4caf50)' : 'var(--p-ff9800)' }}>
+                          {pct(r.realized)} {r.inside ? '✓' : '✗'}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 // 95% credible band for one quad at one horizon, as "12–55%"; null when the
 // backend sent no bands (older cache or the band step failed).
 function formatProjectionBand(band) {
@@ -3086,6 +3162,7 @@ function QuadrantTab({ pf }) {
             </div>
           </div>
         )}
+        {data.band_checks && <BandCheckPanel checks={data.band_checks} />}
       </div>
     </div>
   )

@@ -278,6 +278,134 @@ class QuadrantEndpointTests(unittest.TestCase):
         self.assertEqual([row["prob_q1"], row["prob_q2"], row["prob_q3"], row["prob_q4"]],
                          [p["Q1"], p["Q2"], p["Q3"], p["Q4"]])
 
+    def test_bands_logged_with_each_prediction(self):
+        data = self._post()
+        conn = self._get_connection()
+        try:
+            rows = {r["horizon"]: r for r in conn.execute("SELECT * FROM regime_predictions")}
+        finally:
+            conn.close()
+        self.assertEqual(set(rows), {"1_week", "4_week", "8_week"})
+        for label, row in rows.items():
+            band = data["projection_bands"][label]
+            for q in range(1, 5):
+                self.assertEqual(row[f"lo_q{q}"], band[f"Q{q}"]["lo"])
+                self.assertEqual(row[f"hi_q{q}"], band[f"Q{q}"]["hi"])
+
+    def test_band_failure_logs_null_band(self):
+        with patch.object(ru, "projection_bands", side_effect=RuntimeError("off")):
+            self._post()
+        conn = self._get_connection()
+        try:
+            row = conn.execute(
+                "SELECT prob_q1, lo_q1, hi_q4 FROM regime_predictions WHERE horizon = '1_week'"
+            ).fetchone()
+        finally:
+            conn.close()
+        self.assertIsNotNone(row["prob_q1"])
+        self.assertIsNone(row["lo_q1"])
+        self.assertIsNone(row["hi_q4"])
+
+    def test_band_check_reads_scored_rows(self):
+        # Ten made-up scored 1-week predictions from earlier dates, logged
+        # with bands, plus one older row without a band that must be ignored.
+        conn = self._get_connection()
+        try:
+            for i in range(10):
+                conn.execute(
+                    """INSERT INTO regime_predictions
+                       (prediction_date, horizon, target_date,
+                        prob_q1, prob_q2, prob_q3, prob_q4,
+                        lo_q1, lo_q2, lo_q3, lo_q4, hi_q1, hi_q2, hi_q3, hi_q4,
+                        actual_quadrant)
+                       VALUES (?, '1_week', ?, 0.7, 0.1, 0.1, 0.1,
+                               0.6, 0.05, 0.05, 0.05, 0.8, 0.15, 0.15, 0.15, ?)""",
+                    (f"2001-01-{i + 1:02d}", f"2001-01-{i + 8:02d}", 1 if i < 7 else 2),
+                )
+            conn.execute(
+                """INSERT INTO regime_predictions
+                   (prediction_date, horizon, target_date,
+                    prob_q1, prob_q2, prob_q3, prob_q4, actual_quadrant)
+                   VALUES ('2000-06-02', '1_week', '2000-06-09', 0.25, 0.25, 0.25, 0.25, 3)"""
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        checks = self._post()["band_checks"]
+        one = checks["1_week"]
+        self.assertEqual(one["status"], "ok")
+        self.assertEqual(one["n"], 10)
+        self.assertAlmostEqual(one["quads"]["Q1"]["realized"], 0.7)
+        self.assertAlmostEqual(one["quads"]["Q3"]["realized"], 0.0)
+        self.assertEqual(checks["4_week"]["status"], "collecting")
+        self.assertEqual(checks["4_week"]["n"], 0)
+
+
+def _rows(probs, bands, actuals):
+    """Logged-prediction rows with the same probabilities and band each time."""
+    rows = []
+    for a in actuals:
+        r = {"actual_quadrant": int(a)}
+        for q in range(4):
+            r[f"prob_q{q + 1}"] = probs[q]
+            r[f"lo_q{q + 1}"] = bands[q][0]
+            r[f"hi_q{q + 1}"] = bands[q][1]
+        rows.append(r)
+    return rows
+
+
+class BandCheckTests(unittest.TestCase):
+    PROBS = [0.4, 0.3, 0.2, 0.1]
+    BANDS = [(0.3, 0.5), (0.2, 0.4), (0.12, 0.3), (0.05, 0.18)]
+
+    def test_collecting_until_min_n(self):
+        rows = _rows(self.PROBS, self.BANDS, [1] * 7)
+        out = ru.band_check(rows)
+        self.assertEqual(out["status"], "collecting")
+        self.assertEqual(out["n"], 7)
+        self.assertEqual(out["min_n"], ru.BAND_CHECK_MIN_N)
+
+    def test_skips_rows_without_band_or_outcome(self):
+        rows = _rows(self.PROBS, self.BANDS, [1] * 8)
+        rows[0]["lo_q2"] = None
+        rows[1]["actual_quadrant"] = None
+        self.assertEqual(ru.band_check(rows)["n"], 6)
+
+    def test_outcomes_matching_predictions_land_inside(self):
+        # 40 / 30 / 20 / 10 outcomes out of 100: realized equals predicted.
+        actuals = [1] * 40 + [2] * 30 + [3] * 20 + [4] * 10
+        out = ru.band_check(_rows(self.PROBS, self.BANDS, actuals))
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["inside"], 4)
+        for q, p in zip(ru.QUAD_KEYS, self.PROBS):
+            self.assertAlmostEqual(out["quads"][q]["realized"], p)
+            self.assertLessEqual(out["quads"][q]["lo"], self.BANDS[ru.QUAD_KEYS.index(q)][0])
+            self.assertGreaterEqual(out["quads"][q]["hi"], self.BANDS[ru.QUAD_KEYS.index(q)][1])
+
+    def test_overconfident_quad_is_flagged(self):
+        # Q4 predicted at 10% (5-18%), but it happens half the time.
+        actuals = [1] * 25 + [2] * 15 + [3] * 10 + [4] * 50
+        out = ru.band_check(_rows(self.PROBS, self.BANDS, actuals))
+        self.assertFalse(out["quads"]["Q4"]["inside"])
+        self.assertLess(out["inside"], 4)
+
+    def test_noise_term_alone_covers_about_95_percent(self):
+        # Zero-width bands: the range is pure binomial noise, so for outcomes
+        # drawn from the predicted probabilities it should cover ~95%.
+        rng = np.random.default_rng(11)
+        probs = [0.4, 0.3, 0.2, 0.1]
+        zero = [(p, p) for p in probs]
+        hits, trials = 0, 0
+        for _ in range(500):
+            actuals = rng.choice(4, size=60, p=probs) + 1
+            out = ru.band_check(_rows(probs, zero, actuals))
+            hits += out["inside"]
+            trials += 4
+        coverage = hits / trials
+        self.assertGreater(coverage, 0.90)
+        self.assertLess(coverage, 0.99)
+
 
 if __name__ == "__main__":
     unittest.main()

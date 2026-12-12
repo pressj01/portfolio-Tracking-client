@@ -214,6 +214,81 @@ def projection_bands(counts, anchor: int, adjusted_row, horizons,
 
 
 # --------------------------------------------------------------------------
+# Calibration against logged predictions
+# --------------------------------------------------------------------------
+BAND_CHECK_MIN_N = 8
+
+
+def band_check(rows, min_n: int = BAND_CHECK_MIN_N, level: float = DEFAULT_LEVEL) -> dict:
+    """Compare how often each quad actually happened with its logged bands.
+
+    A band is a range for a probability, while each outcome is a single quad,
+    so one prediction can't be "inside" or "outside" its band. The check is in
+    aggregate over the scored predictions of one horizon. For quad j:
+
+      predicted  mean of the logged point probabilities p_i
+      realized   share of predictions whose target landed in quad j
+      range      predicted -/+ sqrt(band_part^2 + noise^2), where band_part is
+                 the distance from predicted to the mean logged lo (or hi) and
+                 noise = z * sqrt(sum p_i (1 - p_i)) / n is the binomial
+                 spread of a share of n outcomes.
+
+    Under a well-calibrated model the realized share falls inside the range
+    about ``level`` of the time. Weekly predictions at 4 and 8 weeks overlap,
+    so their outcomes are correlated and ``noise`` understates the spread: a
+    miss there is weaker evidence than it looks.
+
+    rows: mappings with prob_q1..4, lo_q1..4, hi_q1..4 and actual_quadrant
+    (1..4). Rows missing a band or an outcome are skipped.
+    """
+    from statistics import NormalDist
+
+    z = NormalDist().inv_cdf(0.5 + level / 2.0)
+    usable = []
+    for r in rows:
+        try:
+            actual = r["actual_quadrant"]
+            vals = [(float(r[f"prob_q{q}"]), float(r[f"lo_q{q}"]), float(r[f"hi_q{q}"]))
+                    for q in range(1, K + 1)]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if actual not in (1, 2, 3, 4):
+            continue
+        usable.append((int(actual), vals))
+
+    n = len(usable)
+    out = {"n": n, "min_n": int(min_n), "level": float(level)}
+    if n < min_n:
+        out["status"] = "collecting"
+        return out
+
+    quads = {}
+    inside_count = 0
+    for j in range(K):
+        p = np.array([v[j][0] for _, v in usable])
+        lo = np.array([v[j][1] for _, v in usable])
+        hi = np.array([v[j][2] for _, v in usable])
+        predicted = float(p.mean())
+        realized = float(np.mean([a == j + 1 for a, _ in usable]))
+        noise = z * float(np.sqrt(np.sum(p * (1.0 - p)))) / n
+        down = float(np.hypot(max(predicted - lo.mean(), 0.0), noise))
+        up = float(np.hypot(max(hi.mean() - predicted, 0.0), noise))
+        r_lo = max(0.0, predicted - down)
+        r_hi = min(1.0, predicted + up)
+        inside = r_lo - 1e-9 <= realized <= r_hi + 1e-9
+        inside_count += int(inside)
+        quads[QUAD_KEYS[j]] = {
+            "predicted": round(predicted, 4),
+            "realized": round(realized, 4),
+            "lo": round(r_lo, 4),
+            "hi": round(r_hi, 4),
+            "inside": bool(inside),
+        }
+    out.update(status="ok", inside=inside_count, quads=quads)
+    return out
+
+
+# --------------------------------------------------------------------------
 # Validation: moving-block bootstrap
 # --------------------------------------------------------------------------
 def block_bootstrap_paths(states, anchor: int, max_h: int, block_len: int = 13,

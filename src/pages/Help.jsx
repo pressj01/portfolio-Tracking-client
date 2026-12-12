@@ -7755,6 +7755,20 @@ function MacroDashboardHelp() {
         <li>The headline percentages and the Brier scores are unchanged; the band is shown beside them.</li>
       </ul>
 
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Band Check (under the Brier Scores)</h4>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Each weekly prediction is saved with its band, so the bands can be checked against what actually happened.
+        One prediction can't be right or wrong about a range (the quadrant either happens or it doesn't), so the check
+        looks at all the scored predictions for a horizon together: for each quadrant it compares the share of
+        predictions where that quadrant actually happened with the average prediction, and with the range the bands allow
+        once the luck of a limited number of predictions is added.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>✓ / ✗</strong> — Whether the realized share landed inside the range. Honest bands land inside about 95% of the time, so an occasional ✗ is expected; ✗s that keep showing up mean the bands are too narrow.</li>
+        <li><strong>Collecting data</strong> — The check needs 8 scored predictions logged with a band. Predictions made before bands existed don't count, so the 1-week check fills first (about two months), then 1 month and 2 months.</li>
+        <li><strong>Overlap</strong> — Weekly 1- and 2-month predictions overlap in time, so their outcomes move together and the range understates the real spread. Read a ✗ there as a hint, not proof.</li>
+      </ul>
+
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Markov Chain Transition Bars</h4>
       <p style={{ marginBottom: '0.75rem' }}>
         Horizontal bar chart showing 1-week transition probabilities from the current quadrant.
