@@ -1881,6 +1881,13 @@ function getMaxProjectionQuadrant(projection = {}) {
   ), 1)
 }
 
+// 95% credible band for one quad at one horizon, as "12–55%"; null when the
+// backend sent no bands (older cache or the band step failed).
+function formatProjectionBand(band) {
+  if (!band || band.lo == null || band.hi == null) return null
+  return `${(band.lo * 100).toFixed(0)}–${(band.hi * 100).toFixed(0)}%`
+}
+
 function QuadrantTab({ pf }) {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
@@ -1913,6 +1920,8 @@ function QuadrantTab({ pf }) {
   const stm = safeData.static_transition_matrix || tm // historical baseline
   const tc = safeData.transition_counts || []
   const proj = safeData.projections || {}
+  const projBands = safeData.projection_bands || {}
+  const projBandsLevel = Math.round((safeData.projection_bands_meta?.level || 0.95) * 100)
   const currentQuadrant = safeData.current_quadrant || 1
   const transitionAnchorQuadrant = safeData.transition_anchor_quadrant || currentQuadrant
   const transitionAnchorName = safeData.transition_anchor_name || safeData.current_quadrant_name || QUAD_LABELS[transitionAnchorQuadrant]
@@ -2122,15 +2131,25 @@ function QuadrantTab({ pf }) {
   const projectionDisplay = useMemo(() => ({
     eightWeekMaxQ: getMaxProjectionQuadrant(proj['8_week']),
     fourWeekMaxQ: getMaxProjectionQuadrant(proj['4_week']),
-    projectionSeries: QUAD_IDS.map(q => ({
-      x: PROJECTION_LABELS,
-      y: PROJECTION_KEYS.map(key => (proj[key]?.[`Q${q}`] || 0) * 100),
-      type: 'bar',
-      name: QUAD_LABELS[q],
-      marker: { color: QUAD_COLORS[q] },
-      hovertemplate: `${QUAD_LABELS[q]}: %{y:.1f}%<extra></extra>`,
-    })),
-  }), [proj])
+    projectionSeries: QUAD_IDS.map(q => {
+      const bandText = PROJECTION_KEYS.map(key => {
+        const band = formatProjectionBand(projBands[key]?.[`Q${q}`])
+        const modal = projBands[key]?.p_most_likely?.[`Q${q}`]
+        if (!band) return ''
+        return `<br>${projBandsLevel}% band: ${band}` +
+          (modal != null ? `<br>Most likely in ${(modal * 100).toFixed(0)}% of draws` : '')
+      })
+      return {
+        x: PROJECTION_LABELS,
+        y: PROJECTION_KEYS.map(key => (proj[key]?.[`Q${q}`] || 0) * 100),
+        customdata: bandText,
+        type: 'bar',
+        name: QUAD_LABELS[q],
+        marker: { color: QUAD_COLORS[q] },
+        hovertemplate: `${QUAD_LABELS[q]}: %{y:.1f}%%{customdata}<extra></extra>`,
+      }
+    }),
+  }), [proj, projBands, projBandsLevel])
 
   const mapFirstYear = dates.length ? String(dates[0]).slice(0, 4) : null
   const mapLastYear = dates.length ? String(dates[dates.length - 1]).slice(0, 4) : null
@@ -2799,6 +2818,14 @@ function QuadrantTab({ pf }) {
                       <div style={{ fontSize: '1.5rem', fontWeight: 700, color: isMax ? 'var(--white)' : 'var(--text-dim-2)' }}>
                         {pct8.toFixed(0)}%
                       </div>
+                      {formatProjectionBand(projBands['8_week']?.[`Q${q}`]) && (
+                        <div
+                          style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}
+                          title={`${projBandsLevel}% credible band from the uncertainty in the historical transition matrix`}
+                        >
+                          ({formatProjectionBand(projBands['8_week']?.[`Q${q}`])})
+                        </div>
+                      )}
                       <div style={{ fontSize: '0.65rem', color: delta > 0.5 ? 'var(--p-ff9800)' : delta < -0.5 ? 'var(--p-4caf50)' : 'var(--p-666)', marginTop: 2 }}>
                         {delta > 0.5 ? `^ ${delta.toFixed(1)}pp from 1wk` : delta < -0.5 ? `v ${Math.abs(delta).toFixed(1)}pp from 1wk` : `-> stable vs 1wk`}
                       </div>
@@ -2810,9 +2837,13 @@ function QuadrantTab({ pf }) {
                 const maxQ = projectionDisplay.eightWeekMaxQ
                 const maxPct = ((proj['8_week']?.[`Q${maxQ}`] || 0) * 100).toFixed(0)
                 const stagPct = ((proj['8_week']?.Q3 || 0) * 100).toFixed(0)
+                const maxBand = formatProjectionBand(projBands['8_week']?.[`Q${maxQ}`])
+                const maxModal = projBands['8_week']?.p_most_likely?.[`Q${maxQ}`]
                 return (
                   <div style={{ marginTop: '0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)', background: 'var(--p-0e1525)', padding: '0.4rem 0.75rem', borderRadius: 6 }}>
                     Most likely regime in 2 months: <strong style={{ color: QUAD_COLORS[maxQ] }}>Q{maxQ} {getQuadrantShortName(maxQ)}</strong> at {maxPct}%
+                    {maxBand && <span> ({maxBand})</span>}
+                    {maxModal != null && <span>, most likely in {(maxModal * 100).toFixed(0)}% of draws</span>}
                     {maxQ !== 3 && Number(stagPct) >= 20 && (
                       <span> | <span style={{ color: 'var(--neg-2)' }}>Stagflation risk: {stagPct}%</span></span>
                     )}
@@ -2844,6 +2875,14 @@ function QuadrantTab({ pf }) {
                       <div style={{ fontSize: '1.1rem', fontWeight: 700, color: isMax ? 'var(--white)' : 'var(--text-dim-2)' }}>
                         {pct}%
                       </div>
+                      {formatProjectionBand(projBands['4_week']?.[`Q${q}`]) && (
+                        <div
+                          style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}
+                          title={`${projBandsLevel}% credible band from the uncertainty in the historical transition matrix`}
+                        >
+                          ({formatProjectionBand(projBands['4_week']?.[`Q${q}`])})
+                        </div>
+                      )}
                     </div>
                   )
                 })}
@@ -2865,6 +2904,12 @@ function QuadrantTab({ pf }) {
             config={RESPONSIVE_PLOT_CONFIG}
             style={{ width: '100%', height: 340 }}
           />
+          {projBands['4_week'] && (
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+              Ranges in parentheses are {projBandsLevel}% credible bands: how far each probability could move given
+              how little independent history the transition matrix rests on. Hover a bar for the band at every horizon.
+            </div>
+          )}
         </div>
       </div>
 

@@ -7739,6 +7739,22 @@ function MacroDashboardHelp() {
         probabilities converge toward the long-run historical distribution.
       </p>
 
+      <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Uncertainty Bands</h4>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The range under each 1-month and 2-month card, for example <strong>31% (12–55%)</strong>, is a 95% credible
+        band. The transition matrix is estimated from a limited history, so its probabilities are uncertain themselves. The model
+        draws 10,000 plausible matrices consistent with that history, runs the same projection (with this week's
+        adjustments and the same fade) through each, and reports the middle 95% of the results. Hover a bar in the
+        chart to see the band at every horizon, and <strong>most likely in X% of draws</strong>: how often that
+        quadrant came out on top.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Why the history counts for less than it looks</strong> — Each weekly quadrant uses a 13-week price change, so neighbouring weeks share 12 of their 13 weeks of data. The band discounts the transition counts for that overlap, so it doesn't claim more certainty than the data supports.</li>
+        <li><strong>What the band does not cover</strong> — The FRED, credit, curve and sentiment adjustments are applied as they are, so the band shows uncertainty in the historical matrix around them, not doubt about the adjustments themselves.</li>
+        <li><strong>Reading it</strong> — A wide band means the history can't tell the outcomes apart well. If two quadrants' bands overlap heavily, treat them as close calls even when one headline number is higher.</li>
+        <li>The headline percentages and the Brier scores are unchanged; the band is shown beside them.</li>
+      </ul>
+
       <h4 style={{ color: 'var(--accent-2)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Markov Chain Transition Bars</h4>
       <p style={{ marginBottom: '0.75rem' }}>
         Horizontal bar chart showing 1-week transition probabilities from the current quadrant.

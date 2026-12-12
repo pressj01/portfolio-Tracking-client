@@ -66596,6 +66596,26 @@ def macro_quadrant():
                     "Q4": round(float(vec[3]), 4),
                 }
 
+        # Step 6b: 95% credible bands around the projections. Rows of P get a
+        # Dirichlet posterior on counts scaled down for the 13-week label
+        # overlap (L = 2, bootstrap-calibrated in regime_uncertainty); the
+        # same tilt and decaying blend run per draw. Additive:
+        # `projections` above is untouched (Brier logging reads it).
+        projection_bands = None
+        projection_bands_meta = None
+        try:
+            import regime_uncertainty as _ru
+            projection_bands, projection_bands_meta = _ru.projection_bands(
+                transition_counts,
+                anchor=transition_anchor_quad - 1,
+                adjusted_row=adjusted_row,
+                horizons=horizons,
+                alpha=smoothing_alpha,
+                decay_tau=adjustment_decay_tau,
+            )
+        except Exception:
+            app.logger.exception("Regime projection bands failed")
+
         # Step 7: Confidence = adjusted self-transition probability
         confidence = round(adjusted_row[transition_anchor_quad - 1] * 100, 1)
 
@@ -66955,6 +66975,8 @@ def macro_quadrant():
             "conditional_weight": round(float(conditional_weight), 3),
             "transition_smoothing_alpha": smoothing_alpha,
             "projections": projections,
+            "projection_bands": projection_bands,
+            "projection_bands_meta": projection_bands_meta,
             "brier_scores": brier_scores if brier_scores else None,
             "asset_tilts": QUADRANT_ASSET_TILTS[current_quad],
             "all_asset_tilts": QUADRANT_ASSET_TILTS,
