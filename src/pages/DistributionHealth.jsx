@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { formatMoney } from '../utils/money'
+import { sortByValue } from '../utils/lotTableSort'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 
 // Distribution Health: for every held option-income fund and closed-end fund,
@@ -14,6 +15,27 @@ const STATUS = {
   unknown: { label: 'Not enough data', color: 'var(--text-muted)', note: 'Too little history to judge' },
 }
 const KIND_LABEL = { cef: 'CEF', option_income: 'Option income' }
+
+const STATUS_RANK = { uncovered: 0, watch: 1, covered: 2, unknown: 3 }
+const windowOf = (f, long) => {
+  const ws = f.windows || []
+  if (long) return ws.length > 1 ? ws[ws.length - 1] : null
+  return ws.find(w => w.label === '1Y') || null
+}
+
+// Sortable columns. Numbers open highest first; text and status open A–Z /
+// worst first. Blank values stay at the bottom either way (sortByValue).
+const COLUMNS = [
+  { key: 'fund', label: 'Fund', type: 'string', value: f => f.ticker },
+  { key: 'status', label: 'Status', type: 'number', first: 'asc', value: f => STATUS_RANK[f.status] ?? 4 },
+  { key: 'yield', label: 'Yield', type: 'number', value: f => f.ttm_yield, title: 'Trailing-12-month distributions over the current price' },
+  { key: 'payout', label: 'Payout change', type: 'number', value: f => f.ttm_change, title: 'Payout per share, last 12 months vs the 12 before, and the cut record' },
+  { key: 'cov1', label: '1Y coverage', type: 'number', value: f => windowOf(f, false)?.coverage, title: "Last year's total return as a share of last year's distributions" },
+  { key: 'covLong', label: 'Long-run coverage', type: 'number', value: f => windowOf(f, true)?.coverage, title: 'The same over the longest window available (3 or 5 years, annualized)' },
+  { key: 'cef', label: 'CEF details', type: 'number', value: f => f.cef?.premium_discount, title: 'Sorts by premium / discount to NAV' },
+  { key: 'income', label: 'Income', type: 'number', value: f => f.annual_income, title: 'Estimated yearly income from this holding' },
+  { key: 'why', label: 'Why', sortable: false },
+]
 
 const pct = (v, digits = 1) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(digits)}%`)
 const plainPct = (v, digits = 1) => (v == null ? '—' : `${Number(v).toFixed(digits)}%`)
@@ -62,6 +84,7 @@ export default function DistributionHealth() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [filter, setFilter] = useState('all')
+  const [sort, setSort] = useState(null) // null = the server's order (worst status, then income)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -75,9 +98,25 @@ export default function DistributionHealth() {
 
   useEffect(() => { load() }, [load, selection?.id])
 
-  const funds = (data?.funds || []).filter(f => filter === 'all' || f.kind === filter)
+  const funds = useMemo(() => {
+    const rows = (data?.funds || []).filter(f => filter === 'all' || f.kind === filter)
+    const col = sort && COLUMNS.find(c => c.key === sort.key)
+    return col ? sortByValue(rows, { valueOf: col.value, type: col.type, direction: sort.direction }) : rows
+  }, [data, filter, sort])
+  const clickSort = col => {
+    if (col.sortable === false) return
+    setSort(cur => (cur?.key === col.key
+      ? { key: col.key, direction: cur.direction === 'asc' ? 'desc' : 'asc' }
+      : { key: col.key, direction: col.first || (col.type === 'number' ? 'desc' : 'asc') }))
+  }
   const s = data?.summary
-  const th = { textAlign: 'left', padding: '6px 8px', color: 'var(--text-dim-2)', fontWeight: 600, fontSize: '0.75rem', whiteSpace: 'nowrap', position: 'static', background: 'transparent' }
+  // Header cells stick to the top of the table's own scroll area (the shared
+  // .sticky-table-wrap), with a solid fill so rows don't show through.
+  const th = {
+    textAlign: 'left', padding: '6px 8px', color: 'var(--text-dim-2)', fontWeight: 600, fontSize: '0.75rem',
+    whiteSpace: 'nowrap', position: 'sticky', top: 0, zIndex: 2, background: 'var(--surface-sunken, var(--surface))',
+    borderBottom: '1px solid var(--grid-line)', userSelect: 'none',
+  }
   const td = { padding: '6px 8px', fontSize: '0.8rem', verticalAlign: 'top' }
 
   return (
@@ -122,19 +161,22 @@ export default function DistributionHealth() {
               No option-income funds or closed-end funds in this portfolio.
             </div>
           ) : (
-            <div className="card" style={{ padding: '0.5rem', overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <div className="sticky-table-wrap" style={{ maxHeight: 'calc(100vh - 220px)' }}>
+              <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
                 <thead>
-                  <tr style={{ borderBottom: '1px solid var(--grid-line)' }}>
-                    <th style={th}>Fund</th>
-                    <th style={th}>Status</th>
-                    <th style={th} title="Trailing-12-month distributions over the current price">Yield</th>
-                    <th style={th} title="Payout per share, last 12 months vs the 12 before, and the cut record">Payout change</th>
-                    <th style={th} title="Last year's total return as a share of last year's distributions">1Y coverage</th>
-                    <th style={th} title="The same over the longest window available (3 or 5 years, annualized)">Long-run coverage</th>
-                    <th style={th}>CEF details</th>
-                    <th style={th} title="Estimated yearly income from this holding">Income</th>
-                    <th style={th}>Why</th>
+                  <tr>
+                    {COLUMNS.map(col => {
+                      const active = sort?.key === col.key
+                      const sortable = col.sortable !== false
+                      return (
+                        <th key={col.key} style={{ ...th, cursor: sortable ? 'pointer' : 'default', color: active ? 'var(--accent-2)' : th.color }}
+                          title={sortable ? `${col.title ? col.title + '. ' : ''}Click to sort` : col.title}
+                          aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+                          onClick={() => clickSort(col)}>
+                          {col.label}{active ? (sort.direction === 'asc' ? ' ▲' : ' ▼') : ''}
+                        </th>
+                      )
+                    })}
                   </tr>
                 </thead>
                 <tbody>
