@@ -1571,9 +1571,10 @@ function RegimeBacktestPanel({ pf }) {
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [horizon, setHorizon] = useState(4)
+  const [econVintage, setEconVintage] = useState('revised')
 
   const run = useCallback((overrides = {}) => {
-    const body = { start: start || null, end: end || null, horizon_weeks: horizon, ...overrides }
+    const body = { start: start || null, end: end || null, horizon_weeks: horizon, econ_vintage: econVintage, ...overrides }
     setLoading(true)
     setError(null)
     pf('/api/macro/quadrant/backtest', {
@@ -1591,7 +1592,7 @@ function RegimeBacktestPanel({ pf }) {
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
-  }, [pf, start, end, horizon])
+  }, [pf, start, end, horizon, econVintage])
 
   const bounds = result?.bounds
   const presets = bounds ? [
@@ -1637,6 +1638,13 @@ function RegimeBacktestPanel({ pf }) {
                 {BACKTEST_HORIZONS.map(h => <option key={h} value={h}>{h} week{h > 1 ? 's' : ''}</option>)}
               </select>
             </label>
+            <label title="Revised: today's FRED values. As first published: each month's value as it was first released (ALFRED), i.e. what was actually known at the time.">
+              Economic data{' '}
+              <select value={econVintage} onChange={e => setEconVintage(e.target.value)} style={inputStyle}>
+                <option value="revised">Revised (today&rsquo;s values)</option>
+                <option value="first_release">As first published (ALFRED)</option>
+              </select>
+            </label>
             <button type="button" className="btn btn-primary" onClick={() => run()} disabled={loading}>
               {loading ? 'Running…' : 'Run backtest'}
             </button>
@@ -1661,6 +1669,14 @@ function RegimeBacktestPanel({ pf }) {
                 <strong style={{ color: 'var(--text-strong)' }}>{result.range.start} to {result.range.end}</strong>{' '}
                 ({result.range.weeks.toLocaleString()} weeks)
                 {result.agreement && <> — the maps agreed in {result.agreement.agree_pct}% of these weeks</>}
+                {result.econ_available && (
+                  <> · Economic map from <strong style={{ color: 'var(--text-strong)' }}>
+                    {result.econ_vintage === 'first_release' ? 'first-published data (ALFRED)' : 'revised data'}
+                  </strong></>
+                )}
+                {result.econ_vintage_info?.missing?.length > 0 && (
+                  <> (first releases unavailable for {result.econ_vintage_info.missing.join(', ')})</>
+                )}
               </div>
 
               <BacktestExplainer result={result} />

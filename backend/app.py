@@ -66035,6 +66035,135 @@ def _fred_z_basis(series, transform):
     return float(series.mean()), float(series.std())
 
 
+def _fred_signal_series(df, transform):
+    """(signal, base) for a FRED series: the scored signal, and the
+    underlying value on the same dates (None when the signal is the value)."""
+    base = None
+    if transform == "roc_3m":
+        series = (df["value"].pct_change(3) * 100).dropna()
+    elif transform == "yoy_accel":
+        base = df["value"].pct_change(12) * 100
+        series = base.diff(3).dropna()
+    elif transform == "chg_3m":
+        base = df["value"]
+        series = base.diff(3).dropna()
+    elif transform == "ma4_roc_13w":
+        base = df["value"].rolling(4).mean()
+        series = (base.pct_change(13) * 100).dropna()
+    elif transform in ("chg_13w", "roc_13w"):
+        base = df["value"].resample("W-FRI").last().dropna()
+        series = (base.diff(13) if transform == "chg_13w"
+                  else base.pct_change(13) * 100).dropna()
+    else:
+        series = df["value"].dropna()
+    return series, base
+
+
+def _fred_monthly_hist_z(series, cfg, mean_val, std_val):
+    """Monthly Z history of one signal, scored like the headline card."""
+    hz = (series - mean_val) / std_val if std_val > 0 else series * 0.0
+    if cfg["transform"] in FRED_DIRECTION_TRANSFORMS:
+        hz = hz.clip(-4.0, 4.0)
+    if cfg.get("invert"):
+        hz = -hz
+    # One value per calendar month (weekly claims: last week of the month) so
+    # monthly and weekly series line up.
+    return hz.groupby(hz.index.to_period("M")).last()
+
+
+def _fred_classify(g, inf):
+    if g > 0 and inf <= 0:
+        return 1  # Goldilocks
+    if g > 0 and inf > 0:
+        return 2  # Reflation
+    if g <= 0 and inf > 0:
+        return 3  # Stagflation
+    return 4      # Deflation
+
+
+def _fred_composite_history(fred_hist_z):
+    """Monthly growth/inflation composites and quadrants, or None.
+
+    A month counts only when most growth inputs and all inflation inputs have
+    a reading for it, so the latest partial month is left out.
+    """
+    if not fred_hist_z.get("growth") or not fred_hist_z.get("inflation"):
+        return None, None
+    g_df = pd.DataFrame(fred_hist_z["growth"])
+    i_df = pd.DataFrame(fred_hist_z["inflation"])
+    g_min = max(1, len(g_df.columns) - 2)
+    i_min = len(i_df.columns)
+    g_comp = g_df.mean(axis=1).where(g_df.count(axis=1) >= g_min)
+    i_comp = i_df.mean(axis=1).where(i_df.count(axis=1) >= i_min)
+    fred_hist = pd.DataFrame({"g": g_comp, "i": i_comp}).dropna().sort_index()
+    if not len(fred_hist):
+        return None, None
+    quads = [_fred_classify(g, i) for g, i in zip(fred_hist["g"], fred_hist["i"])]
+    history = {
+        "months": [str(p) for p in fred_hist.index],
+        "growth": [round(float(v), 3) for v in fred_hist["g"]],
+        "inflation": [round(float(v), 3) for v in fred_hist["i"]],
+        "quadrants": quads,
+    }
+    return history, fred_hist
+
+
+def _fetch_fred_series_first_release(series_id, api_key, start="2000-01-01"):
+    """A FRED series as each observation was FIRST published (ALFRED).
+
+    ``output_type=4`` returns one row per observation date holding its
+    initial-release value. Series that are never revised (market prices,
+    for example) come back the same as the current data.
+    """
+    import requests as _req
+    url = "https://api.stlouisfed.org/fred/series/observations"
+    params = {
+        "series_id": series_id,
+        "api_key": api_key,
+        "file_type": "json",
+        "observation_start": start,
+        "sort_order": "asc",
+        "realtime_start": "1776-07-04",
+        "realtime_end": "9999-12-31",
+        "output_type": 4,
+    }
+    r = _req.get(url, params=params, timeout=30)
+    r.raise_for_status()
+    obs = r.json().get("observations", [])
+    records = []
+    for o in obs:
+        # Initial-release rows carry the value under "value"; some ALFRED
+        # responses name it after the series and vintage instead.
+        val = o.get("value")
+        if val is None:
+            val = next((v for k, v in o.items() if k.startswith(series_id)), None)
+        if val in (None, "."):
+            continue
+        records.append((o["date"], val))
+    df = pd.DataFrame(records, columns=["date", "value"])
+    df["date"] = pd.to_datetime(df["date"])
+    df["value"] = df["value"].astype(float)
+    df = df[~df["date"].duplicated(keep="first")]
+    return df.set_index("date")
+
+
+def _fred_history_from_dfs(fred_dfs):
+    """Monthly FRED composite quadrant history from fetched series, scored
+    exactly as the headline does (same transforms, Z basis and composites)."""
+    fred_hist_z = {"growth": {}, "inflation": {}}
+    for name, df in fred_dfs.items():
+        cfg = FRED_SERIES_CONFIG[name]
+        if cfg["category"] not in fred_hist_z or df is None or df.empty:
+            continue
+        series, _ = _fred_signal_series(df, cfg["transform"])
+        if series.empty:
+            continue
+        mean_val, std_val = _fred_z_basis(series, cfg["transform"])
+        fred_hist_z[cfg["category"]][name] = _fred_monthly_hist_z(series, cfg, mean_val, std_val)
+    history, _ = _fred_composite_history(fred_hist_z)
+    return history
+
+
 def _fetch_fred_series(series_id, api_key, start="2000-01-01"):
     """Fetch a FRED series as a DataFrame via the official FRED JSON API."""
     import requests as _req
@@ -66114,25 +66243,7 @@ def macro_quadrant():
                 # `series` is the scored signal; `base` holds the underlying
                 # value on the same dates so current and previous readings
                 # are displayed in identical units.
-                base = None
-                if transform == "roc_3m":
-                    df["roc_3m"] = df["value"].pct_change(3) * 100
-                    series = df["roc_3m"].dropna()
-                elif transform == "yoy_accel":
-                    base = df["value"].pct_change(12) * 100
-                    series = base.diff(3).dropna()
-                elif transform == "chg_3m":
-                    base = df["value"]
-                    series = base.diff(3).dropna()
-                elif transform == "ma4_roc_13w":
-                    base = df["value"].rolling(4).mean()
-                    series = (base.pct_change(13) * 100).dropna()
-                elif transform in ("chg_13w", "roc_13w"):
-                    base = df["value"].resample("W-FRI").last().dropna()
-                    series = (base.diff(13) if transform == "chg_13w"
-                              else base.pct_change(13) * 100).dropna()
-                else:
-                    series = df["value"].dropna()
+                series, base = _fred_signal_series(df, transform)
 
                 def _fmt_reading(pos, _t=transform, _s=series, _b=base, _n=name):
                     sig = float(_s.iloc[pos])
@@ -66177,14 +66288,7 @@ def macro_quadrant():
                     prev_z = -prev_z
 
                 if cfg["category"] in fred_hist_z:
-                    hz = (series - mean_val) / std_val if std_val > 0 else series * 0.0
-                    if transform in direction_transforms:
-                        hz = hz.clip(-4.0, 4.0)
-                    if cfg.get("invert"):
-                        hz = -hz
-                    # One value per calendar month (weekly claims: last week of
-                    # the month) so monthly and weekly series line up.
-                    fred_hist_z[cfg["category"]][name] = hz.groupby(hz.index.to_period("M")).last()
+                    fred_hist_z[cfg["category"]][name] = _fred_monthly_hist_z(series, cfg, mean_val, std_val)
 
                 extremity = ("Extreme" if abs(z) > 2 else
                              "Elevated" if abs(z) > 1 else "Normal")
@@ -66300,21 +66404,9 @@ def macro_quadrant():
         fred_history = None
         fred_market_agreement = None
         if fred_ok and fred_hist_z["growth"] and fred_hist_z["inflation"]:
-            g_df = pd.DataFrame(fred_hist_z["growth"])
-            i_df = pd.DataFrame(fred_hist_z["inflation"])
-            g_min = max(1, len(g_df.columns) - 2)
-            i_min = len(i_df.columns)
-            g_comp = g_df.mean(axis=1).where(g_df.count(axis=1) >= g_min)
-            i_comp = i_df.mean(axis=1).where(i_df.count(axis=1) >= i_min)
-            fred_hist = pd.DataFrame({"g": g_comp, "i": i_comp}).dropna().sort_index()
-            if len(fred_hist):
-                fred_hist_quads = [classify(g, i) for g, i in zip(fred_hist["g"], fred_hist["i"])]
-                fred_history = {
-                    "months": [str(p) for p in fred_hist.index],
-                    "growth": [round(float(v), 3) for v in fred_hist["g"]],
-                    "inflation": [round(float(v), 3) for v in fred_hist["i"]],
-                    "quadrants": fred_hist_quads,
-                }
+            fred_history, fred_hist = _fred_composite_history(fred_hist_z)
+            if fred_history:
+                fred_hist_quads = fred_history["quadrants"]
                 # How often the two views agreed: market quadrant in the last
                 # week of each month vs that month's FRED quadrant.
                 mkt_monthly = pd.Series(regimes, index=dates).groupby(dates.to_period("M")).last()
@@ -67078,6 +67170,35 @@ def macro_quadrant_asset_stats():
         return jsonify({"error": str(e)}), 502
 
 
+_fred_first_release_cache = {"data": None, "timestamp": 0, "ttl": 24 * 3600, "fred_key_hash": None}
+
+
+def _fred_first_release_history(fred_key, fred_key_hash):
+    """FRED composite history rebuilt from first-release (ALFRED) values of
+    the growth and inflation series, cached for a day per key."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    cache = _fred_first_release_cache
+    now = time.time()
+    if (cache["data"] is not None and cache["fred_key_hash"] == fred_key_hash
+            and now - cache["timestamp"] < cache["ttl"]):
+        return cache["data"]
+    names = [n for n, c in FRED_SERIES_CONFIG.items() if c["category"] in ("growth", "inflation")]
+    fred_dfs = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {n: pool.submit(_fetch_fred_series_first_release, FRED_SERIES_CONFIG[n]["id"], fred_key)
+                   for n in names}
+        for n, f in futures.items():
+            try:
+                fred_dfs[n] = f.result()
+            except Exception:
+                app.logger.warning("First-release FRED fetch failed for %s", n, exc_info=True)
+    history = _fred_history_from_dfs(fred_dfs)
+    result = {"history": history, "series": sorted(fred_dfs), "missing": sorted(set(names) - set(fred_dfs))}
+    cache.update(data=result, timestamp=now, fred_key_hash=fred_key_hash)
+    return result
+
+
 @app.route("/api/macro/quadrant/backtest", methods=["POST"])
 def macro_quadrant_backtest():
     """Backtest each quadrant map against later asset returns.
@@ -67102,6 +67223,20 @@ def macro_quadrant_backtest():
             quadrant = resp.get_json()
         fred_history = quadrant.get("fred_history") if quadrant else None
 
+        # Economic map from revised data (today's values, the default) or
+        # from each month's first-published values (ALFRED), which is what
+        # was actually known at the time.
+        econ_vintage = "first_release" if body.get("econ_vintage") == "first_release" else "revised"
+        vintage_info = None
+        if econ_vintage == "first_release":
+            if not fred_key:
+                return jsonify({"error": "A FRED API key is required for first-release data."}), 422
+            fr = _fred_first_release_history(fred_key, fred_key_hash)
+            if not fr["history"]:
+                return jsonify({"error": "First-release FRED data could not be loaded."}), 502
+            fred_history = fr["history"]
+            vintage_info = {"series": fr["series"], "missing": fr["missing"]}
+
         result = regime_backtest.run_backtest(
             _regime_weekly_prices(),
             fred_history,
@@ -67109,6 +67244,8 @@ def macro_quadrant_backtest():
             end=body.get("end") or None,
             horizon_weeks=body.get("horizon_weeks") or 4,
         )
+        result["econ_vintage"] = econ_vintage
+        result["econ_vintage_info"] = vintage_info
         return jsonify(result)
     except ValueError as e:
         return jsonify({"error": str(e)}), 422

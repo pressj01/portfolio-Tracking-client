@@ -29,9 +29,12 @@ separately in [improvement-suggestions.md](improvement-suggestions.md).
   `GET /api/macro/quadrant/asset-stats`). `QUADRANT_ASSET_TILTS` still feeds
   the headline tilts and narrative; the rule of thumb shows in cell tooltips.
 
-- [ ] **Walk-forward backtest on ALFRED vintage data.** Re-run the FRED
-  classification using the data as first published (ALFRED vintages), not
-  revised series, so the backtest doesn't benefit from hindsight.
+- [x] **Walk-forward backtest on ALFRED vintage data.** Done: the regime
+  backtest has an "Economic data: As first published (ALFRED)" option that
+  rebuilds the FRED map from first-release values (`output_type=4`), scored
+  by the same shared helpers as the headline. Not done: full vintage-by-vintage
+  reconstruction (each month as revised up to that date) and Z-scores scaled
+  on an expanding window instead of the full history.
 
 ## Income and risk
 
