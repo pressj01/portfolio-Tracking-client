@@ -62767,74 +62767,6 @@ def _get_income_bucket(ticker, classification_type, description="", overrides=No
         return "REITs / Real Estate"
 
     return "Unclassified"
-# ── Income Bucket Overrides ────────────────────────────────────────────────────
-
-@app.route("/api/income/overrides", methods=["GET"])
-def income_overrides_list():
-    """Return all income bucket overrides for the current profile."""
-    _, pids = get_profile_filter()
-    conn = get_connection()
-    placeholders = ",".join("?" * len(pids))
-    rows = conn.execute(
-        f"SELECT ticker, bucket FROM income_overrides WHERE profile_id IN ({placeholders})",
-        pids,
-    ).fetchall()
-    conn.close()
-    valid_buckets = list(INCOME_BENCHMARK_TARGETS.keys()) + ["Excluded"]
-    return jsonify(
-        overrides={r["ticker"]: r["bucket"] for r in rows},
-        bucket_options=valid_buckets,
-    )
-
-
-@app.route("/api/income/overrides", methods=["PUT"])
-def income_overrides_save():
-    """Save an income bucket override for a ticker."""
-    data = request.get_json(force=True) or {}
-    ticker = (data.get("ticker") or "").strip().upper()
-    bucket = (data.get("bucket") or "").strip()
-
-    if not ticker:
-        return jsonify(error="Ticker is required."), 400
-    valid = set(INCOME_BENCHMARK_TARGETS.keys()) | {"Excluded"}
-    if bucket not in valid:
-        return jsonify(error=f"Invalid bucket. Valid: {sorted(valid)}"), 400
-
-    _, pids = get_profile_filter()
-    pid = pids[0]
-    conn = get_connection()
-    conn.execute(
-        """INSERT INTO income_overrides (ticker, profile_id, bucket, updated_at)
-           VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-           ON CONFLICT(ticker, profile_id) DO UPDATE SET bucket = excluded.bucket,
-                                                          updated_at = excluded.updated_at""",
-        (ticker, pid, bucket),
-    )
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, ticker=ticker, bucket=bucket)
-
-
-@app.route("/api/income/overrides", methods=["DELETE"])
-def income_overrides_delete():
-    """Remove an income bucket override (revert to auto-classification)."""
-    data = request.get_json(force=True) or {}
-    ticker = (data.get("ticker") or "").strip().upper()
-    if not ticker:
-        return jsonify(error="Ticker is required."), 400
-
-    _, pids = get_profile_filter()
-    conn = get_connection()
-    placeholders = ",".join("?" * len(pids))
-    conn.execute(
-        f"DELETE FROM income_overrides WHERE ticker = ? AND profile_id IN ({placeholders})",
-        [ticker] + pids,
-    )
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, ticker=ticker)
-
-
 # ── Income Benchmark Targets ──────────────────────────────────────────────────
 
 @app.route("/api/income/targets", methods=["GET"])
@@ -68258,6 +68190,15 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Income Bucket Overrides: moved to routes/income_buckets.py (scripts/split_app_routes.py).
+from routes import income_buckets as _routes_income_buckets  # noqa: E402
+_routes_income_buckets.register_routes(sys.modules[__name__])
+from routes.income_buckets import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    income_overrides_delete,
+    income_overrides_list,
+    income_overrides_save,
+)
 
 # Macro Classification Overrides: moved to routes/macro_overrides.py (scripts/split_app_routes.py).
 from routes import macro_overrides as _routes_macro_overrides  # noqa: E402
