@@ -380,6 +380,32 @@ def plan(start, end, module):
         del first
     trailing = "".join(section.splitlines(keepends=True)[prev_end:])
 
+    # Import-time dependencies stay together, in their original order: a
+    # moving statement that reads, while app.py is imported, a name that
+    # stays in app.py stays too (a route module can't read app.py while it is
+    # imported), and so does a moving statement whose name a staying one reads
+    # at import time. Repeat until nothing changes.
+    app_owned = {n for n, k in app_bindings(ast.parse(text), local_module_names()).items() if k[0] != "import"}
+
+    def import_loads(node):
+        loads = module_level_loads(ast.Module(body=[node], type_ignores=[]))
+        return loads - {"app"} if is_route_handler(node) else loads
+
+    changed = True
+    while changed:
+        changed = False
+        moved_now = set().union(*(names for _, _, names, _ in move)) if move else set()
+        kept_loads = set().union(*(import_loads(node) for _, node, _, _ in keep)) if keep else set()
+        for item in list(move):
+            span, node, names, _ = item
+            reads_staying = (import_loads(node) & app_owned) - moved_now
+            if names & kept_loads or reads_staying:
+                move.remove(item)
+                keep.append((span, node, names, (names & kept_loads) | reads_staying))
+                changed = True
+    keep.sort(key=lambda item: item[0])
+    move.sort(key=lambda item: item[0])
+
     sec_lines = section.splitlines(keepends=True)
     moved_src = "".join("".join(sec_lines[a:b]) for (a, b), *_ in move)
     kept_src = "".join("".join(sec_lines[a:b]) for (a, b), *_ in keep)
