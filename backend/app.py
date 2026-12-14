@@ -30200,20 +30200,6 @@ def has_transactions(ticker):
     return jsonify({"has_transactions": cnt > 0, "count": cnt})
 
 
-# ── Income Tracking ────────────────────────────────────────────────────────────
-
-@app.route("/api/income-tracking", methods=["GET"])
-def list_income_tracking():
-    profile_id = get_profile_id()
-    conn = get_connection()
-    rows = conn.execute(
-        "SELECT * FROM income_tracking WHERE profile_id = ? ORDER BY import_date DESC, ticker",
-        (profile_id,),
-    ).fetchall()
-    conn.close()
-    return jsonify(rows_to_dicts(rows))
-
-
 # ── Payouts ────────────────────────────────────────────────────────────────────
 
 @app.route("/api/payouts/weekly", methods=["GET"])
@@ -59905,6 +59891,13 @@ register_live_quote_routes(app)
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Income Tracking: moved to routes/income_tracking.py (scripts/split_app_routes.py).
+from routes import income_tracking as _routes_income_tracking  # noqa: E402
+_routes_income_tracking.register_routes(sys.modules[__name__])
+from routes.income_tracking import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    list_income_tracking,
+)
 
 # Dividends: moved to routes/dividends.py (scripts/split_app_routes.py).
 from routes import dividends as _routes_dividends  # noqa: E402
