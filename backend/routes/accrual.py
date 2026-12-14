@@ -387,53 +387,40 @@ def _action_center_unconfirmed_estimates(conn, pids, today):
 
 
 def _action_center_etf_closure_rows(conn, holdings, assets_out=None):
-    """Flag held ETFs whose AUM is small enough to carry closure risk."""
+    """Flag held ETFs whose size and age carry closure risk.
+
+    Same rating as the dashboard: catalog assets, a live NEOS figure when we
+    have one, and a saved Yahoo quote for ETFs the catalog does not list.
+    Funds under a year old are not flagged.
+    """
     tickers = sorted({str(h.get("ticker") or "").strip().upper() for h in holdings if h.get("ticker")})
     if not tickers:
         return []
-    placeholders = ",".join("?" * len(tickers))
+    facts = _app._etf_provider_fund_facts(conn, tickers)
     try:
-        rows = conn.execute(
-            f"""SELECT UPPER(symbol) AS ticker, MAX(assets) AS assets
-                  FROM etf_provider_funds
-                 WHERE UPPER(symbol) IN ({placeholders})
-                 GROUP BY UPPER(symbol)""",
-            tickers,
-        ).fetchall()
-    except sqlite3.OperationalError:
-        return []
-    # The seed catalog's NEOS AUM is a months-old snapshot; the issuer's own
-    # Net Assets replaces it (and adds NEOS funds the catalog left blank).
-    assets_by_ticker = {row["ticker"]: row["assets"] for row in rows}
-    for ticker, facts in _app._neos_fund_facts_batch(tickers).items():
-        assets_by_ticker[ticker] = facts["assets"]
+        facts = _app._overlay_neos_fund_facts(facts, tickers)
+    except Exception:
+        pass
+    risks = _app._ticker_closure_risk_from_local_sources(tickers, facts)
     flagged = []
-    for ticker, assets in sorted(assets_by_ticker.items()):
-        if assets is None:
+    for ticker, risk in risks.items():
+        if not isinstance(risk, dict):
             continue
         try:
-            aum = float(assets)
+            aum = float(risk.get("aum"))
         except (TypeError, ValueError):
-            continue
-        if not math.isfinite(aum) or aum <= 0:
-            continue
-        if assets_out is not None:
+            aum = None
+        if aum is not None and math.isfinite(aum) and aum > 0 and assets_out is not None:
             assets_out[ticker] = aum
-        if aum < 10_000_000:
-            tier = "high"
-        elif aum < 25_000_000:
-            tier = "elevated"
-        elif aum < 50_000_000:
-            tier = "watch"
-        else:
+        if risk.get("tier") not in {"high", "elevated", "watch"}:
             continue
         flagged.append({
             "ticker": ticker,
             "aum": aum,
-            "tier": tier,
+            "tier": risk.get("tier"),
         })
     rank = {"high": 3, "elevated": 2, "watch": 1}
-    flagged.sort(key=lambda item: (-rank.get(item["tier"], 0), item["aum"], item["ticker"]))
+    flagged.sort(key=lambda item: (-rank.get(item["tier"], 0), item["aum"] or 0, item["ticker"]))
     return flagged
 
 

@@ -1,6 +1,7 @@
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -300,6 +301,86 @@ class TickerResearchApiTest(unittest.TestCase):
 
     def test_tappalpha_current_fund_family_includes_tmgn(self):
         self.assertTrue(app_module._is_tappalpha_fund("TMGN"))
+
+
+class SavedYahooClosureRiskTest(unittest.TestCase):
+    """ETFs missing from the provider catalog are rated from a saved quote."""
+
+    def setUp(self):
+        self._cache = dict(app_module._ticker_info_cache)
+        app_module._ticker_info_cache.clear()
+
+    def tearDown(self):
+        app_module._ticker_info_cache.clear()
+        app_module._ticker_info_cache.update(self._cache)
+
+    def _quote(self, assets, years, expense=0.75):
+        return {
+            "quoteType": "ETF",
+            "totalAssets": assets,
+            "netExpenseRatio": expense,
+            "fundInceptionDate": time.time() - years * 365.25 * 86400,
+        }
+
+    def _rate(self, ticker, payload, kind="info"):
+        def load(source, symbol, saved_kind, ttl=None):
+            if (source, symbol, saved_kind) == ("yahoo", ticker, kind):
+                return payload
+            return None
+
+        with patch.object(app_module, "_load_persisted_market_payload", side_effect=load):
+            return app_module._ticker_closure_risk_from_local_sources([ticker], {}).get(ticker)
+
+    def test_established_small_fund_missing_from_the_catalog_is_flagged(self):
+        risk = self._rate("ETTY", self._quote(2_500_000, 1.2))
+        self.assertIsNotNone(risk)
+        self.assertEqual(risk["tier"], "high")
+        self.assertGreaterEqual(risk["fund_age_years"], 1)
+        self.assertEqual(risk["aum"], 2_500_000)
+
+    def test_dividend_safety_copy_is_used_when_the_full_quote_was_not_saved(self):
+        risk = self._rate("SOLM", self._quote(2_000_000, 1.1), kind="dividend_safety_info")
+        self.assertEqual(risk["tier"], "high")
+        self.assertEqual(risk["aum"], 2_000_000)
+
+    def test_fund_under_a_year_is_not_flagged(self):
+        risk = self._rate("ISSB", self._quote(1_600_000, 0.9, expense=1.14))
+        self.assertEqual(risk["tier"], "new")
+        self.assertLess(risk["fund_age_years"], 1)
+
+    def test_saved_quote_replaces_a_stale_catalog_size(self):
+        saved = self._quote(200_000_000, 1.4, expense=0.35)
+        catalog = {"XLEI": {"assets": 26_500_000, "exp_ratio": 0.35}}
+
+        def load(source, symbol, saved_kind, ttl=None):
+            if symbol == "XLEI" and saved_kind == "info":
+                return saved
+            return None
+
+        with patch.object(app_module, "_load_persisted_market_payload", side_effect=load):
+            risk = app_module._ticker_closure_risk_from_local_sources(["XLEI"], catalog)["XLEI"]
+        self.assertEqual(risk["aum"], 200_000_000)
+        self.assertEqual(risk["tier"], "ok")
+
+    def test_issuer_assets_still_beat_a_saved_quote(self):
+        saved = self._quote(8_000_000, 2.0)
+        catalog = {"AAA": {
+            "assets": 900_000_000,
+            "exp_ratio": 0.68,
+            "inception_date": "2022-01-03",
+            "source": "NEOS Investments",
+        }}
+
+        def load(source, symbol, saved_kind, ttl=None):
+            if symbol == "AAA" and saved_kind == "info":
+                return saved
+            return None
+
+        with patch.object(app_module, "_load_persisted_market_payload", side_effect=load):
+            risk = app_module._ticker_closure_risk_from_local_sources(["AAA"], catalog)["AAA"]
+        self.assertEqual(risk["aum"], 900_000_000)
+        self.assertEqual(risk["tier"], "ok")
+        self.assertEqual(risk["aum_source"], "NEOS Investments")
 
 
 if __name__ == "__main__":

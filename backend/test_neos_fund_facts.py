@@ -160,7 +160,7 @@ class NeosFundFactsTest(unittest.TestCase):
         with patch.object(
             app_module,
             "_fetch_neos_etf_profile",
-            side_effect=lambda t: _profile(issuer[t]),
+            side_effect=lambda t: _profile(issuer[t], inception="2024-06-01"),
         ):
             rows = app_module._action_center_etf_closure_rows(
                 conn, [{"ticker": "MLPI"}, {"ticker": "XSPI"}, {"ticker": "NLSI"}]

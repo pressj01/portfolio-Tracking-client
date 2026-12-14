@@ -818,6 +818,11 @@ def _closure_risk_money(v):
     return f"${v:.0f}"
 
 
+# A fund seeded under a year ago is supposed to be small. Past that, the
+# same asset and fee tests apply at full strength.
+_CLOSURE_MIN_AGE_YEARS = 1.0
+
+
 def _closure_risk_reason(tier, aum, er, est_revenue, fund_age_years, softened):
     """Plain-English tooltip explaining an ETF's closure-risk tier."""
     parts = [f"{_closure_risk_money(aum)} AUM"]
@@ -831,18 +836,15 @@ def _closure_risk_reason(tier, aum, er, est_revenue, fund_age_years, softened):
         "elevated": "Below the fee revenue most funds need to stay profitable — worth watching for a closure notice.",
         "watch": "On the small side; comfortably profitable territory starts around $50M / ~$500k in annual fees.",
         "ok": "Comfortably above the size at which funds are usually shut down.",
+        "new": "Under a year old, so a small asset base is not rated as closure risk.",
     }.get(tier, "")
     age = ""
     if fund_age_years is not None:
         if fund_age_years < 1:
             months = max(1, int(round(fund_age_years * 12)))
-            age = f" Fund launched ~{months} month{'s' if months != 1 else ''} ago"
+            age = f" Fund launched ~{months} month{'s' if months != 1 else ''} ago."
         else:
-            age = f" Fund is ~{fund_age_years:.1f} years old"
-        if softened:
-            age += " — a small size is normal this early, so the rating is capped at Watch."
-        else:
-            age += "."
+            age = f" Fund is ~{fund_age_years:.1f} years old."
     return f"{facts} — {tail}{age}".strip()
 
 
@@ -853,12 +855,13 @@ def _assess_etf_closure_risk(info):
     closure candidate when that fee revenue can't cover its running costs
     (~$250k–$500k/yr for a small fund). Raw AUM alone is misleading — a cheap
     fund needs far more assets to break even than an expensive one — so we
-    combine an estimated-revenue test with AUM floors, and grant newly launched
-    funds a grace period (they're seeded small on purpose).
+    combine an estimated-revenue test with AUM floors. A fund under a year old
+    is not rated: issuers seed new funds small on purpose. From the first
+    anniversary the same tests apply at full strength.
 
     Returns None for anything that is not an ETF (individual stocks don't get
     liquidated for being small). Otherwise a dict with the tier
-    ('ok' | 'watch' | 'elevated' | 'high' | 'unknown'), the inputs, and a
+    ('ok' | 'watch' | 'elevated' | 'high' | 'new' | 'unknown'), the inputs, and a
     plain-English reason for the dashboard tooltip.
     """
     if not isinstance(info, dict):
@@ -892,7 +895,7 @@ def _assess_etf_closure_risk(info):
             fund_age_years = max(0.0, (time.time() - float(inception)) / (365.25 * 86400))
     except (TypeError, ValueError):
         fund_age_years = None
-    is_new = fund_age_years is not None and fund_age_years < 1.5
+    is_new = fund_age_years is not None and fund_age_years < _CLOSURE_MIN_AGE_YEARS
 
     est_revenue = aum * er if (aum is not None and er is not None) else None
 
@@ -922,11 +925,11 @@ def _assess_etf_closure_risk(info):
     else:
         tier = "ok"
 
-    # New funds are seeded small on purpose — don't sound the alarm on a fund
-    # that simply launched recently. Cap the severity at 'watch'.
+    # New funds are seeded small on purpose. Leave them off the closure list
+    # until they have been around for a year; after that, keep the real tier.
     softened = False
-    if is_new and tier in ("elevated", "high"):
-        tier = "watch"
+    if is_new and tier in ("watch", "elevated", "high"):
+        tier = "new"
         softened = True
 
     return {
@@ -1055,13 +1058,69 @@ def _yahoo_listed_symbol(ticker):
     return None, info
 
 
+def _inception_iso_from_info(info):
+    """Launch date from a Yahoo .info payload, as YYYY-MM-DD."""
+    if not isinstance(info, dict):
+        return None
+    raw = info.get("fundInceptionDate")
+    if raw in (None, ""):
+        return None
+    try:
+        stamp = float(raw)
+    except (TypeError, ValueError):
+        stamp = None
+    try:
+        if stamp is not None and stamp > 1e9:
+            return datetime.datetime.fromtimestamp(
+                stamp, datetime.timezone.utc
+            ).strftime("%Y-%m-%d")
+        parsed = pd.Timestamp(raw)
+        if pd.isna(parsed):
+            return None
+        return parsed.strftime("%Y-%m-%d")
+    except Exception:
+        return None
+
+
+def _saved_yahoo_info(ticker):
+    """Yahoo fund facts already saved by research or dividend screens.
+
+    Closure ratings must not call quoteSummary. A cold in-memory cache would
+    otherwise skip every ETF the provider catalog does not list, even when a
+    saved quote already has assets, fees, and a launch date. ``info`` wins
+    when it has assets; the dividend-safety copy is the same shape and covers
+    symbols that never had a full quote saved.
+    """
+    ticker = str(ticker or "").strip().upper()
+    if not ticker:
+        return {}
+    fallback = None
+    for kind in ("info", "dividend_safety_info"):
+        try:
+            payload = _app._load_persisted_market_payload("yahoo", ticker, kind)
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            continue
+        quote_type = str(payload.get("quoteType") or "").upper()
+        assets = payload.get("totalAssets") or payload.get("totalNetAssets")
+        if quote_type != "ETF" and not assets:
+            continue
+        if assets:
+            return payload
+        if fallback is None and quote_type == "ETF":
+            fallback = payload
+    return fallback or {}
+
+
 def _ticker_closure_risk_from_local_sources(tickers, fund_facts=None):
-    """ETF closure risk from the in-process .info cache and provider catalog.
+    """ETF closure risk from saved quotes and the provider catalog.
 
     The dashboard grade endpoint used to call _yf_ticker(t).info for every
     holding before downloading prices. Yahoo's quoteSummary is far slower than
     the history download, so Portfolio Grade / Sharpe / beta sat blank for a
     long time (or never landed if the .info storm rate-limited the download).
+    Saved quotes from other screens fill that gap without a live lookup.
     """
     result = {}
     fund_facts = fund_facts or {}
@@ -1074,12 +1133,22 @@ def _ticker_closure_risk_from_local_sources(tickers, fund_facts=None):
         cached = _app._ticker_info_cache.get(ticker)
         if cached and (now - cached.get("ts", 0)) < 86400:
             info = cached.get("info") or {}
+        if not info:
+            info = _saved_yahoo_info(ticker)
         facts = fund_facts.get(ticker) or {}
-        if facts.get("assets"):
+        saved_assets = None
+        if isinstance(info, dict):
+            saved_assets = info.get("totalAssets") or info.get("totalNetAssets")
+        # An issuer figure (NEOS Net Assets) beats everything. A saved Yahoo
+        # quote beats the seed catalog, which is a point-in-time snapshot and
+        # was leaving established funds off this list — and flagging others
+        # on a size they have since outgrown. The catalog is the fallback
+        # when nothing newer was saved.
+        if facts.get("assets") and (facts.get("source") or not saved_assets):
             risk = _app._assess_etf_closure_risk_with_fallback(info, {
                 "total_assets": facts.get("assets"),
                 "expense_ratio_pct": facts.get("exp_ratio"),
-                "inception_date": facts.get("inception_date"),
+                "inception_date": facts.get("inception_date") or _inception_iso_from_info(info),
                 "fund_type": "ETF",
                 "data_source": facts.get("source") or "ETF provider catalog",
             })

@@ -119,13 +119,14 @@ const CLOSURE_TIER = {
   elevated: { rank: 2, label: 'Elevated', color: 'var(--warning-money)' },
   watch: { rank: 1, label: 'Watch', color: 'var(--warning-text)' },
   ok: { rank: 0, label: 'OK', color: 'var(--pos)' },
+  new: { rank: -1, label: 'New', color: 'var(--text-dim)' },
   unknown: { rank: -1, label: '?', color: 'var(--text-dim)' },
 }
 const isAtClosureRisk = (info) => ['watch', 'elevated', 'high'].includes(info?.tier)
 
 // Full closure-risk warning for the ETF lookup detail view. The backend already
-// factored in fund size × expense ratio (fee revenue), AUM floors, and a grace
-// period for newly launched funds, so we just render its verdict.
+// factored in fund size × expense ratio (fee revenue) and AUM floors, and it
+// leaves funds under a year old unrated, so we just render its verdict.
 function ClosureRiskWarning({ info }) {
   if (!isAtClosureRisk(info)) return null
   const tier = CLOSURE_TIER[info.tier] || CLOSURE_TIER.unknown

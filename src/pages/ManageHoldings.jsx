@@ -2306,13 +2306,14 @@ const CLOSURE_TIER = {
   elevated: { label: 'Elevated', color: 'var(--warning-money)' },
   watch: { label: 'Watch', color: 'var(--warning-text)' },
   ok: { label: 'OK', color: 'var(--pos)' },
+  new: { label: 'New', color: 'var(--text-dim)' },
   unknown: { label: '?', color: 'var(--text-dim)' },
 }
 
 function ClosureRiskBadge({ info }) {
   if (!info) return <span style={{ color: 'var(--text-dim)' }} title="Not an ETF — individual stocks aren't rated for closure risk.">—</span>
   const tier = CLOSURE_TIER[info.tier] || CLOSURE_TIER.unknown
-  if (info.tier === 'ok' || info.tier === 'unknown') {
+  if (info.tier === 'ok' || info.tier === 'unknown' || info.tier === 'new') {
     return <span style={{ color: 'var(--text-dim)', fontSize: '0.72rem' }} title={info.reason || ''}>{tier.label}</span>
   }
   return (
@@ -3088,7 +3089,7 @@ export default function ManageHoldings() {
         }),
         _risk: risk,
         _closure: closure,
-        _closure_sort: CLOSURE_TIER[closure?.tier] ? { high: 3, elevated: 2, watch: 1, ok: 0, unknown: -1 }[closure.tier] : -2,
+        _closure_sort: CLOSURE_TIER[closure?.tier] ? { high: 3, elevated: 2, watch: 1, ok: 0, new: -1, unknown: -1 }[closure.tier] : -2,
         _grade_sort: GRADE_RANK[grade] ?? null,
         grade,
       }

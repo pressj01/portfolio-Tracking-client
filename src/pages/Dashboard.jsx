@@ -243,6 +243,7 @@ const CLOSURE_TIER = {
   elevated: { rank: 2, label: 'Elevated', color: 'var(--warning-money)' },
   watch: { rank: 1, label: 'Watch', color: 'var(--warning-text)' },
   ok: { rank: 0, label: 'OK', color: 'var(--pos)' },
+  new: { rank: -1, label: 'New', color: 'var(--text-dim)' },
   unknown: { rank: -1, label: '?', color: 'var(--text-dim)' },
 }
 const closureRank = (info) => CLOSURE_TIER[info?.tier]?.rank ?? -2
@@ -2597,9 +2598,8 @@ export default function Dashboard() {
         if (!atRisk.length) return null
         const sig = atRisk.map(h => h.ticker).sort().join(',')
         const highCount = atRisk.filter(h => h._closure.tier === 'high').length
-        // Serious cases (established funds actually below break-even) get full
-        // detail; the watch tier — mostly newly launched funds in their grace
-        // period — is collapsed to a compact ticker list so the banner stays short.
+        // Serious cases get full detail. Watch is a fund at least a year old that
+        // is under the asset or fee line, collapsed to a ticker list.
         const serious = atRisk.filter(h => h._closure.tier === 'high' || h._closure.tier === 'elevated')
         const watch = atRisk.filter(h => h._closure.tier === 'watch')
         return (
@@ -2646,7 +2646,7 @@ export default function Dashboard() {
               <p style={{ margin: '0 0 0.15rem' }}>
                 <span style={{ color: CLOSURE_TIER.watch.color, fontWeight: 700 }}>Watch</span>{' '}
                 <span style={{ color: 'var(--text-dim)' }}>
-                  (small, most newly launched — a low size is normal early on):{' '}
+                  (small — under $50M, or under about $500k a year in fees):{' '}
                   {watch.map(h => h.ticker).join(', ')}
                 </span>
               </p>
