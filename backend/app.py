@@ -41655,81 +41655,6 @@ def _get_single_stock_etfs():
         return result
     _single_stock_etf_cache = frozenset(result)
     return result
-# ── Analytics: Income Calendar ─────────────────────────────────────────────────
-
-@app.route("/api/analytics/income-calendar", methods=["POST"])
-def analytics_income_calendar():
-    data = request.get_json() or {}
-    req_tickers = [t.upper() for t in data.get("tickers", [])]
-    if not req_tickers:
-        return jsonify({"months": [], "tickers": [], "monthly_totals": []})
-
-    _, cal_pids = get_profile_filter()
-    cal_ph = ",".join("?" * len(cal_pids))
-    conn = get_connection()
-    months_labels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-    ticker_data = []
-    for t in req_tickers:
-        # Get pay months from monthly_payout_tickers
-        row = conn.execute("SELECT pay_month FROM monthly_payout_tickers WHERE ticker = ?", (t,)).fetchone()
-        div_row = conn.execute(
-            f"""SELECT SUM(COALESCE(estim_payment_per_year, 0)) AS estim_payment_per_year,
-                       MAX(div_frequency) AS div_frequency
-                 FROM all_account_info
-                 WHERE ticker = ? AND profile_id IN ({cal_ph})
-                   AND COALESCE(quantity, 0) > 1e-9
-                HAVING COUNT(*) > 0""",
-            [t] + cal_pids
-        ).fetchone()
-        if not div_row:
-            continue
-        annual = float(div_row["estim_payment_per_year"] or 0)
-        freq = (div_row["div_frequency"] or "").strip().upper()
-
-        amounts = [0.0] * 12
-        if freq == "W":
-            # Weekly: spread evenly
-            weekly = annual / 52
-            amounts = [round(weekly * 4.33, 2)] * 12
-        elif freq == "M":
-            monthly = annual / 12
-            amounts = [round(monthly, 2)] * 12
-        elif row and row["pay_month"]:
-            # Quarterly/Semi-annual/Annual — use pay_month data
-            pay_months = [int(m.strip()) for m in str(row["pay_month"]).split(",") if m.strip().isdigit()]
-            if pay_months:
-                per_payment = annual / len(pay_months)
-                for m in pay_months:
-                    if 1 <= m <= 12:
-                        amounts[m - 1] = round(per_payment, 2)
-        else:
-            # Default: spread quarterly starting month 3
-            if freq == "Q":
-                for m in [2, 5, 8, 11]:
-                    amounts[m] = round(annual / 4, 2)
-            elif freq in ("SA", "S"):
-                for m in [5, 11]:
-                    amounts[m] = round(annual / 2, 2)
-            elif freq == "A":
-                amounts[11] = round(annual, 2)
-            else:
-                monthly = annual / 12
-                amounts = [round(monthly, 2)] * 12
-
-        ticker_data.append({"ticker": t, "amounts": amounts})
-
-    conn.close()
-
-    monthly_totals = [0.0] * 12
-    for td in ticker_data:
-        for i in range(12):
-            monthly_totals[i] += td["amounts"][i]
-    monthly_totals = [round(v, 2) for v in monthly_totals]
-
-    return jsonify({"months": months_labels, "tickers": ticker_data, "monthly_totals": monthly_totals})
-
-
 # ── Analytics: Backtest ───────────────────────────────────────────────────────
 
 @app.route("/api/analytics/backtest", methods=["POST"])
@@ -44324,6 +44249,13 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Analytics: Income Calendar: moved to routes/analytics_income_calendar.py (scripts/split_app_routes.py).
+from routes import analytics_income_calendar as _routes_analytics_income_calendar  # noqa: E402
+_routes_analytics_income_calendar.register_routes(sys.modules[__name__])
+from routes.analytics_income_calendar import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    analytics_income_calendar,
+)
 
 # Correlation Matrix: moved to routes/correlation.py (scripts/split_app_routes.py).
 from routes import correlation as _routes_correlation  # noqa: E402
