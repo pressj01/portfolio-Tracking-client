@@ -59,6 +59,16 @@ class BaselineTests(_DbCase):
 
 
 class ShippedMigrationTests(_DbCase):
+    def test_portfolio_guardrails_preserve_existing_rules(self):
+        database.ensure_tables_exist(self.conn)
+        self.conn.execute("""INSERT INTO portfolio_guardrails(scope_key,metric,threshold,priority)
+                             VALUES ('profile:1','weight',8,'warning')""")
+        database.ensure_tables_exist(self.conn)
+        self.assertEqual(self.conn.execute(
+            "SELECT threshold,enabled,notify,snooze_until FROM portfolio_guardrails").fetchall(),
+            [(8, 1, 1, None)])
+        self.assertIn(5, sm.applied_versions(self.conn))
+
     def test_distribution_health_log_table(self):
         database.ensure_tables_exist(self.conn)
         self.assertEqual(_cols(self.conn, "distribution_health_log"),

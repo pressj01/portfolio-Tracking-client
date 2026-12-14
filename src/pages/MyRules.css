@@ -1,0 +1,15 @@
+.ac-rules .ac-title-row, .ac-rules h2, .ac-rules p, .ac-rule-editor { margin: 0; }
+.ac-rules > p, .ac-rule-editor p, .ac-rules small { color: var(--text-dim); font-size: .87rem; line-height: 1.5; }
+.ac-rules .ac-title-row { flex-wrap: wrap; align-items: center; }
+.ac-rule-editor fieldset { display: flex; gap: .85rem; flex-wrap: wrap; padding: 0; margin: .85rem 0; border: 0; }
+.ac-rule-editor label { display: grid; gap: .35rem; font-size: .81rem; color: var(--text-dim); flex: 1 0 auto; }
+.ac-rules select, .ac-rules input { background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: .5rem; border-radius: 5px; font: inherit; }
+.ac-rule-editor input { width: 100%; min-width: 7rem; }
+.ac-rule-editor .ac-item-actions { margin-top: .7rem; }
+.ac-rules .ac-item-actions { font-size: .85rem; }
+.ac-rules summary { color: var(--accent-bright); cursor: pointer; }
+.ac-rules .ac-item { overflow-wrap: anywhere; }
+@media (max-width: 960px) {
+  .ac-rules .ac-item { grid-template-columns: 1fr; }
+  .ac-rules .ac-item-actions { justify-content: flex-start; }
+}

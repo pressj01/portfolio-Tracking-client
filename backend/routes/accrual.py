@@ -16,6 +16,7 @@ import math
 import re
 import sqlite3
 import time
+import guardrails
 
 _app = None  # the app module (app.py), set by register_routes
 _routes = []
@@ -385,7 +386,7 @@ def _action_center_unconfirmed_estimates(conn, pids, today):
     return past
 
 
-def _action_center_etf_closure_rows(conn, holdings):
+def _action_center_etf_closure_rows(conn, holdings, assets_out=None):
     """Flag held ETFs whose AUM is small enough to carry closure risk."""
     tickers = sorted({str(h.get("ticker") or "").strip().upper() for h in holdings if h.get("ticker")})
     if not tickers:
@@ -416,6 +417,8 @@ def _action_center_etf_closure_rows(conn, holdings):
             continue
         if not math.isfinite(aum) or aum <= 0:
             continue
+        if assets_out is not None:
+            assets_out[ticker] = aum
         if aum < 10_000_000:
             tier = "high"
         elif aum < 25_000_000:
@@ -434,7 +437,7 @@ def _action_center_etf_closure_rows(conn, holdings):
     return flagged
 
 
-def _action_center_cef_discount_rows(holdings):
+def _action_center_cef_discount_rows(holdings, discounts_out=None):
     """CEF Connect discounts/premiums for tickers currently held."""
     held = {str(h.get("ticker") or "").strip().upper() for h in holdings if h.get("ticker")}
     if not held:
@@ -451,6 +454,8 @@ def _action_center_cef_discount_rows(holdings):
             discount = float(discount)
         except (TypeError, ValueError):
             continue
+        if discounts_out is not None and math.isfinite(discount):
+            discounts_out[ticker] = -discount
         if discount <= -10 or discount >= 8:
             flagged.append({
                 "ticker": ticker,
@@ -682,7 +687,8 @@ def action_center():
                 id="estimated-dividends-unconfirmed",
             )
 
-        closure_rows = _action_center_etf_closure_rows(conn, holdings)
+        assets, discounts = {}, {}
+        closure_rows = _action_center_etf_closure_rows(conn, holdings, assets)
         if closure_rows:
             serious = [row for row in closure_rows if row["tier"] in {"high", "elevated"}]
             watch = [row for row in closure_rows if row["tier"] == "watch"]
@@ -715,7 +721,7 @@ def action_center():
                 id="etf-closure-risk",
             )
 
-        cef_rows = _action_center_cef_discount_rows(holdings)
+        cef_rows = _action_center_cef_discount_rows(holdings, discounts)
         if cef_rows:
             shown = ", ".join(
                 f"{row['ticker']} {_action_pct(row['premium_discount'])}"
@@ -1082,6 +1088,22 @@ def action_center():
         except Exception:
             _app.app.logger.warning("Action Center could not read macro verdict changes", exc_info=True)
 
+        from routes import payment_ledger, portfolio_summary
+
+        def load_nav():
+            info, choices, cash = _app._nav_assessment_inputs(conn, is_agg, pids)
+            result = portfolio_summary._cached_nav_assessment(
+                pids, is_agg, "1Y", None, info, _app._nav_saved_reference_choices(choices), cash)
+            return result["verdict"]["strength"]
+
+        scope_key = _action_center_scope_key(is_agg, pids)
+        rules = guardrails.evaluate(conn, scope_key, holdings, assets, discounts, today,
+                                    payment_ledger._distribution_full_market_history, load_nav, _app.app.logger)
+        for rule in rules:
+            if rule["status"] == "triggered" and rule["notify"]:
+                _action_item(items, "guardrail", rule["priority"], rule["title"], rule["detail"],
+                             rule["route"], id=f"guardrail-{rule['id']}", rule_id=rule["id"], cta="Review")
+
         if not items and holdings:
             _action_item(
                 items,
@@ -1098,7 +1120,6 @@ def action_center():
         for item in items:
             item.pop("priority_rank", None)
 
-        scope_key = _action_center_scope_key(is_agg, pids)
         completed_rows = conn.execute(
             """SELECT action_id, completed_at
                FROM action_center_completions
@@ -1131,9 +1152,31 @@ def action_center():
         }
         return jsonify({
             "summary": summary,
+            "rules": rules,
+            "rule_options": guardrails.options(),
+            "rule_tickers": sorted({h["ticker"].strip().upper() for h in holdings if h["ticker"]}),
             "items": items[:limit],
             "completed_items": completed_items[:limit],
         })
+    finally:
+        conn.close()
+
+
+@_route("/api/action-center/rules", methods=["POST"])
+@_route("/api/action-center/rules/<int:rule_id>", methods=["PUT", "PATCH", "DELETE"])
+def action_center_rule(rule_id=None):
+    scope = _action_center_scope_key(*_app.get_profile_filter())
+    conn = _app.get_connection()
+    try:
+        guardrails.save(conn, scope, rule_id, request.method, request.get_json(silent=True), datetime.date.today())
+        conn.commit()
+        return jsonify(ok=True)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except LookupError as exc:
+        return jsonify(error=str(exc)), 404
+    except sqlite3.IntegrityError:
+        return jsonify(error="This portfolio already has a rule with that condition."), 409
     finally:
         conn.close()
 

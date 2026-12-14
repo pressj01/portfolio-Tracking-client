@@ -76,11 +76,29 @@ def _option_positioning(conn):
     """)
 
 
+def _portfolio_guardrails(conn):
+    conn.execute("""
+        CREATE TABLE portfolio_guardrails (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope_key TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            ticker TEXT NOT NULL DEFAULT '',
+            threshold REAL NOT NULL,
+            priority TEXT NOT NULL,
+            notify INTEGER NOT NULL DEFAULT 1,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            snooze_until TEXT,
+            UNIQUE(scope_key, metric, ticker, threshold)
+        )
+    """)
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
     Migration(3, "regime_prediction_source", _regime_prediction_source),
     Migration(4, "option_positioning_daily", _option_positioning),
+    Migration(5, "portfolio_guardrails", _portfolio_guardrails),
 ]
 
 

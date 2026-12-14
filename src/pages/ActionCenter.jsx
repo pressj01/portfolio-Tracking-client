@@ -4,6 +4,7 @@ import { useMarketRefresh } from '../context/MarketRefreshContext'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { convertMoneyText, formatMoney } from '../utils/money'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
+import MyRules from './MyRules'
 
 const PRIORITY_LABEL = {
   all: 'All',
@@ -14,6 +15,7 @@ const PRIORITY_LABEL = {
 }
 
 const KIND_LABEL = {
+  guardrail: 'My Rules',
   allocation: 'Allocation',
   data: 'Data',
   dividend: 'Dividend',
@@ -37,7 +39,7 @@ function ActionSummaryCard({ label, value, sub, tone }) {
   )
 }
 
-function ActionItem({ item, onComplete, onRestore, onRefresh, busy, refreshing }) {
+function ActionItem({ item, onComplete, onRestore, onRefresh, onManage, busy, refreshing }) {
   const kind = KIND_LABEL[item.kind] || item.kind || 'Portfolio'
   const isRefresh = item.action === 'refresh'
   return (
@@ -54,6 +56,7 @@ function ActionItem({ item, onComplete, onRestore, onRefresh, busy, refreshing }
         <p>{convertMoneyText(item.detail)}</p>
       </div>
       <div className="ac-item-actions">
+        {item.rule_id && <button type="button" className="btn btn-secondary" onClick={onManage}>My Rules</button>}
         {item.completed ? (
           <button
             type="button"
@@ -94,13 +97,18 @@ function ActionItem({ item, onComplete, onRestore, onRefresh, busy, refreshing }
 }
 
 export default function ActionCenter() {
+  const { selection } = useProfile()
+  const [filter, setFilter] = useState('all')
+  return <ActionCenterView key={selection} filter={filter} setFilter={setFilter} />
+}
+
+function ActionCenterView({ filter, setFilter }) {
   const pf = useProfileFetch()
   const { selection, currentProfileName } = useProfile()
   const { runMarketRefresh, isRefreshing, message: refreshMessage } = useMarketRefresh()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [filter, setFilter] = useState('all')
   const [busyItemId, setBusyItemId] = useState(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
 
@@ -137,7 +145,7 @@ export default function ActionCenter() {
   const counts = data?.summary?.counts || {}
   const warningCount = counts.warning || 0
   const infoCount = counts.info || 0
-  const portfolioName = data?.summary?.profile || currentProfileName
+  const portfolioName = currentProfileName || data?.summary?.profile
 
   const updateCompletion = async (item, method) => {
     setBusyItemId(item.id)
@@ -207,7 +215,7 @@ export default function ActionCenter() {
             <ActionSummaryCard label="Monthly Income" value={formatMoney(data.summary.monthly_income, { zeroIfInvalid: true })} />
           </div>
 
-          <div className="ac-filter-row" role="tablist" aria-label="Action priority filters">
+          <div className="ac-filter-row" role="group" aria-label="Action Center views">
             {['all', 'warning', 'info', 'success', 'completed'].map(key => {
               const count = key === 'all'
                 ? items.length
@@ -217,6 +225,7 @@ export default function ActionCenter() {
               return (
                 <button
                   key={key}
+                  aria-pressed={filter === key}
                   type="button"
                   className={`tr-pbtn${filter === key ? ' tr-pbtn-active' : ''}`}
                   onClick={() => setFilter(key)}
@@ -225,9 +234,15 @@ export default function ActionCenter() {
                 </button>
               )
             })}
+            <button type="button" className={`tr-pbtn${filter === 'rules' ? ' tr-pbtn-active' : ''}`}
+              aria-pressed={filter === 'rules'} onClick={() => setFilter('rules')}>
+              My Rules ({data.rules?.length || 0})
+            </button>
           </div>
 
-          {filteredItems.length === 0 ? (
+          {filter === 'rules' ? (
+            <MyRules data={data} portfolio={portfolioName} reload={() => setRefreshVersion(v => v + 1)} />
+          ) : filteredItems.length === 0 ? (
             <div className="card ac-empty">
               {filter === 'completed'
                 ? 'No completed action items.'
@@ -246,6 +261,7 @@ export default function ActionCenter() {
                   onComplete={action => updateCompletion(action, 'complete')}
                   onRestore={action => updateCompletion(action, 'restore')}
                   onRefresh={handleRefreshData}
+                  onManage={() => setFilter('rules')}
                 />
               ))}
             </div>

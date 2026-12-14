@@ -654,6 +654,7 @@ _PROFILE_DELETE_INDIRECT_TARGETS = (
     ),
     ("aggregate_config", "member_profile_id = ?"),
     ("action_center_completions", "scope_key = 'profile:' || CAST(? AS TEXT)"),
+    ("portfolio_guardrails", "scope_key = 'profile:' || CAST(? AS TEXT)"),
 )
 
 
@@ -1034,6 +1035,7 @@ def delete_aggregate(agg_id):
     conn = _app.get_connection()
     try:
         conn.execute("DELETE FROM aggregates WHERE id = ?", (agg_id,))
+        conn.execute("DELETE FROM portfolio_guardrails WHERE scope_key = ?", (f"aggregate:{agg_id}",))
         # ON DELETE CASCADE removes aggregate_config rows; ensure FKs enforced
         conn.execute("DELETE FROM aggregate_config WHERE aggregate_id = ?", (agg_id,))
         conn.commit()

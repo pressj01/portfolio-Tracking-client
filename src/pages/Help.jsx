@@ -737,7 +737,23 @@ function ActionCenterHelp() {
         <li><strong>Watch</strong> — shows info-priority items to monitor.</li>
         <li><strong>Clear</strong> — shows success-priority items that are in good shape.</li>
         <li><strong>Completed</strong> — shows reviewable items you marked complete; use Restore to return one to the active list.</li>
+        <li><strong>My Rules</strong> lets you set personal guardrails for the selected portfolio or aggregate. Built-in checks continue to run independently.</li>
       </ul>
+
+      <h3>My Rules</h3>
+      <p>Choose a check, set a threshold and select <strong>Save rule</strong>. For example, choose Holding weight, All eligible holdings and Above 8% to find every ticker exceeding 8% of holdings value. A ticker held in several member accounts is combined.</p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9' }}>
+        <li>Check holding weight, income concentration, estimated monthly portfolio income, a distribution cut, ETF assets, CEF discount or the one-year portfolio NAV erosion level. Enter dollar thresholds in USD and discounts as positive percentages.</li>
+        <li>The latest cut compares two regular payouts at annual rates. Weak NAV erosion also catches Strong. These checks can take longer because they load market history.</li>
+        <li>Choose Needs Review or Watch for priority. Action Center alerts appear while the condition is met. My Rules only keeps the result on this tab. Checks run when Action Center or its Dashboard preview loads. There are no background messages.</li>
+        <li>Check rules rechecks the saved conditions. Refresh Data also updates market data. Unavailable means there is no usable reading. The checked count includes only holdings with data for the selected metric.</li>
+        <li>Snooze for 1, 7 or 30 days or pause until you select Resume. Use Edit to change the condition or Delete to remove it.</li>
+      </ul>
+      <HelpScreenshot
+        src="./help-screenshots/action-center/my-rules.png"
+        alt="My Rules showing the monthly income editor, a triggered concentration alert and a clear holding weight check"
+        caption="This sample portfolio has two saved rules. A third rule is being set up to check monthly income."
+      />
 
       <HelpScreenshot
         src="./help-screenshots/action-center/action-center-completed.jpg"

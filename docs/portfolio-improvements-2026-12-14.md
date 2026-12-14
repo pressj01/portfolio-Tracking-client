@@ -29,6 +29,9 @@ is $8,700 a month.
 
 ## 2. Portfolio Guardrails
 
+Implemented in Action Center → My Rules. Rules are saved separately for each
+portfolio and aggregate. Choose Action Center alerts or My Rules only.
+
 **Which changes deserve my attention?** Let each user configure Action Center
 rules, severity, notification preferences and snooze periods. Extend the
 existing checks for concentration and allocation drift.
