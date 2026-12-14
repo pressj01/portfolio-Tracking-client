@@ -62767,80 +62767,6 @@ def _get_income_bucket(ticker, classification_type, description="", overrides=No
         return "REITs / Real Estate"
 
     return "Unclassified"
-# ── Income Benchmark Targets ──────────────────────────────────────────────────
-
-@app.route("/api/income/targets", methods=["GET"])
-def income_targets_list():
-    """Return current income benchmark targets (custom or defaults)."""
-    _, pids = get_profile_filter()
-    targets = _load_income_targets(pids)
-    # Check if custom targets exist
-    conn = get_connection()
-    placeholders = ",".join("?" * len(pids))
-    count = conn.execute(
-        f"SELECT COUNT(*) as cnt FROM income_benchmark_targets WHERE profile_id IN ({placeholders})",
-        pids,
-    ).fetchone()["cnt"]
-    conn.close()
-    return jsonify(
-        targets=targets,
-        is_custom=count > 0,
-        defaults=INCOME_BENCHMARK_DEFAULTS,
-    )
-
-
-@app.route("/api/income/targets", methods=["PUT"])
-def income_targets_save():
-    """Save custom income benchmark targets."""
-    data = request.get_json(force=True) or {}
-    targets = data.get("targets")
-    if not targets or not isinstance(targets, dict):
-        return jsonify(error="targets dict is required."), 400
-
-    # Validate all values are numbers and sum to ~100
-    total = 0
-    for bucket, pct in targets.items():
-        try:
-            pct = float(pct)
-        except (TypeError, ValueError):
-            return jsonify(error=f"Invalid percentage for {bucket}"), 400
-        if pct < 0:
-            return jsonify(error=f"Percentage for {bucket} cannot be negative"), 400
-        total += pct
-    if abs(total - 100) > 0.5:
-        return jsonify(error=f"Targets must sum to 100% (currently {total:.1f}%)"), 400
-
-    _, pids = get_profile_filter()
-    pid = pids[0]
-    conn = get_connection()
-    # Clear existing and insert fresh
-    conn.execute("DELETE FROM income_benchmark_targets WHERE profile_id = ?", (pid,))
-    for bucket, pct in targets.items():
-        conn.execute(
-            """INSERT INTO income_benchmark_targets (bucket, profile_id, target_pct, updated_at)
-               VALUES (?, ?, ?, CURRENT_TIMESTAMP)""",
-            (bucket, pid, float(pct)),
-        )
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, targets=targets)
-
-
-@app.route("/api/income/targets", methods=["DELETE"])
-def income_targets_reset():
-    """Reset income benchmark targets to defaults."""
-    _, pids = get_profile_filter()
-    conn = get_connection()
-    placeholders = ",".join("?" * len(pids))
-    conn.execute(
-        f"DELETE FROM income_benchmark_targets WHERE profile_id IN ({placeholders})",
-        pids,
-    )
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, targets=INCOME_BENCHMARK_DEFAULTS)
-
-
 # ── Reinvestment Impact ────────────────────────────────────────────────────────
 
 def _reinvest_resolve_category_tickers(conn, pids, cat_ids, categories, sub_ids=None):
@@ -68190,6 +68116,15 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Income Benchmark Targets: moved to routes/benchmark_targets.py (scripts/split_app_routes.py).
+from routes import benchmark_targets as _routes_benchmark_targets  # noqa: E402
+_routes_benchmark_targets.register_routes(sys.modules[__name__])
+from routes.benchmark_targets import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    income_targets_list,
+    income_targets_reset,
+    income_targets_save,
+)
 
 # Income Bucket Overrides: moved to routes/income_buckets.py (scripts/split_app_routes.py).
 from routes import income_buckets as _routes_income_buckets  # noqa: E402
