@@ -5,7 +5,7 @@
 .dist-note { color: var(--text-dim); font-size: .85rem; line-height: 1.5; margin: .55rem 0 1rem; }
 .dist-note a { color: var(--accent-bright); }
 .dist-tabs { overflow-x: auto; overflow-y: hidden; margin-bottom: 1rem; }
-.dist-tabs .tab { margin-bottom: 0; white-space: nowrap; }
+.dist-tabs .tab { margin-bottom: 0; white-space: nowrap; padding-inline: clamp(.7rem, 1.2vw, 1.5rem); }
 .dist-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1.15rem; margin-bottom: 1rem; }
 .dist-controls h2 { margin: 0 auto 0 0; }
 .dist-controls label { display: flex; flex-direction: column; gap: .35rem; font-size: .8rem; color: var(--text-dim); }
@@ -187,3 +187,36 @@
 .dist-exclusions-bar label.dist-checkbox { display: flex; align-items: center; gap: .45rem; font-size: .85rem; color: var(--text); margin-left: auto; }
 .dist-exclusions-bar label.dist-checkbox input { accent-color: var(--accent); }
 .dist-sold-tag { font-size: .68rem; font-weight: 600; color: var(--text-dim); border: 1px solid var(--border); border-radius: 8px; padding: 0 .35rem; text-decoration: none; }
+/* Income Change Analyzer */
+.income-method, .income-coverage { color: var(--text-dim); font-size: .83rem; line-height: 1.5; }
+.income-method { padding-bottom: .45rem; }
+.income-method[open] { flex-basis: 100%; }
+.income-coverage { margin: -.25rem 0 1rem; }
+.income-method summary, .income-coverage summary { color: var(--accent-bright); cursor: pointer; }
+.income-coverage summary strong { color: var(--warning); }
+.income-method p, .income-coverage p { margin: .35rem 0; max-width: 100ch; }
+.income-waterfall { padding-bottom: .75rem; overflow-x: auto; }
+.income-step {
+  display: grid; grid-template-columns: 12rem minmax(7rem, 1fr) 8rem 9.5rem;
+  align-items: center; width: 100%; min-width: 39rem; text-align: right;
+  padding: 0 .65rem; border: 0; border-radius: 5px; height: 2.12rem;
+  color: var(--text); background: transparent; font: inherit; font-size: .87rem;
+  font-variant-numeric: tabular-nums;
+}
+.income-step > :first-child { text-align: left; font-weight: 600; }
+.income-step small { color: var(--text-dim); font-weight: 400; }
+.income-step-head { color: var(--text-dim); font-size: .75rem; height: 1.6rem; }
+button.income-step:enabled { cursor: pointer; }
+button.income-step:enabled:hover, .income-step[aria-pressed=true] { background: var(--dist-highlight); }
+.income-step[aria-pressed=true] { box-shadow: inset 3px 0 var(--accent); }
+button.income-step:disabled { color: var(--text-dim); }
+.income-track { height: 100%; position: relative; border-left: 1px solid var(--border); }
+.income-connector { position: absolute; top: 50%; height: 100%; border-left: 1px dashed var(--text-dim); }
+.income-bar { position: absolute; height: 52%; top: 24%; min-width: 2px; border-radius: 2px; }
+.income-table-controls.dist-controls { margin-bottom: 0; scroll-margin-bottom: 12rem; }
+.income-trade-shares { display: block; margin-top: .15rem; font-size: .75rem; }
+.income-balance { display: block; color: var(--text-dim); margin-top: .25rem; }
+.income-balance b { color: var(--text); }
+.income-detail { text-align: left; padding: .35rem 0; font-size: .82rem; white-space: normal; }
+.income-detail p { color: var(--text-dim); margin: .35rem 0; }
+.income-event { display: grid; grid-template-columns: 8rem 13rem 1fr; gap: .5rem; padding: .35rem 0; margin-top: .35rem; border-top: 1px solid var(--border); }

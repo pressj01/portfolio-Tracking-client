@@ -8,6 +8,9 @@ Sources: the regime-forecast review behind the uncertainty bands (shipped in
 session's own findings. The older product review from August 2026 lives
 separately in [improvement-suggestions.md](improvement-suggestions.md).
 
+The [December 14 portfolio improvement proposals](portfolio-improvements-2026-12-14.md)
+cover income changes, personal alerts, cash timing, a decision journal and options assignment.
+
 ## Regime model (Macro Regime Dashboard → Regime Quadrants)
 
 - [x] **Log the band ranges with each prediction, then check calibration.**

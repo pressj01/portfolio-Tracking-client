@@ -195,6 +195,51 @@ def portfolio_distributions_analyzer():
     return jsonify(rows=rows, as_of=today.isoformat())
 
 
+@_route("/api/portfolio-distributions/income-changes", methods=["GET"])
+def portfolio_income_changes():
+    """Monthly income at two date closes and the events connecting them."""
+    from concurrent.futures import ThreadPoolExecutor
+    from income_changes import analyze_ticker, portfolio_positions
+
+    today = datetime.date.today()
+    try:
+        start = datetime.date.fromisoformat(request.args.get("start", ""))
+        end = datetime.date.fromisoformat(request.args.get("end", ""))
+    except ValueError:
+        return jsonify(error="Enter both dates in YYYY-MM-DD format."), 400
+    if start.year < 1900 or not start < end <= today:
+        return jsonify(error="Choose a start date before the end date, ending today or earlier."), 400
+
+    model, failed = _distribution_model_or_error()
+    if failed:
+        return failed
+    if model:
+        positions = {p["ticker"]: [{"quantity": p["shares"], "model": True}] for p in model["positions"]}
+    else:
+        _, pids = _app.get_profile_filter()
+        conn = _app.get_connection()
+        try:
+            ids = _app._dividend_payment_profile_ids_for_read(conn, pids)
+            positions = portfolio_positions(conn, ids, start, today)
+        finally:
+            conn.close()
+
+    def analyze(symbol):
+        accounts = positions[symbol]
+        hint = next((a["frequency"] for a in accounts if a.get("frequency")), "")
+        frequency = _app._distribution_frequency_code(hint) or hint.upper()
+        try:
+            market = model["markets"].get(symbol) if model else _distribution_full_market_history(symbol)
+            return analyze_ticker(symbol, accounts, market, start, end, today, frequency)
+        except Exception:
+            _app.app.logger.warning("Income change history unavailable for %s", symbol, exc_info=True)
+            return {"ticker": symbol, "status": "unavailable", "message": "Could not load distribution history."}
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        rows = [r for r in pool.map(analyze, sorted(positions)) if r is not None]
+    return jsonify(start=start.isoformat(), end=end.isoformat(), rows=rows)
+
+
 @_route("/api/distribution-health", methods=["GET"])
 def distribution_health_report():
     """Is each held option-income fund and CEF earning its distribution?

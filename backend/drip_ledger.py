@@ -514,18 +514,17 @@ def ledger_candidates(conn, profile_ids, start_key, end_key, model_all, today, e
     }
 
 
-def _load_positions(conn, profile_ids, tickers, since, today):
-    """Holdings, trades (all of them, for the backwards replay) and payments."""
-    ids = list(dict.fromkeys(int(pid) for pid in profile_ids))
-    tickers = sorted({str(t).strip().upper() for t in tickers if str(t).strip()})
+def load_holdings_and_trades(conn, ids, tickers, today):
+    """Account positions and full trade histories for backwards share replay."""
     if not ids or not tickers:
-        return {}, {}, {}
+        return {}, {}
     id_marks, t_marks = _marks(ids), _marks(tickers)
     holdings = {}
     for row in conn.execute(
         f"""SELECT profile_id, UPPER(TRIM(ticker)) AS ticker, SUM(COALESCE(quantity, 0)) AS quantity,
                    MAX(description) AS description, MAX(div) AS div,
-                   MAX(estim_payment_per_year) AS estim
+                   MAX(estim_payment_per_year) AS estim, MAX(div_frequency) AS frequency,
+                   MIN(NULLIF(purchase_date, '')) AS purchase_date
             FROM all_account_info WHERE profile_id IN ({id_marks}) AND UPPER(TRIM(ticker)) IN ({t_marks})
             GROUP BY 1, 2""", [*ids, *tickers],
     ):
@@ -545,11 +544,24 @@ def _load_positions(conn, profile_ids, tickers, since, today):
         if day is None or shares <= 0:
             continue
         buy = row["kind"] == "BUY"
+        notes = str(row["notes"] or "").casefold()
         trades[(int(row["profile_id"]), row["ticker"])].append({
             "day": day, "order": order, "kind": row["kind"], "shares": shares,
             "signed": shares if buy else -shares, "price": _num(row["price_per_share"]) or None,
-            "drip": buy and is_drip_notes(row["notes"]), "profile_id": int(row["profile_id"]),
+            "drip": buy and is_drip_notes(notes), "profile_id": int(row["profile_id"]),
+            "adjustment": any(tag in notes for tag in ("[adjustment]", "[opening balance]", "[estimated opening lot]")),
         })
+    return holdings, trades
+
+
+def _load_positions(conn, profile_ids, tickers, since, today):
+    """Holdings, trades (all of them, for the backwards replay) and payments."""
+    ids = list(dict.fromkeys(int(pid) for pid in profile_ids))
+    tickers = sorted({str(t).strip().upper() for t in tickers if str(t).strip()})
+    if not ids or not tickers:
+        return {}, {}, {}
+    holdings, trades = load_holdings_and_trades(conn, ids, tickers, today)
+    id_marks, t_marks = _marks(ids), _marks(tickers)
     payments = defaultdict(list)
     for row in conn.execute(
         f"""SELECT profile_id, UPPER(TRIM(ticker)) AS ticker, payment_date, ex_date, amount, source

@@ -264,6 +264,13 @@ def _special_payouts(pay_days, payouts):
             continue
         typical = median(nearby)
         if before < 0.7 * typical and after < 0.7 * typical and before + after <= 1.3 * typical:
+            # Three consecutive weekly gaps indicate a new schedule. Otherwise
+            # the first weeks after a monthly-to-weekly switch look like extras.
+            if 5 <= before <= 9 and 5 <= after <= 9 and (
+                (i >= 2 and 5 <= gaps[i - 2] <= 9) or
+                (i + 1 < len(gaps) and 5 <= gaps[i + 1] <= 9)
+            ):
+                continue
             specials.add(regular[i])
     return specials
 
@@ -319,13 +326,13 @@ def analyze_distribution_market(market, today=None, frequency_hint=None):
         # A stale close from weeks before the ex-date is not a valid anchor.
         price = prices[days[idx]] if idx >= 0 and (day - days[idx]).days <= 7 else None
         i = regular_index.get(day)
-        rate = None
+        rate = multiplier = None
         if i is not None:
             code = _cadence(gaps[max(0, i - 3):i] if i else gaps[:3]) or current_code
             multiplier = CADENCES.get(code, (None, None))[1]
             rate = payouts[day] / price * multiplier * 100 if price and multiplier else None
         events.append({"date": day.isoformat(), "amount": payouts[day], "close": price,
-                       "annualized_yield": rate, "special": i is None})
+                       "annualized_yield": rate, "payments_per_year": multiplier, "special": i is None})
 
     regular_events = [e for e in events if not e["special"]]
     rates = [e["annualized_yield"] for e in regular_events if e["annualized_yield"] is not None]

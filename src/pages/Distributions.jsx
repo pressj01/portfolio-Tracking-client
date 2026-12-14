@@ -6,6 +6,7 @@ import ThemedPlot from '../components/ThemedPlot'
 import DistributionIncomeFloor from './DistributionIncomeFloor'
 import DistributionDripLedger from './DistributionDripLedger'
 import DistributionChanges from './DistributionChanges'
+import IncomeChangeAnalyzer from './IncomeChangeAnalyzer'
 import DistributionHealth from './DistributionHealth'
 import DistributionSortHeader from '../components/DistributionSortHeader'
 import BuilderModelSelect from '../components/BuilderModelSelect'
@@ -16,7 +17,11 @@ import { formatMoney, formatMoneyDelta } from '../utils/money'
 import './Distributions.css'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const TABS = [['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'], ['health', 'Distribution Health'], ['portfolio', 'Portfolio Income'], ['floor', 'Income Floor'], ['drip', 'DRIP Ledger']]
+const TABS = [
+  ['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'],
+  ['income-changes', 'Income Change Analyzer'], ['health', 'Distribution Health'], ['portfolio', 'Portfolio Income'],
+  ['floor', 'Income Floor'], ['drip', 'DRIP Ledger'],
+]
 const TAB_IDS = new Set(TABS.map(([id]) => id))
 // Tabs that leave out the tickers switched off in the exclusion picker.
 const EXCLUSION_TABS = new Set(['monthly', 'analyzer', 'portfolio', 'floor'])
@@ -457,6 +462,7 @@ export default function Distributions() {
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(() => (TAB_IDS.has(searchParams.get('tab')) ? searchParams.get('tab') : 'monthly'))
   const [year, setYear] = useState(null)
+  const [incomeRange, setIncomeRange] = useState({ period: '90d' })
   const [includeEstimates, setIncludeEstimates] = useState(true)
   const [floorIncludeEstimates, setFloorIncludeEstimates] = useState(false)
   const [monthlyQuery, setMonthlyQuery] = useState('')
@@ -632,6 +638,7 @@ export default function Distributions() {
         showSold={showSold} setShowSold={model ? null : setShowSold} soldTickers={soldTickers} soldThisYear={soldThisYear} year={data.year} />}
       {tab === 'monthly' && <MonthlyIncome history={shownData} holdings={shownHoldings} year={year} setYear={setYear} includeEstimates={includeEstimates} setIncludeEstimates={setIncludeEstimates} query={monthlyQuery} setQuery={setMonthlyQuery} model={model} />}
       {tab === 'changes' && <DistributionChanges rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={holdings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
+      {tab === 'income-changes' && <IncomeChangeAnalyzer key={snapshotKey} today={data.as_of} model={model} range={incomeRange} setRange={setIncomeRange} />}
       {tab === 'analyzer' && <Analyzer rows={marketRowsFor(analyzerSymbols)} loading={loadingMarket} holdings={shownIncomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
       {tab === 'health' && <DistributionHealth refreshKey={refresh} model={model} />}
       {tab === 'portfolio' && <PortfolioIncome holdings={shownIncomeHoldings} history={shownData} market={market} loading={loadingMarket} model={model} />}

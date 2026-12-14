@@ -3516,8 +3516,8 @@ function DistributionsHelp() {
       <h2>Distributions</h2>
       <p style={{ marginBottom: '1rem' }}>
         The Distributions page (Portfolio → Distributions) tracks what your holdings paid, how their payouts have changed, and
-        whether that income covers your spending. It has seven tabs: <strong>Monthly Income</strong>,
-        <strong> Distribution Analyzer</strong>, <strong>Distribution Changes</strong>, <strong>Distribution Health</strong>, <strong>Portfolio Income</strong>,
+        whether that income covers your spending. The eight tabs are <strong>Monthly Income</strong>,
+        <strong> Distribution Analyzer</strong>, <strong>Distribution Changes</strong>, <strong>Income Change Analyzer</strong>, <strong>Distribution Health</strong>, <strong>Portfolio Income</strong>,
         <strong> Income Floor</strong> and <strong>DRIP Ledger</strong>. Every tab reads the portfolio selected in the navbar,
         or a Portfolio Builder model (see <em>Testing a Portfolio Builder model</em> below). <strong>Refresh data</strong> at
         the top right reloads the page&apos;s data.
@@ -3526,7 +3526,7 @@ function DistributionsHelp() {
       <h3 style={h3}>Choosing which holdings count</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A bar at the top of <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>, <strong>Portfolio Income</strong> and
-        <strong> Income Floor</strong> sets which holdings those four tabs count. Distribution Changes, Distribution Health and the DRIP Ledger don&apos;t have it
+        <strong> Income Floor</strong> sets which holdings those four tabs count. Distribution Changes, Income Change Analyzer, Distribution Health and the DRIP Ledger don&apos;t have it
         and aren&apos;t affected by it.
       </p>
       <ul style={ul}>
@@ -3592,6 +3592,20 @@ function DistributionsHelp() {
         <li>Each regular payout is compared with the regular payout before it; special distributions are left out, and a fund that changed how often it pays is compared at its annual rate. Tickers are links: in <em>By fund</em>, clicking one charts its payouts against its daily closing price under the row; in <em>Every change</em>, it switches the chart below the table to that fund. Below the table, a chart also shows your annual distribution income at the payouts in effect on each date. Your choices on this tab are remembered.</li>
       </ul>
       {shot('distributions-changes.png', 'Distribution Changes tab with the period, show, based on and threshold controls, the Raised, Cut, Unchanged, Annual income impact and Payout vs price cards, and the Distribution changes by fund table', 'Distribution Changes: raises and cuts over the last 90 days, their effect on annual income, and a row per fund.')}
+
+      <h3 style={h3}>Income Change Analyzer</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Choose two dates to see why estimated monthly income changed. Each estimate uses the shares held at the end of that day
+        multiplied by the latest regular payout per share and payments per year, divided by 12. For cash received, see Monthly Income.
+      </p>
+      <ul style={ul}>
+        <li>Select a waterfall row to see which tickers contributed. Select a ticker to check the dates, shares, rates and amounts. The table subtotal follows the filter. The chart always shows the full comparison.</li>
+        <li>Starting shares, ending shares and net shares show how your position changed. The share counts below purchases, DRIP, sales and adjustments explain that change. Expand a ticker to see total shares immediately before and after each reinvestment or trade. Payout changes alone leave share counts unchanged.</li>
+        <li>The replay includes positions sold since the starting date. Each regular payout change applies to the shares held before trading on the ex-date. For example, if a monthly payout rises from $1 to $1.10 on 100 shares and you then buy 10 more, the increase adds $10 per month and the purchase adds $11.</li>
+        <li>Reinvestments use recorded DRIP purchases. The app adjusts share counts for splits and shows balance corrections separately. Expand the coverage summary to check estimated opening shares and unavailable holdings.</li>
+        <li>Portfolio Builder models hold shares constant, so only payout changes affect their estimated income.</li>
+      </ul>
+      {shot('distributions-income-changes.png', 'Income Change Analyzer waterfall with DRIP reinvestments selected and ALFA expanded to show its purchases and rate changes', 'In this sample portfolio, reinvestments added $82.80 to estimated monthly income across three holdings. The expanded ticker shows how much each trade contributed.')}
 
       <h3 style={h3}>Distribution Health</h3>
       <p style={{ marginBottom: '0.75rem' }}>
