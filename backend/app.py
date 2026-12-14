@@ -20226,14 +20226,102 @@ def _fetch_globalx_distribution_snapshot(ticker):
     }
 
 
+def _fetch_amplify_distribution_pack(ticker):
+    """Read the public distribution history used by Amplify's fund pages."""
+    import requests
+
+    url = (
+        "https://firestore.googleapis.com/v1/projects/amplify-etfs-data-feed/"
+        "databases/(default)/documents/funds/"
+        f"{urllib.parse.quote(ticker, safe='')}/distributions_pack/full"
+    )
+    try:
+        response = requests.get(url, timeout=8)
+        response.raise_for_status()
+        fields = response.json().get("fields", {})
+        if fields.get("schema", {}).get("integerValue") != "1":
+            return None
+        rows = fields.get("rows", {}).get("arrayValue", {}).get("values", [])
+    except (requests.RequestException, ValueError, AttributeError):
+        return None
+
+    scheduled = {}
+    paid = {}
+    for row in rows:
+        fields = row.get("mapValue", {}).get("fields", {})
+        ex_ts = _parse_timestamp_value(fields.get("exDate", {}).get("stringValue"))
+        if ex_ts is None:
+            continue
+        pay_ts = _parse_timestamp_value(fields.get("payableDate", {}).get("stringValue"))
+        if fields.get("type", {}).get("stringValue") in (None, "income"):
+            scheduled[ex_ts] = pay_ts
+        amount_field = fields.get("amount", {})
+        try:
+            amount = float(next(iter(amount_field.values()), None))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(amount) and amount > 0:
+            previous_amount, previous_pay = paid.get(ex_ts, (0.0, None))
+            paid[ex_ts] = (previous_amount + amount, pay_ts or previous_pay)
+
+    if not scheduled:
+        return None
+    # The most recent regular ex-dates describe the fund's current cadence.
+    # Keep capital gains in actual cash history, even when they share an ex-date.
+    freq = (
+        _infer_dividend_frequency_from_dates(sorted(scheduled)[-8:])
+        if len(scheduled) >= 2 else None
+    )
+    entries = [(ex_ts, amount, pay_ts) for ex_ts, (amount, pay_ts) in paid.items()]
+    snapshot = _amplify_distribution_snapshot(entries, list(scheduled.items()), freq)
+    snapshot["frequency_authoritative"] = freq is not None
+    return snapshot
+
+
+def _amplify_distribution_snapshot(entries, scheduled, freq):
+    """Keep the latest known amount and the next published ex/pay pair."""
+    entries = sorted(entries, key=lambda item: item[0])
+    history = pd.Series(
+        [item[1] for item in entries],
+        index=pd.DatetimeIndex([item[0] for item in entries]),
+        dtype=float,
+    )
+    history = history[~history.index.duplicated(keep="last")]
+    pay_map = {item[0]: item[2] for item in entries if item[2] is not None}
+    chosen_ex = history.index[-1] if not history.empty else max(dict(scheduled))
+    chosen_pay = pay_map.get(chosen_ex) or dict(scheduled).get(chosen_ex)
+
+    # The next scheduled dates may be available before an amount is declared.
+    today = pd.Timestamp.now().normalize()
+    upcoming_rows = [
+        (ex_ts, pay_ts) for ex_ts, pay_ts in scheduled if (pay_ts or ex_ts) >= today
+    ]
+    if upcoming_rows:
+        chosen_ex, chosen_pay = min(upcoming_rows, key=lambda row: row[0])
+
+    return {
+        "known": True,
+        "has_dividend": not history.empty,
+        "div": float(history.iloc[-1]) if not history.empty else None,
+        "ex_div_date": chosen_ex.strftime("%m/%d/%y"),
+        "div_pay_date": chosen_pay.strftime("%m/%d/%y") if chosen_pay is not None else None,
+        "freq": freq,
+        "history": history,
+    }
+
+
 def _fetch_amplify_distribution_snapshot(ticker):
-    """Fetch recent official distribution history from Amplify fund pages when available."""
+    """Fetch official distributions, falling back to legacy fund-page tables."""
     import html
     import requests
 
     ticker = (ticker or "").strip().upper()
     if not ticker:
         return None
+
+    snapshot = _fetch_amplify_distribution_pack(ticker)
+    if snapshot is not None:
+        return snapshot
 
     url = f"https://amplifyetfs.com/{ticker.lower()}/"
     try:
@@ -20313,38 +20401,8 @@ def _fetch_amplify_distribution_snapshot(ticker):
     if not entries:
         return None
 
-    entries.sort(key=lambda item: item[0])
-    history = pd.Series([item[1] for item in entries], index=pd.DatetimeIndex([item[0] for item in entries]))
-    history = history[~history.index.duplicated(keep="last")]
-    history = history.sort_index()
-
-    pay_map = {item[0]: item[2] for item in entries if item[2] is not None}
-    latest_actual_ex = history.index[-1]
-    chosen_ex = latest_actual_ex
-    chosen_pay = pay_map.get(latest_actual_ex)
-
-    # Amplify publishes future ex/pay rows before the amount is declared.
-    # Keep the latest actual amount, but show the next known schedule date.
-    today = pd.Timestamp.now().normalize()
-    upcoming_rows = [
-        (ex_ts, pay_ts)
-        for ex_ts, pay_ts in scheduled
-        if ex_ts is not None and ex_ts >= today
-    ]
-    if upcoming_rows:
-        upcoming_rows.sort(key=lambda item: item[0])
-        chosen_ex, chosen_pay = upcoming_rows[0]
-
-    inferred_freq = _infer_dividend_frequency_from_dates([item[0] for item in scheduled])
-    return {
-        "known": True,
-        "has_dividend": True,
-        "div": float(history.iloc[-1]),
-        "ex_div_date": chosen_ex.strftime("%m/%d/%y"),
-        "div_pay_date": chosen_pay.strftime("%m/%d/%y") if chosen_pay is not None else None,
-        "freq": freq or inferred_freq or _infer_dividend_frequency_from_history(history),
-        "history": history,
-    }
+    freq = freq or _infer_dividend_frequency_from_dates([item[0] for item in scheduled])
+    return _amplify_distribution_snapshot(entries, scheduled, freq)
 
 
 _QUANTIFY_BROWSER_UA = (
@@ -20932,7 +20990,7 @@ def _is_amplify_fund(ticker, description=""):
         return True
     explicit_family = {
         "BAGY", "BITY", "DIVO", "QDVO", "IDVO",
-        "HCOW", "HAKY", "ETTY", "SLJY",
+        "HCOW", "HAKY", "ETTY", "SILJ", "SLJY",
     }
     return ticker in explicit_family
 
@@ -21270,6 +21328,7 @@ _FUND_FAMILY_REGISTRY = [
         "fetcher": "_fetch_amplify_distribution_snapshot",
         "legacy": _is_amplify_fund,
         "page_url": "https://amplifyetfs.com/{ticker_lower}/",
+        "cache_version": "pack-v1",
     },
     {
         "name": "Quantify Funds",
@@ -21916,10 +21975,8 @@ def _fetch_official_distribution_snapshot(ticker, description=None, discover=Fal
     if entry is None:
         return None
     cache_key = (ticker, entry["fetcher"])
-    persist_kind = (
-        f"{str(entry['fetcher'] or 'distribution')}"
-        f":{_OFFICIAL_DISTRIBUTION_CACHE_VERSION}"
-    )
+    version = entry.get("cache_version", _OFFICIAL_DISTRIBUTION_CACHE_VERSION)
+    persist_kind = f"{entry['fetcher'] or 'distribution'}:{version}"
     cached = _cache_get(
         _OFFICIAL_DISTRIBUTION_CACHE,
         cache_key,
@@ -48466,6 +48523,10 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             if not selected_event:
                 return merged
             merged.update(selected_event)
+            corrected_frequency = (
+                selected_event.get("frequency_authoritative")
+                and selected_event.get("freq") != str(holding.get("freq") or "").strip().upper()
+            )
             for field in (
                 "quantity", "annual_income", "current_value", "current_price",
                 "payment_income", "payment_history", "description",
@@ -48477,6 +48538,8 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
                     selected_event.get("official_schedule")
                     or selected_event.get("amount_estimated") is False
                 ):
+                    continue
+                if corrected_frequency and field in ("payment_income", "annual_income"):
                     continue
                 if holding_value is not None and (field != "description" or holding_value):
                     merged[field] = holding_value
@@ -48508,17 +48571,15 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             or item.get("div_frequency")
             or ""
         ).strip().upper()
-        # A cadence picked on the holdings screen outranks the one inferred from
-        # payment spacing. Without this the correction reached the calendar card
-        # (which reads the stored value) but never the schedule, so a fund fixed
-        # to semi-annual kept drawing the weekly payments its old history
-        # implied — on this tab and on every screen resolving dates through it.
-        if _calendar_frequency_pinned(item) and stored_frequency:
+        # A pinned or verified issuer cadence takes precedence over the spacing
+        # of recorded transactions. Keep actual dates for cash reporting.
+        fixed_frequency = (
+            _calendar_frequency_pinned(item) or item.get("frequency_authoritative")
+        )
+        if fixed_frequency and stored_frequency:
             frequency = stored_frequency
-            # Those recorded payments were produced under the cadence the user
-            # just overruled, so they cannot anchor the corrected schedule
-            # either. Real paid dates are still matched below; only the rhythm
-            # projected from them is dropped.
+            # Use recorded dates to anchor projections only if their spacing
+            # agrees with the corrected cadence.
             schedule_history = (
                 history
                 if _payment_history_frequency(history, frequency) == frequency
@@ -49262,10 +49323,14 @@ def _build_cal_events_locked(holdings=None, is_aggregate=None, profile_ids=None)
             freq = "M"
 
         official = official_snapshot_for(ticker, description)
+        official_freq = str((official or {}).get("freq") or "").strip().upper()
+        frequency_authoritative = bool(
+            official_freq and not freq_pinned and official.get("frequency_authoritative")
+        )
+        frequency_corrected = frequency_authoritative and official_freq != freq.upper()
         if official:
             if amount_pinned and not dates_pinned:
                 amount_pinned = not _iqqi_has_new_declaration(ticker, official, ex_value)
-            official_freq = (official.get("freq") or "").strip().upper()
             if official_freq and not freq_pinned:
                 freq = official_freq
             try:
@@ -49421,10 +49486,11 @@ def _build_cal_events_locked(holdings=None, is_aggregate=None, profile_ids=None)
             })
             if derived:
                 amount = derived
-        if (payment_income is None or payment_income <= 0) and amount and quantity > 0:
-            payment_income = amount * quantity
-        if (annual_income is None or annual_income <= 0) and amount and quantity > 0:
-            annual_income = amount * quantity * freq_payments
+        if amount and quantity > 0:
+            if frequency_corrected or payment_income <= 0:
+                payment_income = amount * quantity
+            if frequency_corrected or annual_income <= 0:
+                annual_income = amount * quantity * freq_payments
 
         normalized_pay_ts = _parse_timestamp_value(pay_dt)
         if normalized_pay_ts is None:
@@ -49452,6 +49518,7 @@ def _build_cal_events_locked(holdings=None, is_aggregate=None, profile_ids=None)
             "current_value": round(current_value, 2) if current_value > 0 else None,
             "freq":          freq,
             "freq_label":    FREQ_LABEL.get(freq, freq.lower() if freq else ""),
+            "frequency_authoritative": frequency_authoritative,
             "color":         FREQ_COLOR.get(freq, "#8899aa"),
             "pay_date":      normalized_pay_date.isoformat(),
             "pay_month":     normalized_pay_date.strftime("%b"),
@@ -65905,7 +65972,8 @@ def _distribution_health_rows(pids=None):
                     continue
                 if math.isfinite(c) and c > 0 and d <= end:
                     prices[d] = c
-            result = dh.assess_fund(f["kind"], analysis, prices, cef_map.get(ticker))
+            sources = _cef_reported_sources(ticker, today) if f["kind"] == "cef" else None
+            result = dh.assess_fund(f["kind"], analysis, prices, cef_map.get(ticker), sources)
         except Exception:
             app.logger.warning("Distribution health unavailable for %s", ticker, exc_info=True)
             result = {"kind": f["kind"], "status": "unknown",
@@ -65925,6 +65993,26 @@ def _distribution_health_rows(pids=None):
     order = {"uncovered": 0, "watch": 1, "covered": 2, "unknown": 3}
     rows.sort(key=lambda r: (order.get(r["status"], 4), -(r["annual_income"] or 0)))
     return rows, today
+
+
+def _cef_reported_sources(ticker, today):
+    """A CEF's Section 19 sources for its last 12 months of payouts, from CEF
+    Connect's distribution history (cached 30 min, last copy kept on disk).
+    None when CEF Connect has none or can't be reached."""
+    import distribution_health as dh
+
+    start = today - datetime.timedelta(days=400)
+    try:
+        payload = _cefconnect_json(
+            f"/api/v3/distributionhistory/fund/{urllib.parse.quote(ticker)}/"
+            f"{start.month}-{start.day}-{start.year}/{today.month}-{today.day}-{today.year}",
+            f"distribution-sources:{ticker}",
+        )
+    except Exception:
+        app.logger.info("No CEF Connect distribution sources for %s", ticker, exc_info=True)
+        return None
+    rows = payload.get("Data") if isinstance(payload, dict) else None
+    return dh.reported_sources(rows, today)
 
 
 _distribution_health_sweep_state = {"running": False, "tried": 0.0}

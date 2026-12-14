@@ -118,9 +118,14 @@ first: 1, 5 and 8.
   "<ticker> moved from Watch to Uncovered" (`distribution_health.worsened`).
   Improvements aren't flagged.
 
-- [ ] **6. Real return-of-capital figures for CEFs.** "Paid from capital" is an
-  estimate. Load issuers' Section 19 notices for held CEFs to replace it with
-  reported figures.
+- [x] **6. Real return-of-capital figures for CEFs.** Done: Distribution Health
+  reads each held CEF's per-payment sources from CEF Connect's distribution
+  history (`/api/v3/distributionhistory/fund/...`, the Section 19(a) split)
+  and shows the reported return of capital for the last 12 months of payouts
+  in CEF details, with the full split on hover and as a sort option
+  (`distribution_health.reported_sources`). It replaces the estimate under
+  coverage for those CEFs; it doesn't change the status. Option-income ETFs
+  keep the estimate (no reported source for them).
 
 ### Release and upkeep
 

@@ -48,12 +48,37 @@ const CEF_SORT_FIELDS = {
   discount: { label: 'Discount', tip: 'premium / discount to NAV (most negative = deepest discount)', value: f => f.cef?.premium_discount },
   unii: { label: 'UNII', tip: 'UNII per share (negative = paying out more income than earned)', value: f => f.cef?.unii_per_share },
   managed: { label: 'Managed', tip: 'managed distribution (ascending puts funds without one first)', value: f => (f.cef ? (f.cef.managed_distribution ? 1 : 0) : null) },
+  roc: { label: 'Return of capital', tip: 'reported return of capital as a share of the last 12 months of payouts', value: f => f.reported_sources?.roc_pct },
 }
 
 const pct = (v, digits = 1) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(digits)}%`)
 const plainPct = (v, digits = 1) => (v == null ? '—' : `${Number(v).toFixed(digits)}%`)
 
-function CoverageCell({ w }) {
+// Issuer-reported sources (Section 19 notices via CEF Connect), in the CEF
+// details column.
+const SOURCE_LABEL = [
+  ['income', 'Net investment income'],
+  ['st_gain', 'Short-term gains'],
+  ['lt_gain', 'Long-term gains'],
+  ['roc', 'Return of capital'],
+  ['unspecified', 'Not broken out'],
+]
+
+function ReportedSources({ r }) {
+  if (!r) return null
+  const title = [
+    `Sources the fund reported for ${r.payments} payment${r.payments === 1 ? '' : 's'} paid ${r.first_paid} to ${r.last_paid} (Section 19 notices, via CEF Connect):`,
+    ...SOURCE_LABEL.filter(([k]) => r.pct[k] > 0).map(([k, label]) => `${label} ${plainPct(r.pct[k])}`),
+    'These are the fund\'s estimates when it paid; the year-end tax form can differ.',
+  ].join('\n')
+  return (
+    <div title={title} style={{ color: r.roc_pct >= 50 ? 'var(--p-ff9800)' : undefined }}>
+      {plainPct(r.roc_pct, 0)} return of capital <span style={{ color: 'var(--text-muted)' }}>(reported)</span>
+    </div>
+  )
+}
+
+function CoverageCell({ w, reported = false }) {
   if (!w || w.coverage == null) return <span style={{ color: 'var(--text-muted)' }}>—</span>
   const color = w.coverage >= 1 ? 'var(--p-4caf50)' : w.coverage >= 0.5 ? 'var(--p-ff9800)' : 'var(--neg-2)'
   const short = w.days != null
@@ -63,12 +88,13 @@ function CoverageCell({ w }) {
     `Total return ${pct(w.total_return)} vs distributions ${plainPct(w.distribution_yield)}${period}`,
     w.price_change != null ? `Price change ${pct(w.price_change)}${period}` : null,
     `Estimated capital shortfall ${plainPct(w.paid_from_capital)}${period}`,
+    reported ? 'The fund\'s reported return of capital is under CEF details.' : null,
   ].filter(Boolean).join('\n')
   return (
     <span title={title}>
       <strong style={{ color }}>{(Math.max(w.coverage, 0) * 100).toFixed(0)}%</strong>
       {short && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{w.label} · {w.days} {w.days === 1 ? 'day' : 'days'}</div>}
-      {w.paid_from_capital > 0 && (
+      {w.paid_from_capital > 0 && !reported && (
         <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{plainPct(w.paid_from_capital)} from capital</div>
       )}
     </span>
@@ -211,9 +237,9 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
                           {f.frequency && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{f.frequency}</div>}
                         </td>
                         <td style={td}><PayoutCell f={f} /></td>
-                        <td style={td}><CoverageCell w={recent} /></td>
+                        <td style={td}><CoverageCell w={recent} reported={!!f.reported_sources} /></td>
                         <td style={td}>
-                          <CoverageCell w={long} />
+                          <CoverageCell w={long} reported={!!f.reported_sources} />
                           {long && <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{long.label}</div>}
                         </td>
                         <td className="dist-left" style={{ ...td, fontSize: '0.72rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
@@ -226,6 +252,7 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
                                 </div>
                               )}
                               {c.managed_distribution && <div title="Pays a set rate regardless of earnings; return of capital is common">Managed distribution</div>}
+                              <ReportedSources r={f.reported_sources} />
                             </>
                           ) : '—'}
                         </td>
@@ -243,7 +270,9 @@ export default function DistributionHealth({ refreshKey = 0, model = null }) {
           <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.6rem', maxWidth: 980, lineHeight: 1.5 }}>
             CEFs use NAV from CEF Connect when available. Option-income ETFs and funds assessed since their first close use market
             prices with distributions reinvested. Short windows show the return and payouts for the days shown, without annualizing.
-            &ldquo;From capital&rdquo; estimates the gap between payouts and total return. Tax treatment can differ.
+            &ldquo;From capital&rdquo; estimates the gap between payouts and total return. For CEFs, CEF details shows the
+            return of capital the fund itself reported for the last 12 months of payouts (Section 19 notices, via CEF Connect)
+            in its place; hover it for every source. Both can differ from the year-end tax treatment.
           </p>
         </>
       )}

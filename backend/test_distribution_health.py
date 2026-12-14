@@ -220,10 +220,16 @@ class EndpointTests(unittest.TestCase):
             return "option_income" if "Option Income" in name else "other"
 
         cef_rows = {"BBBB": {"distribution_rate_nav": 6.0, "return_on_nav_1y": 7.0, "return_on_nav_3y": 6.5}}
+        today = date.today()
+
+        def cef_connect(path, cache_key):
+            self.assertIn("/api/v3/distributionhistory/fund/BBBB/", path)
+            return {"Data": [_src(today - timedelta(days=3), 0.1, income=0.04, roc=0.06)]}
         with patch.object(self.app, "_cef_row_map", return_value=cef_rows), \
              patch.object(self.app, "_classify_fund_kind", side_effect=kind), \
              patch.object(self.app, "_nav_screen_market_history", side_effect=lambda t, *_: young_market if t == "AAAA" else market), \
              patch.object(self.app, "_distribution_market_end", return_value=TODAY), \
+             patch.object(self.app, "_cefconnect_json", side_effect=cef_connect) as cef_call, \
              patch.object(self.app, "get_profile_filter", return_value=(1, [1])):
             resp = self.client.get("/api/distribution-health")
         self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True)[:300])
@@ -236,6 +242,9 @@ class EndpointTests(unittest.TestCase):
         self.assertIsNone(by_ticker["AAAA"]["ttm_yield"])
         self.assertEqual(by_ticker["BBBB"]["kind"], "cef")
         self.assertEqual(by_ticker["BBBB"]["windows"][0]["source"], "nav")
+        self.assertEqual(by_ticker["BBBB"]["reported_sources"]["roc_pct"], 60.0)
+        self.assertIsNone(by_ticker["AAAA"]["reported_sources"])  # not a CEF: no lookup
+        self.assertEqual(cef_call.call_count, 1)
         self.assertEqual(sum(data["summary"][k] for k in ("covered", "watch", "uncovered", "unknown")), 2)
         self.assertEqual(data["summary"]["income"]["covered"], 200.0)
         conn = self._conn()
@@ -287,6 +296,51 @@ class EndpointTests(unittest.TestCase):
         finally:
             conn.close()
         self.assertEqual(logged, [("AAAA", TODAY.isoformat(), "watch")])  # unknown isn't logged
+
+
+def _src(pay, total, income=None, roc=0.0, lt=None, st=None, ex=None):
+    """A made-up CEF Connect distribution-history row."""
+    return {"TotDiv": total, "Income": income, "CapitalReturn": roc, "CapitalLT": lt, "CapitalST": st,
+            "Special": None, "PayDateDisplay": f"{pay.month}/{pay.day}/{pay.year}",
+            "ExDivDateDisplay": ex or f"{pay.month}/{max(pay.day - 10, 1)}/{pay.year}"}
+
+
+class ReportedSourcesTests(unittest.TestCase):
+    def test_last_twelve_months_of_paid_payouts_split_by_source(self):
+        rows = [
+            _src(TODAY + timedelta(days=20), 0.2, income=0.2),                 # not paid yet
+            _src(TODAY - timedelta(days=10), 0.2, income=0.05, roc=0.15),
+            _src(TODAY - timedelta(days=40), 0.2, income=0.05, roc=0.15),
+            _src(TODAY - timedelta(days=40), 0.2, income=0.05, roc=0.15),      # listed twice
+            _src(TODAY - timedelta(days=70), 0.2, lt=0.1, st=0.05, roc=0.0),   # 0.05 not broken out
+            _src(TODAY - timedelta(days=400), 0.2, roc=0.2),                   # too old
+        ]
+        r = dh.reported_sources(rows, TODAY)
+        self.assertEqual(r["payments"], 3)
+        self.assertAlmostEqual(r["total_per_share"], 0.6)
+        self.assertEqual(r["pct"], {"income": 16.7, "lt_gain": 16.7, "st_gain": 8.3, "roc": 50.0, "unspecified": 8.3})
+        self.assertEqual(r["roc_pct"], 50.0)
+        self.assertEqual(r["last_paid"], (TODAY - timedelta(days=10)).isoformat())
+        self.assertEqual(r["first_paid"], (TODAY - timedelta(days=70)).isoformat())
+
+    def test_none_without_a_paid_payout_or_with_junk(self):
+        self.assertIsNone(dh.reported_sources([], TODAY))
+        self.assertIsNone(dh.reported_sources(None, TODAY))
+        self.assertIsNone(dh.reported_sources(
+            [_src(TODAY + timedelta(days=5), 0.1, income=0.1), {"TotDiv": "x"}, "junk",
+             {**_src(TODAY, 0.1), "PayDateDisplay": "soon"}], TODAY))
+
+    def test_reported_sources_ride_along_without_changing_the_status(self):
+        start = TODAY - timedelta(days=365 * 3)
+        prices = {start: 10.0, TODAY: 10.0}
+        analysis = _analysis(_monthly([0.1] * 36), history_start=start.isoformat())
+        sources = dh.reported_sources([_src(TODAY - timedelta(days=5), 0.1, roc=0.1)], TODAY)
+        plain = dh.assess_fund("cef", analysis, prices)
+        with_sources = dh.assess_fund("cef", analysis, prices, sources=sources)
+        self.assertEqual(with_sources["reported_sources"]["roc_pct"], 100.0)
+        self.assertIsNone(plain["reported_sources"])
+        self.assertEqual(plain["status"], with_sources["status"])
+        self.assertEqual(plain["reasons"], with_sources["reasons"])
 
 
 class StatusLogTests(unittest.TestCase):

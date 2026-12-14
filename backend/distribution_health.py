@@ -12,8 +12,13 @@ Coverage compares a fund's total return with its distribution yield over the
 same window. Total return at least equal to the payout means the payout was
 covered by what the fund earned (income plus gains); a shortfall means part of
 it came out of capital, which shows up as a falling NAV. That shortfall is the
-"paid from capital (est.)" figure: an estimate, because issuers' Section 19
-notices (the reported return-of-capital split) are not loaded.
+"paid from capital (est.)" figure.
+
+For CEFs the issuer's own split is loaded too: CEF Connect lists, per payment,
+the sources the fund reported in its Section 19(a) notice (net investment
+income, long- and short-term gains, return of capital). ``reported_sources``
+sums them over the last 12 months of paid distributions. These are the fund's
+estimates when it paid; the final tax character (Form 1099-DIV) can differ.
 
 For CEFs the NAV-based CEF Connect figures are used (the market price of a
 CEF can sit far from its NAV); multi-year CEF Connect returns are annualized,
@@ -196,15 +201,78 @@ def _round(value, digits=1):
     return round(value, digits) if value is not None else None
 
 
-def assess_fund(kind, analysis, market_prices=None, cef_row=None):
+def _source_day(value):
+    """CEF Connect's M/D/YYYY display date."""
+    try:
+        m, d, y = (int(x) for x in str(value).strip().split("/"))
+        return date(y, m, d)
+    except (TypeError, ValueError):
+        return None
+
+
+SOURCE_KEYS = (("income", "Income"), ("lt_gain", "CapitalLT"), ("st_gain", "CapitalST"),
+               ("roc", "CapitalReturn"))
+
+
+def reported_sources(rows, today, days=365):
+    """Issuer-reported sources of the payouts paid in the last ``days``.
+
+    rows: CEF Connect distribution history (TotDiv, Income, CapitalLT,
+    CapitalST, CapitalReturn, PayDateDisplay, ExDivDateDisplay, Special).
+    Payments not yet paid are left out; a payment listed twice counts once.
+    Whatever a payment's parts don't account for is "unspecified".
+
+    Returns None without a paid payment in the window, else per-share sums
+    and each source's share of the total, in percent.
+    """
+    start = today - timedelta(days=days)
+    seen = set()
+    sums = {k: 0.0 for k, _ in SOURCE_KEYS}
+    sums["unspecified"] = 0.0
+    total = 0.0
+    paid = []
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        pay = _source_day(r.get("PayDateDisplay"))
+        amount = _num(r.get("TotDiv"))
+        if pay is None or amount is None or amount <= 0 or not (start < pay <= today):
+            continue
+        key = (r.get("ExDivDateDisplay"), pay, round(amount, 6))
+        if key in seen:
+            continue
+        seen.add(key)
+        parts = {k: max(_num(r.get(field)) or 0.0, 0.0) for k, field in SOURCE_KEYS}
+        for k, v in parts.items():
+            sums[k] += v
+        sums["unspecified"] += max(amount - sum(parts.values()), 0.0)
+        total += amount
+        paid.append(pay)
+    if not paid:
+        return None
+    shares = {k: round(v / total * 100, 1) for k, v in sums.items()}
+    return {
+        "payments": len(paid),
+        "first_paid": min(paid).isoformat(),
+        "last_paid": max(paid).isoformat(),
+        "total_per_share": round(total, 6),
+        "per_share": {k: round(v, 6) for k, v in sums.items()},
+        "pct": shares,
+        "roc_pct": shares["roc"],
+    }
+
+
+def assess_fund(kind, analysis, market_prices=None, cef_row=None, sources=None):
     """Health of one fund's distribution.
 
     kind:          "cef" or "option_income"
     analysis:      distribution_analysis.analyze_distribution_market output
     market_prices: {date: close} from the same market history
     cef_row:       CEF Connect normalized row (CEFs)
+    sources:       reported_sources output (CEFs), shown as reported; it
+                   doesn't change the status
     """
-    out = {"kind": kind, "status": "unknown", "reasons": []}
+    out = {"kind": kind, "status": "unknown", "reasons": [], "reported_sources": sources}
     if not analysis or analysis.get("status") != "ok":
         out["reasons"].append((analysis or {}).get("message") or "No distribution history available.")
         return out
