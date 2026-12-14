@@ -62767,76 +62767,6 @@ def _get_income_bucket(ticker, classification_type, description="", overrides=No
         return "REITs / Real Estate"
 
     return "Unclassified"
-# ── Macro Classification Overrides ─────────────────────────────────────────────
-
-@app.route("/api/macro/overrides", methods=["GET"])
-def macro_overrides_list():
-    """Return all macro sensitivity overrides for the current profile."""
-    import json
-    _, pids = get_profile_filter()
-    conn = get_connection()
-    placeholders = ",".join("?" * len(pids))
-    rows = conn.execute(
-        f"SELECT ticker, sensitivity_tags, updated_at FROM macro_overrides WHERE profile_id IN ({placeholders})",
-        pids,
-    ).fetchall()
-    conn.close()
-    valid_tags = {k: v for k, v in SENSITIVITY_DISPLAY_NAMES.items() if k not in ("unclassified",)}
-    return jsonify(
-        overrides={r["ticker"]: json.loads(r["sensitivity_tags"]) for r in rows},
-        sensitivity_options=valid_tags,
-    )
-
-
-@app.route("/api/macro/overrides", methods=["PUT"])
-def macro_overrides_save():
-    """Save a macro sensitivity override for a ticker."""
-    import json
-    data = request.get_json(force=True) or {}
-    ticker = (data.get("ticker") or "").strip().upper()
-    tags = data.get("sensitivity_tags") or []
-
-    if not ticker:
-        return jsonify(error="Ticker is required."), 400
-    valid_tags = set(SENSITIVITY_DISPLAY_NAMES.keys()) - {"unclassified"}
-    if not tags or not all(t in valid_tags for t in tags):
-        return jsonify(error=f"Invalid tags. Valid: {sorted(valid_tags)}"), 400
-
-    _, pids = get_profile_filter()
-    pid = pids[0]
-    conn = get_connection()
-    conn.execute(
-        """INSERT INTO macro_overrides (ticker, profile_id, sensitivity_tags, updated_at)
-           VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-           ON CONFLICT(ticker, profile_id) DO UPDATE SET sensitivity_tags = excluded.sensitivity_tags,
-                                                          updated_at = excluded.updated_at""",
-        (ticker, pid, json.dumps(tags)),
-    )
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, ticker=ticker, sensitivity_tags=tags)
-
-
-@app.route("/api/macro/overrides", methods=["DELETE"])
-def macro_overrides_delete():
-    """Remove a macro sensitivity override (revert to auto-classification)."""
-    data = request.get_json(force=True) or {}
-    ticker = (data.get("ticker") or "").strip().upper()
-    if not ticker:
-        return jsonify(error="Ticker is required."), 400
-
-    _, pids = get_profile_filter()
-    conn = get_connection()
-    placeholders = ",".join("?" * len(pids))
-    conn.execute(
-        f"DELETE FROM macro_overrides WHERE ticker = ? AND profile_id IN ({placeholders})",
-        [ticker] + pids,
-    )
-    conn.commit()
-    conn.close()
-    return jsonify(ok=True, ticker=ticker)
-
-
 # ── Income Bucket Overrides ────────────────────────────────────────────────────
 
 @app.route("/api/income/overrides", methods=["GET"])
@@ -68328,6 +68258,15 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Macro Classification Overrides: moved to routes/macro_overrides.py (scripts/split_app_routes.py).
+from routes import macro_overrides as _routes_macro_overrides  # noqa: E402
+_routes_macro_overrides.register_routes(sys.modules[__name__])
+from routes.macro_overrides import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    macro_overrides_delete,
+    macro_overrides_list,
+    macro_overrides_save,
+)
 
 # Income Benchmark: moved to routes/income_benchmark.py (scripts/split_app_routes.py).
 from routes import income_benchmark as _routes_income_benchmark  # noqa: E402
