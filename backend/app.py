@@ -29437,235 +29437,6 @@ def has_transactions(ticker):
     return jsonify({"has_transactions": cnt > 0, "count": cnt})
 
 
-# ── Template download ──────────────────────────────────────────────────────────
-
-@app.route("/api/template/download", methods=["GET"])
-def download_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'portfolio_upload_template.xlsx')
-    if not os.path.exists(template_path):
-        from create_template import create_template
-        create_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='portfolio_upload_template.xlsx',
-        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    )
-
-
-@app.route("/api/template/generic-transactions-download", methods=["GET"])
-def download_generic_transactions_template():
-    template_path = os.path.join(
-        _BACKEND_DIR,
-        '..',
-        'templates',
-        'generic_transactions_template.xlsx',
-    )
-    if not os.path.exists(template_path):
-        from create_template import create_generic_transactions_template
-        create_generic_transactions_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='generic_transactions_template.xlsx',
-        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    )
-
-
-@app.route("/api/template/etrade-download", methods=["GET"])
-def download_etrade_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'etrade_positions_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_etrade_template
-        create_etrade_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='etrade_positions_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/schwab-download", methods=["GET"])
-def download_schwab_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'schwab_positions_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_schwab_template
-        create_schwab_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='schwab_positions_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/schwab-transactions-download", methods=["GET"])
-def download_schwab_transactions_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'schwab_transactions_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_schwab_transactions_template
-        create_schwab_transactions_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='schwab_transactions_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/snowball-holdings-download", methods=["GET"])
-def download_snowball_holdings_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'snowball_holdings_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_snowball_holdings_template
-        create_snowball_holdings_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='snowball_holdings_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/etrade-transactions-download", methods=["GET"])
-def download_etrade_transactions_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'etrade_transactions_template.xlsx')
-    if not os.path.exists(template_path):
-        from create_template import create_etrade_transactions_template
-        create_etrade_transactions_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='etrade_transactions_template.xlsx',
-        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    )
-
-
-@app.route("/api/template/fidelity-download", methods=["GET"])
-def download_fidelity_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'fidelity_positions_template.xlsx')
-    if not os.path.exists(template_path):
-        from create_template import create_fidelity_template
-        create_fidelity_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='fidelity_positions_template.xlsx',
-        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    )
-
-
-@app.route("/api/template/fidelity-transactions-download", methods=["GET"])
-def download_fidelity_transactions_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'fidelity_transactions_template.xlsx')
-    if not os.path.exists(template_path):
-        from create_template import create_fidelity_transactions_template
-        create_fidelity_transactions_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='fidelity_transactions_template.xlsx',
-        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    )
-
-
-@app.route("/api/template/fidelity-401k-download", methods=["GET"])
-def download_fidelity_401k_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'fidelity_401k_history_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_fidelity_401k_template
-        create_fidelity_401k_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='fidelity_401k_history_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/robinhood-holdings-download", methods=["GET"])
-def download_robinhood_holdings_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'robinhood_holdings_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_robinhood_holdings_template
-        create_robinhood_holdings_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='robinhood_holdings_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/robinhood-transactions-download", methods=["GET"])
-def download_robinhood_transactions_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'robinhood_transactions_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_robinhood_transactions_template
-        create_robinhood_transactions_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='robinhood_transactions_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/interactive-brokers-download", methods=["GET"])
-def download_interactive_brokers_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'interactive_brokers_positions_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_interactive_brokers_template
-        create_interactive_brokers_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='interactive_brokers_positions_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/interactive-brokers-transactions-download", methods=["GET"])
-def download_interactive_brokers_transactions_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'interactive_brokers_transactions_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_interactive_brokers_transactions_template
-        create_interactive_brokers_transactions_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='interactive_brokers_transactions_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/rbc-holdings-download", methods=["GET"])
-def download_rbc_holdings_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'rbc_holdings_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_rbc_holdings_template
-        create_rbc_holdings_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='rbc_holdings_template.csv',
-        mimetype='text/csv',
-    )
-
-
-@app.route("/api/template/rbc-activity-download", methods=["GET"])
-def download_rbc_activity_template():
-    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'rbc_activity_template.csv')
-    if not os.path.exists(template_path):
-        from create_template import create_rbc_activity_template
-        create_rbc_activity_template()
-    return send_file(
-        os.path.abspath(template_path),
-        as_attachment=True,
-        download_name='rbc_activity_template.csv',
-        mimetype='text/csv',
-    )
 
 
 
@@ -40211,6 +39982,28 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Template download: moved to routes/templates.py (scripts/split_app_routes.py).
+from routes import templates as _routes_templates  # noqa: E402
+_routes_templates.register_routes(sys.modules[__name__])
+from routes.templates import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    download_etrade_template,
+    download_etrade_transactions_template,
+    download_fidelity_401k_template,
+    download_fidelity_template,
+    download_fidelity_transactions_template,
+    download_generic_transactions_template,
+    download_interactive_brokers_template,
+    download_interactive_brokers_transactions_template,
+    download_rbc_activity_template,
+    download_rbc_holdings_template,
+    download_robinhood_holdings_template,
+    download_robinhood_transactions_template,
+    download_schwab_template,
+    download_schwab_transactions_template,
+    download_snowball_holdings_template,
+    download_template,
+)
 
 # Export Holdings: moved to routes/export_holdings.py (scripts/split_app_routes.py).
 from routes import export_holdings as _routes_export_holdings  # noqa: E402
