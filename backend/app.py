@@ -47429,87 +47429,6 @@ def _nav_screen_notes(row, summary, start, note=None):
     if summary["benchmark_return_pct"] is None and row["reference"].get("legs"):
         notes.append(f"No price history for {row['reference'].get('selected')} over these dates, so it is not drawn.")
     return " ".join(notes) or None
-
-
-@app.route("/api/nav-erosion/data")
-def nav_erosion_data():
-    """One fund: the Dashboard's NAV assessment plus a dollar back-test."""
-    sym = request.args.get("ticker", "").strip().upper()
-    typed = request.args.get("benchmark", "").strip().upper()
-    try:
-        amount = float(request.args.get("amount", 0))
-    except (TypeError, ValueError):
-        amount = 0.0
-    try:
-        reinvest_pct = min(100.0, max(0.0, float(request.args.get("reinvest", 0))))
-    except (TypeError, ValueError):
-        reinvest_pct = 0.0
-    if not sym:
-        return jsonify(error="Please enter a ticker symbol.")
-    if amount <= 0:
-        return jsonify(error="Initial investment must be greater than zero.")
-    try:
-        start, end = _nav_screen_dates(request.args.get)
-    except ValueError as exc:
-        return jsonify(error=str(exc))
-
-    try:
-        import plotly.graph_objects as go
-        import plotly.utils
-
-        is_aggregate, profile_ids = get_profile_filter()
-        conn = get_connection()
-        try:
-            info, saved, _cash = _nav_assessment_inputs(conn, is_aggregate, profile_ids, [sym])
-        finally:
-            conn.close()
-        choices, used, notes = _nav_screen_reference_choices({sym: typed}, info, saved)
-        payload = _run_nav_assessment(info, choices, 0, start_date=start.isoformat(), as_of=end)
-        row = payload["results"][0]
-        market = _nav_screen_market_history(sym, start, end)
-        if not market:
-            return jsonify(error=f"No data found for ticker {sym}. Check the symbol and date range.")
-        rows, summary = _nav_screen_backtest(
-            market, row, start, end, amount, reinvest_pct,
-            lambda symbol, a, b: _nav_reference_history(symbol, a, b, "prices", start, end))
-    except ValueError as exc:
-        return jsonify(error=str(exc))
-    except Exception:
-        import traceback
-        return jsonify(error=traceback.format_exc(limit=5))
-
-    summary["benchmark_source"] = _nav_screen_reference_source(row, sym in used)
-    reference = summary["benchmark"] or "Reference"
-    fig = go.Figure()
-    dates = [item["date"] for item in rows]
-    fig.add_trace(go.Scatter(x=dates, y=[item["price"] for item in rows], name=f"{sym} Share Price",
-                             line=dict(color="#7ecfff", width=2), yaxis="y1",
-                             hovertemplate="<b>%{x}</b><br>Price: $%{y:.2f}<extra></extra>"))
-    if any(item["benchmark_price"] is not None for item in rows):
-        fig.add_trace(go.Scatter(x=dates, y=[item["benchmark_price"] for item in rows],
-                                 name=f"{reference} price (normalized)",
-                                 line=dict(color="#ffb74d", width=2, dash="dot"), yaxis="y1",
-                                 hovertemplate=f"<b>%{{x}}</b><br>{reference} normalized: $%{{y:.2f}}<extra></extra>"))
-    fig.add_trace(go.Scatter(x=dates, y=[item["portfolio_val"] for item in rows], name="Portfolio Value",
-                             line=dict(color="#00e89a", width=2), yaxis="y2",
-                             hovertemplate="<b>%{x}</b><br>Portfolio Value: $%{y:,.2f}<extra></extra>"))
-    fig.add_trace(go.Scatter(x=dates, y=[amount] * len(rows), name="Initial Investment",
-                             line=dict(color="#888", width=1.5, dash="dash"), yaxis="y2",
-                             hovertemplate="<b>%{x}</b><br>Break-Even: $%{y:,.2f}<extra></extra>"))
-    fig.update_layout(
-        title=f"{sym} vs {reference} — NAV Erosion Back-Test ({summary['actual_start']} → {summary['actual_end']})",
-        template="plotly_dark", margin=dict(t=50, l=60, r=60, b=50), height=420,
-        legend=dict(orientation="h", y=1.08, x=0),
-        hoverlabel=dict(bgcolor="#111124", bordercolor="#3a3a5c", font=dict(color="#e0e0e0", size=13)),
-        yaxis=dict(title="Share Price ($)", tickprefix="$", side="left"),
-        yaxis2=dict(title="Portfolio Value ($)", tickprefix="$", overlaying="y", side="right", showgrid=False),
-        hovermode="x unified",
-    )
-    return jsonify(fig_json=json.dumps(fig, cls=plotly.utils.PlotlyJSONEncoder), error=None,
-                   warning=_nav_screen_notes(row, summary, start, notes.get(sym)),
-                   rows=rows, summary=summary, assessment=row)
-
-
 # ── NAV Erosion Portfolio Screener ─────────────────────────────────────────────
 
 def _nav_erosion_portfolio_profile_scope(conn):
@@ -56062,6 +55981,13 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# NAV Erosion screens: moved to routes/nav_erosion.py (scripts/split_app_routes.py).
+from routes import nav_erosion as _routes_nav_erosion  # noqa: E402
+_routes_nav_erosion.register_routes(sys.modules[__name__])
+from routes.nav_erosion import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    nav_erosion_data,
+)
 
 # ETF Screen: moved to routes/etf_screen.py (scripts/split_app_routes.py).
 from routes import etf_screen as _routes_etf_screen  # noqa: E402
