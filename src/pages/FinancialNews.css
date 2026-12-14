@@ -54,6 +54,7 @@
   font-weight: 700;
 }
 .fn-brand { letter-spacing: 1.5px; }
+.fn-topbar-links { display: inline-flex; gap: 14px; align-items: center; }
 .fn-topbar .fn-dim,
 .fn-topbar .fn-link { color: #000; opacity: 0.75; }
 .fn-topbar .fn-link:hover { opacity: 1; }

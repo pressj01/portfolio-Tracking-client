@@ -835,8 +835,9 @@ function DashboardHelp() {
       <h2>Dashboard</h2>
       <p style={{ marginBottom: '1rem' }}>
         The Dashboard is the main landing page showing a summary of your portfolio at a glance —
-        value, income, returns, risk grades, and upcoming dividends. The <strong>Market Snapshot</strong> button at the top
-        right opens today&apos;s market at a glance (see <em>Market Snapshot</em>).
+        value, income, returns, risk grades, and upcoming dividends. The buttons at the top right open{' '}
+        <strong>Market Snapshot</strong> (today&apos;s market; see <em>Market Snapshot</em>), <strong>News</strong>{' '}
+        (today&apos;s headlines), and <strong>Risk Consensus</strong>.
       </p>
 
       <div style={{ marginBottom: '1rem' }}>
@@ -8061,7 +8062,8 @@ function RiskConsensusHelp() {
     <div>
       <h2>Risk Consensus</h2>
       <p style={{ marginBottom: '1rem' }}>
-        Risk Consensus is a tab on the <strong>Macro Regime Dashboard</strong> (Analysis → Macro Regime Dashboard → Risk Consensus).
+        Risk Consensus is a tab on the <strong>Macro Regime Dashboard</strong>. Open it with the <strong>Risk Consensus</strong> button
+        at the top right of the Dashboard, or from Analysis → Macro Regime Dashboard → Risk Consensus.
         Six different ways of reading the market each cast a weekly vote - <strong>risk-on</strong>, <strong>neutral</strong> or{' '}
         <strong>risk-off</strong> - and the tab combines them into one consensus. It then shows what each reading is based on, what
         sits underneath them, three years of weekly history, and how well every rule would have worked in the past. It describes

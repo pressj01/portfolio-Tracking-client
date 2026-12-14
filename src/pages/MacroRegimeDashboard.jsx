@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import Plot from '../components/ThemedPlot'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { NavLink, useNavigate, useSearchParams } from 'react-router-dom'
 import { formatMoney } from '../utils/money'
 import { fitReading } from '../utils/readingLabels'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
@@ -3374,8 +3374,11 @@ export default function MacroRegimeDashboard() {
 
   return (
     <div className="page">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <h1 style={{ marginBottom: '0.3rem' }}>Macro Regime Dashboard</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <div style={{ fontSize: '0.8rem' }}><NavLink to="/">← Dashboard</NavLink></div>
+          <h1 style={{ margin: '0.2rem 0 0.3rem' }}>Macro Regime Dashboard</h1>
+        </div>
         <DataHealthButton pf={pf} />
       </div>
       <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', marginBottom: '1rem' }}>

@@ -2415,16 +2415,22 @@ export default function Dashboard() {
 
   return (
     <div className="page dashboard">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-        <div>
-          <h1 style={{ marginBottom: 0 }}>Portfolio Dashboard</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        <div style={{ flex: '0 0 auto' }}>
+          <h1 style={{ marginBottom: 0, whiteSpace: 'nowrap' }}>Portfolio Dashboard</h1>
           <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '0.25rem 0 0' }}>
             {currentProfileName} — {enrichedHoldings.length} holding{enrichedHoldings.length !== 1 ? 's' : ''}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', flex: '1 1 20rem' }}>
           <NavLink to="/market-snapshot" className="btn" title="Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance">
             Market Snapshot
+          </NavLink>
+          <NavLink to="/financial-news" className="btn" title="Live headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged">
+            News
+          </NavLink>
+          <NavLink to="/macro-dashboard?tab=consensus" className="btn" title="Risk-on, neutral, and risk-off votes from six market readings, combined into one consensus">
+            Risk Consensus
           </NavLink>
           {refreshStatus && (
             <span className="alert alert-info" style={{ margin: 0, padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>

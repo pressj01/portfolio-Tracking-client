@@ -326,6 +326,7 @@ export default function FinancialNews() {
         <div className="fn-topbar">
           <span className="fn-brand">YOUR FINANCIAL NEWS</span>
           <span className="fn-dim fn-topbar-links">
+            <NavLink to="/" className="fn-link">← DASHBOARD</NavLink>
             <NavLink to="/market-snapshot" className="fn-link">MARKET SNAPSHOT →</NavLink>
           </span>
           <span className="fn-grow" />
