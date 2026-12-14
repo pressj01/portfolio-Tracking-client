@@ -137,10 +137,11 @@ first: 1, 5 and 8.
   (`server.watch.usePolling`, 300 ms) and skips the folders with no UI source
   (backend, release, installer, ...). `VITE_NO_POLLING=1` turns it off.
 
-- [ ] **9. Split up `backend/app.py`** (in progress). About 72,000 lines. Move
-  route groups into `backend/routes/` modules with
-  `scripts/split_app_routes.py`; see [backend-routes.md](backend-routes.md)
-  for the pattern, what's done and the suggested order.
+- [x] **9. Split up `backend/app.py`.** Done: every route group is in its own
+  module under `backend/routes/` (93 modules, one commit each, with
+  `scripts/split_app_routes.py`); app.py is down from about 72,000 lines to
+  21,000 of shared helpers. See [backend-routes.md](backend-routes.md) for
+  the pattern and what could move next (the shared helpers).
 
 ### Still open from earlier lists
 
