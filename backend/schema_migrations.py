@@ -45,8 +45,24 @@ def _baseline(conn):
     recording it marks where versioned migrations start."""
 
 
+def _distribution_health_log(conn):
+    """Version 2: each income fund's Distribution Health status per day, so the
+    Action Center can flag a fund whose status got worse
+    (distribution_health.record_statuses / worsened)."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS distribution_health_log (
+            ticker      TEXT NOT NULL,
+            observed_on TEXT NOT NULL,
+            status      TEXT NOT NULL,
+            reasons     TEXT,
+            PRIMARY KEY (ticker, observed_on)
+        )
+    """)
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
+    Migration(2, "distribution_health_log", _distribution_health_log),
 ]
 
 

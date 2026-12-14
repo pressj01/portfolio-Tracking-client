@@ -751,6 +751,7 @@ function ActionCenterHelp() {
         <li><strong>Priority badge</strong> — Needs Review (warning), Watch (info), or Clear (success).</li>
         <li><strong>Title &amp; Detail</strong> — a plain-English description of the issue or observation.</li>
         <li><strong>Open / Refresh button</strong> — most items navigate to the relevant page. Stale market-data items run a price and dividend refresh from Action Center instead of sending you to Holdings.</li>
+        <li><strong>Distribution Health changes</strong> — an Income item appears when a held CEF or option-income fund&apos;s Distribution Health status got worse in the last two weeks, for example &ldquo;moved from Watch to Uncovered&rdquo;. Its button opens the Distribution Health tab.</li>
         <li><strong>Mark complete</strong> — available only for items that can be manually reviewed or finished. It removes the item from the active list while keeping it available in Completed. Data holes such as unallocated holdings, stale broker imports, and unconfirmed dividend estimates stay until the underlying data changes.</li>
       </ul>
 
@@ -3605,6 +3606,7 @@ function DistributionsHelp() {
         <li>CEFs use <strong>NAV</strong> from CEF Connect when available, since a CEF&apos;s market price can sit far from NAV. Option-income ETFs and young funds assessed since their first close use <strong>market price</strong> with distributions reinvested.</li>
         <li>&ldquo;From capital&rdquo; is an <strong>estimate</strong>: issuers&apos; return-of-capital (Section 19) notices aren&apos;t loaded, and return of capital for tax purposes can differ from this economic measure. A bad year for markets makes almost every fund look uncovered over one year, so weigh the long-run column more, and use <strong>NAV Erosion</strong> for a fund-by-fund comparison against its own benchmark.</li>
         <li>This tab always reads the funds held in the selected portfolio, even while a Portfolio Builder model is chosen, and the include / exclude bar doesn&apos;t apply to it.</li>
+        <li><strong>Alerts</strong> — each fund&apos;s status is saved once a day, whether or not you open this tab, and every time you do. When a held fund gets worse (for example from <em>Watch</em> to <em>Uncovered</em>), the <strong>Action Center</strong> shows it for two weeks, with the first reason; a move to Uncovered is Needs Review, a move to Watch is Watch. Improvements aren&apos;t flagged. The first reading of a fund has nothing to compare with, so alerts start from the second day it is saved.</li>
         <li>Which funds appear: CEFs by their listing in CEF Connect; option-income funds by the fund scanners&apos; rules, by a name that says so (for example &ldquo;Options Income&rdquo;, &ldquo;Premium Income&rdquo; or &ldquo;Enhanced Income&rdquo;), or by a covered-call strategy recorded in the NAV reference list.</li>
       </ul>
 

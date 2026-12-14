@@ -106,9 +106,13 @@ first: 1, 5 and 8.
 
 ### Surface problems without having to look
 
-- [ ] **5. Action Center alert when a fund turns Uncovered.** Flag a fund whose
-  Distribution Health status changes, for example "moved from Watch to
-  Uncovered", in the existing Action Center.
+- [x] **5. Action Center alert when a fund turns Uncovered.** Done: each
+  fund's status is logged per day (`distribution_health_log`, schema migration
+  2) by the report and by a daily background sweep over every profile (run
+  from the 10-minute collector, `_distribution_health_sweep`). The Action
+  Center lists a held fund whose status got worse in the last 14 days, e.g.
+  "<ticker> moved from Watch to Uncovered" (`distribution_health.worsened`).
+  Improvements aren't flagged.
 
 - [ ] **6. Real return-of-capital figures for CEFs.** "Paid from capital" is an
   estimate. Load issuers' Section 19 notices for held CEFs to replace it with
@@ -120,10 +124,9 @@ first: 1, 5 and 8.
   `RELEASE_NOTES_<version>.md`, a version bump, and Help screenshots for the
   new tabs (other Help sections have them).
 
-- [ ] **8. Fix the dev server missing edits.** Vite's file watcher missed
-  edits several times, leaving the window on an old or empty module until a
-  `touch` and reload. Turn on polling in the Vite dev config
-  (`server.watch.usePolling`).
+- [x] **8. Fix the dev server missing edits.** Done: `vite.config.js` polls
+  (`server.watch.usePolling`, 300 ms) and skips the folders with no UI source
+  (backend, release, installer, ...). `VITE_NO_POLLING=1` turns it off.
 
 - [ ] **9. Split up `backend/app.py`** (in progress). About 72,000 lines. Move
   route groups into `backend/routes/` modules with

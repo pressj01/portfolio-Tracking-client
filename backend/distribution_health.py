@@ -316,3 +316,68 @@ def summarize(funds):
         out[s] = out.get(s, 0) + 1
         out["income"][s] = round(out["income"].get(s, 0.0) + (_num(f.get("annual_income")) or 0.0), 2)
     return out
+
+
+# ── status log ──────────────────────────────────────────────────────────────
+# One row per fund per day (distribution_health_log, schema migration 2), so
+# the Action Center can say when a fund got worse, e.g. "Watch to Uncovered".
+# "unknown" is a failed or too-short reading, not a status, so it isn't logged.
+
+STATUS_RANK = {"covered": 0, "watch": 1, "uncovered": 2}
+STATUS_LABEL = {"covered": "Covered", "watch": "Watch", "uncovered": "Uncovered"}
+
+
+def record_statuses(conn, funds, observed_on):
+    """Upsert each fund's status for the day; a later reading that day wins."""
+    import json
+
+    for f in funds:
+        status = f.get("status")
+        ticker = str(f.get("ticker") or "").strip().upper()
+        if not ticker or status not in STATUS_RANK:
+            continue
+        conn.execute(
+            "INSERT INTO distribution_health_log (ticker, observed_on, status, reasons) VALUES (?,?,?,?) "
+            "ON CONFLICT(ticker, observed_on) DO UPDATE SET status=excluded.status, reasons=excluded.reasons",
+            (ticker, observed_on, status, json.dumps(f.get("reasons") or [])),
+        )
+
+
+def worsened(conn, tickers, since):
+    """Funds whose latest status change, on or after ``since``, was for the worse.
+
+    One entry per ticker (newest change only), worst first: a fund that slipped
+    and then recovered inside the window isn't listed.
+    """
+    import json
+
+    wanted = sorted({str(t or "").strip().upper() for t in tickers} - {""})
+    if not wanted:
+        return []
+    marks = ",".join("?" * len(wanted))
+    rows = conn.execute(
+        f"SELECT ticker, observed_on, status, reasons FROM distribution_health_log "
+        f"WHERE ticker IN ({marks}) ORDER BY ticker, observed_on", wanted).fetchall()
+    by_ticker = {}
+    for ticker, observed_on, status, reasons in rows:
+        by_ticker.setdefault(ticker, []).append((observed_on, status, reasons))
+    out = []
+    for ticker, readings in by_ticker.items():
+        on, now, reasons = readings[-1]
+        prev = None
+        for day, status, _ in reversed(readings):
+            if status != now:
+                prev = status
+                break
+            on = day  # first day of the current run
+        if prev is None or on < since or STATUS_RANK[now] <= STATUS_RANK[prev]:
+            continue
+        try:
+            reasons = json.loads(reasons or "[]")
+        except ValueError:
+            reasons = []
+        out.append({"ticker": ticker, "from": prev, "to": now, "on": on, "reasons": reasons})
+    out.sort(key=lambda c: c["ticker"])
+    out.sort(key=lambda c: c["on"], reverse=True)
+    out.sort(key=lambda c: -STATUS_RANK[c["to"]])  # Uncovered first, then newest
+    return out

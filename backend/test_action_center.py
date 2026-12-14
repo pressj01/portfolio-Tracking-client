@@ -452,6 +452,37 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
         self.assertTrue(item["can_complete"])
         self.assertFalse(any(i.startswith("macro-vix") for i in items))
 
+    def test_distribution_health_worsening_is_listed_for_held_funds(self):
+        import distribution_health as dh
+
+        conn = self._get_connection()
+        conn.execute(
+            """INSERT INTO all_account_info (ticker, profile_id, description, quantity, current_value)
+               VALUES ('ZZQI', 1, 'Made up option income fund', 10, 500)""")
+        today = date.today()
+        for back, status in ((3, "watch"), (1, "uncovered")):
+            dh.record_statuses(conn, [
+                {"ticker": "ZZQI", "status": status, "reasons": ["1Y total return covered 40% of the payout"]},
+                # Not held, so it must not surface.
+                {"ticker": "GONE", "status": "covered" if back == 3 else "uncovered", "reasons": []},
+            ], (today - timedelta(days=back)).isoformat())
+        conn.commit()
+        conn.close()
+
+        items = {i["id"]: i for i in self._action_center()["items"]}
+        changed_on = (today - timedelta(days=1)).isoformat()
+        item = items[f"distribution-health-zzqi-{changed_on}"]
+        self.assertEqual(item["kind"], "income")
+        self.assertEqual(item["priority"], "warning")
+        self.assertEqual(item["title"], "ZZQI moved from Watch to Uncovered")
+        self.assertIn("1Y total return covered 40% of the payout.", item["detail"])
+        self.assertEqual(item["route"], "/distributions?tab=health")
+        self.assertTrue(item["can_complete"])
+        self.assertFalse(any(i.startswith("distribution-health-gone") for i in items))
+
+        complete = self.client.post("/api/action-center/completions?profile_id=1", json={"action_id": item["id"]})
+        self.assertEqual(complete.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

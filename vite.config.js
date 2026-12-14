@@ -23,6 +23,24 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // The native file watcher missed edits several times on this Windows
+    // checkout, leaving the window on an old or empty module until a touch
+    // and reload. Polling is slower to notice a change but doesn't miss one.
+    // Set VITE_NO_POLLING=1 to go back to native events. The ignored folders
+    // hold no UI source and several thousand files (the backend and its live
+    // database included), which polling would otherwise stat every cycle.
+    watch: process.env.VITE_NO_POLLING
+      ? undefined
+      : {
+          usePolling: true,
+          interval: 300,
+          binaryInterval: 1000,
+          ignored: [
+            '**/backend/**', '**/release/**', '**/installer/**', '**/marketing_video/**',
+            '**/dist/**', '**/build/**', '**/docs/**', '**/tmp_*', '**/tmp_*/**',
+            '**/*.db', '**/*.db-*', '**/*.log',
+          ],
+        },
     proxy: {
       '/api': {
         // 127.0.0.1, not localhost: Flask listens on IPv4 only, and on macOS

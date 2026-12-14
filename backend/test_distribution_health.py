@@ -238,6 +238,100 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(by_ticker["BBBB"]["windows"][0]["source"], "nav")
         self.assertEqual(sum(data["summary"][k] for k in ("covered", "watch", "uncovered", "unknown")), 2)
         self.assertEqual(data["summary"]["income"]["covered"], 200.0)
+        conn = self._conn()
+        try:
+            logged = conn.execute("SELECT ticker, status FROM distribution_health_log ORDER BY ticker").fetchall()
+        finally:
+            conn.close()
+        self.assertEqual([tuple(r) for r in logged],
+                         [(t, by_ticker[t]["status"]) for t in ("AAAA", "BBBB")])
+
+    def test_daily_sweep_logs_every_profile_once_a_day(self):
+        conn = self._conn()
+        conn.execute("INSERT OR IGNORE INTO profiles (id, name) VALUES (2, 'Other')")
+        conn.execute("""INSERT INTO all_account_info (ticker, profile_id, description, quantity, current_value,
+                        estim_payment_per_year) VALUES ('EEEE', 2, 'Other Option Income ETF', 4, 500, 50)""")
+        conn.commit()
+        conn.close()
+        rows = [{"ticker": "AAAA", "status": "watch", "reasons": []},
+                {"ticker": "EEEE", "status": "unknown", "reasons": []}]
+        state = self.app._distribution_health_sweep_state
+        saved = dict(state)
+        state.update(running=False, tried=0.0)
+        started = []
+
+        class _Now:
+            def __init__(self, target, **_):
+                self.target = target
+
+            def start(self):
+                started.append(True)
+                self.target()
+
+        try:
+            with patch.object(self.app, "_distribution_health_rows", return_value=(rows, TODAY)) as build, \
+                 patch.object(self.app.threading, "Thread", _Now), \
+                 patch.object(self.app.datetime, "date", wraps=date) as fake_date:
+                fake_date.today.return_value = TODAY
+                self.assertTrue(self.app._distribution_health_sweep())
+                build.assert_called_once_with()  # every profile, not one
+                state["tried"] = 0.0
+                self.assertFalse(self.app._distribution_health_sweep())  # done today
+        finally:
+            state.clear()
+            state.update(saved)
+        self.assertEqual(started, [True])
+        conn = self._conn()
+        try:
+            logged = [tuple(r) for r in conn.execute("SELECT ticker, observed_on, status FROM distribution_health_log")]
+        finally:
+            conn.close()
+        self.assertEqual(logged, [("AAAA", TODAY.isoformat(), "watch")])  # unknown isn't logged
+
+
+class StatusLogTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        import schema_migrations as sm
+        sm.run_migrations(self.conn)
+
+    def tearDown(self):
+        self.conn.close()
+
+    def _log(self, ticker, *readings):
+        for days_back, status in readings:
+            day = (TODAY - timedelta(days=days_back)).isoformat()
+            dh.record_statuses(self.conn, [{"ticker": ticker, "status": status,
+                                            "reasons": [f"{ticker} {status} reason"]}], day)
+
+    def test_worsening_is_reported_from_the_first_day_of_the_new_status(self):
+        self._log("AAAA", (5, "watch"), (4, "watch"), (3, "uncovered"), (1, "uncovered"))
+        since = (TODAY - timedelta(days=14)).isoformat()
+        self.assertEqual(dh.worsened(self.conn, ["aaaa"], since), [{
+            "ticker": "AAAA", "from": "watch", "to": "uncovered",
+            "on": (TODAY - timedelta(days=3)).isoformat(), "reasons": ["AAAA uncovered reason"]}])
+
+    def test_improvement_recovery_first_reading_and_old_change_are_not_reported(self):
+        self._log("UP", (3, "uncovered"), (1, "watch"))
+        self._log("BACK", (4, "covered"), (3, "watch"), (1, "covered"))
+        self._log("NEW", (1, "uncovered"))
+        self._log("OLD", (40, "covered"), (30, "watch"), (1, "watch"))
+        since = (TODAY - timedelta(days=14)).isoformat()
+        self.assertEqual(dh.worsened(self.conn, ["UP", "BACK", "NEW", "OLD"], since), [])
+
+    def test_only_held_tickers_and_worst_first(self):
+        self._log("WAT", (3, "covered"), (2, "watch"))
+        self._log("UNC", (5, "covered"), (4, "uncovered"))
+        self._log("SOLD", (3, "covered"), (2, "uncovered"))
+        since = (TODAY - timedelta(days=14)).isoformat()
+        got = dh.worsened(self.conn, ["WAT", "UNC"], since)
+        self.assertEqual([(c["ticker"], c["from"], c["to"]) for c in got],
+                         [("UNC", "covered", "uncovered"), ("WAT", "covered", "watch")])
+
+    def test_later_reading_the_same_day_replaces_the_earlier_one(self):
+        self._log("AAAA", (2, "covered"), (1, "uncovered"), (1, "watch"))
+        rows = self.conn.execute("SELECT status FROM distribution_health_log WHERE ticker='AAAA'").fetchall()
+        self.assertEqual([r[0] for r in rows], ["covered", "watch"])
 
 
 class ShortHistoryMinimumTests(unittest.TestCase):

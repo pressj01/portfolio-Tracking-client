@@ -24910,6 +24910,32 @@ def action_center():
                 id="nav-erosion-high",
             )
 
+        # Income funds whose Distribution Health status got worse in the last
+        # two weeks (logged by the report and the daily sweep).
+        try:
+            import distribution_health as _dh
+            since = (today - datetime.timedelta(days=14)).isoformat()
+            held_tickers = {str(h.get("ticker") or "").upper() for h in holdings}
+            for ch in _dh.worsened(conn, held_tickers, since)[:6]:
+                day = datetime.date.fromisoformat(ch["on"])
+                why = f" {ch['reasons'][0]}." if ch["reasons"] else ""
+                _action_item(
+                    items,
+                    "income",
+                    "warning" if ch["to"] == "uncovered" else "info",
+                    f"{ch['ticker']} moved from {_dh.STATUS_LABEL[ch['from']]} to {_dh.STATUS_LABEL[ch['to']]}",
+                    f"Distribution Health on {day:%b} {day.day}:{why} "
+                    "Check whether the payout is being earned or paid from capital.",
+                    "/distributions?tab=health",
+                    cta="Open Distribution Health",
+                    ticker=ch["ticker"],
+                    metric=_dh.STATUS_RANK[ch["to"]],
+                    id=f"distribution-health-{re.sub(r'[^a-z0-9]+', '-', ch['ticker'].lower()).strip('-')}-{ch['on']}",
+                    can_complete=True,
+                )
+        except Exception:
+            app.logger.warning("Action Center could not read Distribution Health changes", exc_info=True)
+
         # Sales costed against nothing report their whole proceeds as profit.
         # Databases built before the cost-basis fix carry those gains until the
         # replay is run, and nothing else in the app volunteers that.
@@ -65804,19 +65830,49 @@ def distribution_health_report():
     CEFs, price-based for ETFs), the estimated share paid from capital, and a
     Covered / Watch / Uncovered call with reasons (see distribution_health).
     """
-    from concurrent.futures import ThreadPoolExecutor
     import distribution_health as dh
 
     _, pids = get_profile_filter()
-    marks = ",".join("?" for _ in pids)
+    rows, today = _distribution_health_rows(pids)
+    _log_distribution_health(rows, today)
+    return jsonify(funds=rows, summary=dh.summarize(rows), as_of=today.isoformat())
+
+
+def _log_distribution_health(rows, today):
+    """Keep each fund's status for the Action Center's "got worse" alert.
+    Never fails the caller: the log is a side record."""
+    import distribution_health as dh
+
+    try:
+        conn = get_connection()
+        try:
+            dh.record_statuses(conn, rows, today.isoformat())
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        app.logger.warning("Could not log Distribution Health statuses", exc_info=True)
+
+
+def _distribution_health_rows(pids=None):
+    """Assessed rows for the held CEFs and option-income funds of ``pids``
+    (every profile when None), worst status first. Returns (rows, today)."""
+    from concurrent.futures import ThreadPoolExecutor
+    import distribution_health as dh
+
+    where = "quantity > 0 AND ticker IS NOT NULL"
+    args = []
+    if pids is not None:
+        where += f" AND profile_id IN ({','.join('?' for _ in pids)})"
+        args = list(pids)
     conn = get_connection()
     try:
         held = [dict(r) for r in conn.execute(
             f"""SELECT ticker, MAX(description) AS description, MAX(div_frequency) AS frequency,
                        SUM(current_value) AS value, SUM(estim_payment_per_year) AS annual_income
                 FROM all_account_info
-                WHERE profile_id IN ({marks}) AND quantity > 0 AND ticker IS NOT NULL
-                GROUP BY UPPER(ticker)""", pids)]
+                WHERE {where}
+                GROUP BY UPPER(ticker)""", args)]
     finally:
         conn.close()
 
@@ -65868,7 +65924,50 @@ def distribution_health_report():
             rows = list(pool.map(assess, funds))
     order = {"uncovered": 0, "watch": 1, "covered": 2, "unknown": 3}
     rows.sort(key=lambda r: (order.get(r["status"], 4), -(r["annual_income"] or 0)))
-    return jsonify(funds=rows, summary=dh.summarize(rows), as_of=today.isoformat())
+    return rows, today
+
+
+_distribution_health_sweep_state = {"running": False, "tried": 0.0}
+
+
+def _distribution_health_sweep():
+    """Once a day, assess every held income fund in the background and log the
+    statuses, so the Action Center can flag a fund that got worse without the
+    Distribution Health tab being opened. A failed run is retried after an
+    hour. Returns True when it started a run."""
+    state = _distribution_health_sweep_state
+    today = datetime.date.today().isoformat()
+    if state["running"] or time.time() - state["tried"] < 3600:
+        return False
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'distribution_health_swept_on'").fetchone()
+    finally:
+        conn.close()
+    if row and row[0] == today:
+        return False
+    state["running"] = True
+    state["tried"] = time.time()
+
+    def run():
+        try:
+            rows, day = _distribution_health_rows()
+            _log_distribution_health(rows, day)
+            conn = get_connection()
+            try:
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES ('distribution_health_swept_on', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (day.isoformat(),))
+                conn.commit()
+            finally:
+                conn.close()
+        except Exception:
+            app.logger.warning("Distribution Health sweep failed", exc_info=True)
+        finally:
+            state["running"] = False
+
+    threading.Thread(target=run, daemon=True, name="distribution-health-sweep").start()
+    return True
 
 
 _stress_price_cache = {}  # {tuple(symbols): (timestamp, DataFrame)}
@@ -67198,6 +67297,10 @@ def macro_breadth_collect():
         except Exception:
             app.logger.warning("VIX skew collector failed", exc_info=True)
     done["verdicts"] = _macro_verdict_sweep()
+    try:
+        done["distribution_health"] = _distribution_health_sweep()
+    except Exception:
+        app.logger.warning("Could not start the Distribution Health sweep", exc_info=True)
     return jsonify({"collected": done, "session": latest.isoformat() if latest else None})
 
 

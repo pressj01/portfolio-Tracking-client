@@ -34,7 +34,8 @@ class BaselineTests(_DbCase):
     def test_fresh_database_records_the_baseline(self):
         database.ensure_tables_exist(self.conn)
         rows = self.conn.execute("SELECT version, name FROM schema_migrations").fetchall()
-        self.assertEqual(rows, [(1, "baseline")])
+        self.assertEqual(rows, [(m.version, m.name) for m in sm.MIGRATIONS])
+        self.assertEqual(rows[0], (1, "baseline"))
         self.assertEqual(sm.current_version(self.conn), max(m.version for m in sm.MIGRATIONS))
 
     def test_running_again_applies_nothing(self):
@@ -48,6 +49,13 @@ class BaselineTests(_DbCase):
         versions = [m.version for m in sm.MIGRATIONS]
         self.assertEqual(versions, sorted(versions))
         self.assertEqual(versions, list(range(1, len(versions) + 1)))
+
+
+class ShippedMigrationTests(_DbCase):
+    def test_distribution_health_log_table(self):
+        database.ensure_tables_exist(self.conn)
+        self.assertEqual(_cols(self.conn, "distribution_health_log"),
+                         {"ticker", "observed_on", "status", "reasons"})
 
 
 class RunnerTests(_DbCase):
