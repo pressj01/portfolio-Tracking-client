@@ -44395,28 +44395,6 @@ RETIREMENT_INCOME_TARGETS_GROWTH = [
     {"asset_class": "REITs",                   "target_pct": 5.0,  "etfs": ["VNQ", "O", "STAG"]},
 ]
 
-# ── Growth / Aggressive Growth Portfolio ──────────────────────────────────
-# Capital appreciation focused, heavy tech/innovation, minimal income.
-
-GROWTH_TARGETS_INCOME = [
-    {"asset_class": "US Large-Cap Growth",     "target_pct": 30.0, "etfs": ["VUG", "SCHG", "IWF", "SPYG"]},
-    {"asset_class": "Nasdaq / Tech",           "target_pct": 25.0, "etfs": ["QQQ", "QQQM", "XLK", "VGT"]},
-    {"asset_class": "Semiconductors",          "target_pct": 10.0, "etfs": ["SMH", "SOXX", "XSD"]},
-    {"asset_class": "Mid-Cap Growth",          "target_pct": 10.0, "etfs": ["VOT", "IJK", "MDYG"]},
-    {"asset_class": "Small-Cap Growth",        "target_pct": 5.0,  "etfs": ["VBK", "IJT", "SLYG"]},
-    {"asset_class": "International Growth",    "target_pct": 10.0, "etfs": ["VXUS", "VEA", "EFG", "VWO"]},
-    {"asset_class": "Bonds / Stability",       "target_pct": 10.0, "etfs": ["BND", "JAAA", "VCSH", "AGG"]},
-]
-
-GROWTH_TARGETS_GROWTH = [
-    {"asset_class": "US Large-Cap Growth",     "target_pct": 30.0, "etfs": ["VUG", "SCHG", "IWF", "SPYG"]},
-    {"asset_class": "Nasdaq / Tech",           "target_pct": 25.0, "etfs": ["QQQ", "QQQM", "XLK", "VGT"]},
-    {"asset_class": "Semiconductors",          "target_pct": 15.0, "etfs": ["SMH", "SOXX", "XSD"]},
-    {"asset_class": "Innovation / Thematic",   "target_pct": 10.0, "etfs": ["ARKK", "ARKW", "MOON", "KOMP"]},
-    {"asset_class": "Mid-Cap Growth",          "target_pct": 10.0, "etfs": ["VOT", "IJK", "MDYG"]},
-    {"asset_class": "Small-Cap Growth",        "target_pct": 5.0,  "etfs": ["VBK", "IJT", "SLYG"]},
-    {"asset_class": "International Growth",    "target_pct": 5.0,  "etfs": ["EFG", "VWO", "VXUS"]},
-]
 
 
 def get_strategy_targets(strategy, mode):
@@ -44432,78 +44410,6 @@ def get_strategy_targets(strategy, mode):
     if strategy == "growth":
         return GROWTH_TARGETS_INCOME if mode == "income" else GROWTH_TARGETS_GROWTH
     return ALL_WEATHER_TARGETS_INCOME if mode == "income" else ALL_WEATHER_TARGETS_GROWTH
-
-
-@app.route("/api/builder/all-weather", methods=["POST"])
-def builder_all_weather():
-    data = request.get_json() or {}
-    mode = data.get("mode", "income")
-    budget = _builder_clean_amount(data.get("budget", 100000))
-    if budget is None:
-        return jsonify({"error": "Enter a budget greater than zero"}), 400
-    strategy = data.get("strategy", "all_weather")
-    try:
-        funds_per_class = min(int(data.get("funds_per_class", 1)), 4)
-    except (TypeError, ValueError):
-        funds_per_class = 1
-    if funds_per_class < 1:
-        funds_per_class = 1
-
-    targets = get_strategy_targets(strategy, mode)
-
-    # Get user's existing holdings for matching
-    _, h_pids = get_profile_filter()
-    conn = get_connection()
-    h_ph = ",".join("?" * len(h_pids))
-    existing = conn.execute(
-        f"""SELECT ticker, SUM(current_value) as current_value
-              FROM all_account_info
-             WHERE profile_id IN ({h_ph})
-               AND COALESCE(quantity, 0) > 1e-9
-             GROUP BY ticker""",
-        h_pids,
-    ).fetchall()
-    conn.close()
-    existing_map = {r["ticker"].upper(): float(r["current_value"] or 0) for r in existing}
-
-    allocations = []
-    used_tickers = set()  # no duplicate tickers across classes
-    for slot in targets:
-        candidates = slot["etfs"]
-        class_budget = budget * slot["target_pct"] / 100
-
-        # Rank candidates: existing holdings first (by value desc), then remaining
-        owned = [(etf, existing_map[etf.upper()]) for etf in candidates if etf.upper() in existing_map]
-        owned.sort(key=lambda x: -x[1])
-        not_owned = [etf for etf in candidates if etf.upper() not in existing_map]
-        ranked = [etf for etf, _ in owned] + not_owned
-
-        # Filter out already-used tickers
-        available = [etf for etf in ranked if etf.upper() not in used_tickers]
-        n_funds = min(funds_per_class, len(available))
-        if n_funds < 1:
-            n_funds = 1
-            available = ranked[:1]  # fallback: reuse if no alternatives
-        per_fund = round(class_budget / n_funds, 2)
-
-        for i in range(n_funds):
-            ticker = available[i]
-            used_tickers.add(ticker.upper())
-            source = "existing" if ticker.upper() in existing_map else "recommended"
-            # Last fund gets any rounding remainder
-            amt = per_fund if i < n_funds - 1 else round(class_budget - per_fund * (n_funds - 1), 2)
-            allocations.append({
-                "asset_class": slot["asset_class"],
-                "target_pct": round(slot["target_pct"] / n_funds, 2),
-                "ticker": ticker,
-                "source": source,
-                "dollar_amount": amt,
-                "candidates": [c for c in candidates if c.upper() not in used_tickers or c.upper() == ticker.upper()],
-            })
-
-    return jsonify({"allocations": allocations, "mode": mode, "budget": budget})
-
-
 # ── Settings API ──────────────────────────────────────────────────────────────
 
 _MENU_ORDER_SETTING_KEY = "menu_order"
@@ -46612,6 +46518,15 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Growth / Aggressive Growth Portfolio: moved to routes/growth_portfolio.py (scripts/split_app_routes.py).
+from routes import growth_portfolio as _routes_growth_portfolio  # noqa: E402
+_routes_growth_portfolio.register_routes(sys.modules[__name__])
+from routes.growth_portfolio import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    GROWTH_TARGETS_GROWTH,
+    GROWTH_TARGETS_INCOME,
+    builder_all_weather,
+)
 
 # Portfolio Builder Compare: moved to routes/builder_compare.py (scripts/split_app_routes.py).
 from routes import builder_compare as _routes_builder_compare  # noqa: E402
