@@ -8561,84 +8561,6 @@ def _create_import_backup(profile_id=None):
             remove_sidecars(old)
 
     return backup_path
-# ── Transaction History Import ────────────────────────────────────────────────
-
-def _combined_export_profile_id(profile_name, fallback_profile_id, conn):
-    name = str(profile_name or "").strip()
-    if not name:
-        return fallback_profile_id
-    row = conn.execute("SELECT id FROM profiles WHERE name = ?", (name,)).fetchone()
-    if row:
-        return row["id"] if isinstance(row, dict) else row[0]
-    cur = conn.execute("INSERT INTO profiles (name) VALUES (?)", (name,))
-    conn.commit()
-    return cur.lastrowid
-
-
-def _combined_export_clean_float(value):
-    if value is None:
-        return None
-    try:
-        if pd.isna(value):
-            return None
-    except Exception:
-        pass
-    text = str(value).strip()
-    if not text or text.lower() in {"nan", "none", "null", "-"}:
-        return None
-    negative = text.startswith("(") and text.endswith(")")
-    text = text.strip("()").replace("$", "").replace(",", "")
-    if text.endswith("%"):
-        text = text[:-1]
-    try:
-        parsed = float(text)
-        return -parsed if negative else parsed
-    except ValueError:
-        return None
-
-
-def _combined_export_clean_text(value):
-    """Return spreadsheet text without leaking pandas NaN sentinels.
-
-    ``str(float('nan'))`` becomes the literal string ``"nan"``.  That used to
-    make blank Notes cells in a Holdings + Transactions workbook appear as a
-    real note after import, and could also turn a blank profile/ticker cell into
-    misleading text while parsing.
-    """
-    if value is None:
-        return ""
-    try:
-        if pd.isna(value):
-            return ""
-    except Exception:
-        pass
-    return str(value).strip()
-
-
-def _combined_export_clean_date(value):
-    if value is None:
-        return ""
-    try:
-        if pd.isna(value):
-            return ""
-    except Exception:
-        pass
-    try:
-        parsed = pd.to_datetime(value, errors="coerce")
-        if pd.notna(parsed):
-            return parsed.strftime("%Y-%m-%d")
-    except Exception:
-        pass
-    # Never pass an unparseable date through to the transaction table.  Older
-    # exports could preserve a typo such as ``20226-04-10`` here; because dates
-    # are stored as text, that malformed value could then sort ahead of every
-    # valid 2025/2026 lot and break aggregate performance charts.
-    return ""
-
-
-def _combined_export_has_columns(df, required):
-    cols = {str(c).strip().lower() for c in df.columns}
-    return all(c.lower() in cols for c in required)
 
 
 def _parse_portfolio_export_workbook(path, filename=None):
@@ -8793,74 +8715,7 @@ def _parse_portfolio_export_workbook(path, filename=None):
     }
 
 
-def _parse_export_account_activity(path, activity_sheet, coverage_sheet):
-    """Read the workbook's Account Activity and Activity Coverage sheets."""
-    activity = []
-    coverage = []
-    if activity_sheet:
-        df = pd.read_excel(path, sheet_name=activity_sheet, engine="openpyxl")
-        if not df.empty and _combined_export_has_columns(df, ["Date", "Activity Type"]):
-            colmap = {str(c).strip().lower(): c for c in df.columns}
-
-            def cell(row, name):
-                column = colmap.get(name)
-                return row.get(column) if column is not None else None
-
-            for _, row in df.iterrows():
-                day = _combined_export_clean_date(cell(row, "date"))
-                activity_type = _combined_export_clean_text(cell(row, "activity type")).upper()
-                if not day or not activity_type:
-                    continue
-                activity.append({
-                    "profile": _combined_export_clean_text(cell(row, "profile")),
-                    "date": day,
-                    "activity_type": activity_type,
-                    "direction": _combined_export_clean_text(cell(row, "direction")).upper() or "UNKNOWN",
-                    "performance_treatment": (
-                        _combined_export_clean_text(cell(row, "treatment")).upper() or "REVIEW"
-                    ),
-                    "amount": _combined_export_clean_float(cell(row, "amount")),
-                    "base_amount": _combined_export_clean_float(cell(row, "base amount")),
-                    "currency": _combined_export_clean_text(cell(row, "currency")).upper() or "USD",
-                    "ticker": _combined_export_clean_text(cell(row, "ticker")).upper() or None,
-                    "quantity": _combined_export_clean_float(cell(row, "quantity")),
-                    "price_per_share": _combined_export_clean_float(cell(row, "price")),
-                    "fees": _combined_export_clean_float(cell(row, "fees")) or 0.0,
-                    "raw_type": _combined_export_clean_text(cell(row, "broker action")),
-                    "description": _combined_export_clean_text(cell(row, "description")),
-                    "source": _combined_export_clean_text(cell(row, "source")) or "portfolio_export",
-                })
-    if coverage_sheet:
-        df = pd.read_excel(path, sheet_name=coverage_sheet, engine="openpyxl")
-        if not df.empty and _combined_export_has_columns(df, ["Start Date", "End Date"]):
-            colmap = {str(c).strip().lower(): c for c in df.columns}
-            for _, row in df.iterrows():
-                start = _combined_export_clean_date(row.get(colmap["start date"]))
-                end = _combined_export_clean_date(row.get(colmap["end date"]))
-                if not start or not end:
-                    continue
-                coverage.append({
-                    "profile": _combined_export_clean_text(
-                        row.get(colmap["profile"]) if "profile" in colmap else None
-                    ),
-                    "start_date": start,
-                    "end_date": end,
-                    "source": _combined_export_clean_text(
-                        row.get(colmap["source"]) if "source" in colmap else None
-                    ) or "portfolio_export",
-                })
-    return activity, coverage
-
-
 TXN_PARSERS["portfolio_export"] = _parse_portfolio_export_workbook
-
-_PORTFOLIO_EXPORT_SCOPES = ("both", "positions", "transactions")
-
-
-def _portfolio_export_scope(value):
-    """Normalize the half of an app-export workbook the caller asked to import."""
-    scope = str(value or "both").strip().lower()
-    return scope if scope in _PORTFOLIO_EXPORT_SCOPES else "both"
 
 
 def _requested_portfolio_export_scope():
@@ -9239,81 +9094,6 @@ def _import_portfolio_export_workbook(
     })
 
 
-def _ledger_has_trade(conn, ticker, profile_id, txn_type, txn_date, shares, price):
-    """Whether the account already holds this fill, matched as the import dedupes."""
-    row = conn.execute(
-        "SELECT 1 FROM transactions WHERE ticker = ? AND profile_id = ? "
-        "AND transaction_type = ? AND transaction_date = ? "
-        "AND ABS(shares - ?) < 0.0001 AND ABS(COALESCE(price_per_share, 0) - ?) < ? LIMIT 1",
-        (ticker, profile_id, txn_type, txn_date, shares, price, _txn_price_match_tolerance(shares)),
-    ).fetchone()
-    return row is not None
-
-
-def _import_split_warnings(parsed, profile_id):
-    """Pre-split warnings for the BUY/SELL rows an import preview will add.
-
-    Each row is checked against Yahoo's split-adjusted range for its month,
-    or failing that the same ticker's later rows in the file and this
-    account's ledger. ``index`` points into ``parsed["transactions"]`` so
-    the import can restate the rows the user chooses. Never raises; a ticker
-    whose split history cannot be read gets no warning.
-    """
-    from collections import defaultdict
-
-    trades_by_ticker = defaultdict(list)
-    for index, txn in enumerate(parsed.get("transactions") or []):
-        if txn.get("type") in ("BUY", "SELL") and txn.get("ticker"):
-            trades_by_ticker[txn["ticker"]].append((index, txn))
-    warnings = []
-    if not trades_by_ticker:
-        return warnings
-    conn = get_connection()
-    try:
-        for ticker, trades in sorted(trades_by_ticker.items()):
-            try:
-                if not any(_split_check_possible(txn.get("date")) for _index, txn in trades):
-                    continue
-                history = _yahoo_split_history(ticker)
-                if not history or not history["splits"]:
-                    continue
-                file_rows = [
-                    {"date": txn.get("date"), "price_per_share": txn.get("price_per_share"), "index": index}
-                    for index, txn in trades
-                ]
-                ledger_rows = _ledger_trade_prices(conn, ticker, profile_id)
-                reference_price = _holding_reference_price(conn, ticker, profile_id)
-                for index, txn in trades:
-                    others = ledger_rows + [row for row in file_rows if row["index"] != index]
-                    warning = split_check.pre_split_warning(
-                        ticker, txn["type"], txn.get("date"), txn.get("shares"),
-                        txn.get("price_per_share"), history["splits"], others,
-                        current_price=reference_price,
-                        monthly_ranges=history.get("monthly_ranges"),
-                    )
-                    if not warning:
-                        continue
-                    warning["index"] = index
-                    # A re-import of a row already saved as entered would add
-                    # a second copy if converted; that row is fixed by editing
-                    # it. One already saved in post-split shares is matched,
-                    # and skipped as a duplicate, once this row is converted.
-                    warning["already_in_ledger"] = _ledger_has_trade(
-                        conn, ticker, profile_id, txn["type"], txn.get("date"),
-                        warning["shares"], warning["price_per_share"],
-                    )
-                    warning["post_split_in_ledger"] = _ledger_has_trade(
-                        conn, ticker, profile_id, txn["type"], txn.get("date"),
-                        warning["suggested_shares"], warning["suggested_price_per_share"],
-                    )
-                    warnings.append(warning)
-            except Exception:
-                continue
-    finally:
-        conn.close()
-    return warnings
-
-
 def _apply_import_split_conversions(parsed, raw_conversions):
     """Restate the preview rows the user chose to import in post-split units.
 
@@ -9359,162 +9139,6 @@ def _apply_import_split_conversions(parsed, raw_conversions):
         txn["price_per_share"] = price / ratio
         converted.add(index)
     return len(converted)
-
-
-@app.route("/api/import/transactions/preview", methods=["POST"])
-def api_import_transactions_preview():
-    """Parse a transaction history CSV and return a preview (no DB writes)."""
-    profile_id = get_profile_id()
-    if "file" not in request.files:
-        return jsonify({"error": "No file uploaded"}), 400
-    f = request.files["file"]
-    fmt = request.form.get("format", "snowball")
-    if fmt not in TXN_PARSERS:
-        return jsonify({"error": f"Unknown format: {fmt}"}), 400
-    conn = get_connection()
-    profile_broker_source = ""
-    try:
-        profile_broker_source = _profile_broker_source(profile_id, conn)
-        blocked_msg = None
-        if fmt == "portfolio_export" and _request_aggregate_id() is not None:
-            blocked_msg = "Portfolio export imports cannot be run from an Aggregate view. Select a specific portfolio first."
-        elif fmt in _MULTI_ACCOUNT_IMPORT_FORMATS:
-            # Every account block names its own portfolio, so the portfolio the
-            # user happens to be viewing is not the import target.
-            blocked_msg = None
-        elif fmt != "portfolio_export":
-            blocked_msg = _broker_import_target_error(profile_id, fmt, conn)
-    finally:
-        conn.close()
-    if blocked_msg:
-        return jsonify({"error": blocked_msg}), 400
-
-    import uuid
-    path = _upload_path("txn_", f.filename)
-    f.save(path)
-    try:
-        result = TXN_PARSERS[fmt](path, f.filename)
-        result = _filter_shear_group_result_for_profile(result, profile_id)
-        result = _filter_fidelity_activity_for_profile(result, profile_id)
-        result = _convert_rbc_amounts_to_usd(result)
-        result = _apply_investment_tickers(result, request.form.get("investment_tickers"))
-        result = normalize_parsed_tickers(result)
-        if result.get("format_type") in {"positions_multi", "transactions_multi"}:
-            return jsonify(_annotate_multi_account_import(result))
-        if result.get("format_type") == "categories":
-            result["target_profile_name"] = _get_profile_name(profile_id)
-        elif result.get("format_type") == "combined_export":
-            scope = _requested_portfolio_export_scope()
-            result["target_profile_name"] = _get_profile_name(profile_id)
-            result["export_scope"] = scope
-            result["preserve_positions"] = True
-            if scope == "positions":
-                result["preserve_positions_message"] = (
-                    "Positions only: the portfolio sheets will be imported and the Transactions "
-                    "sheet will be skipped. Run the same file again as Transactions only to add history."
-                )
-            elif scope == "transactions":
-                result["preserve_positions_message"] = (
-                    "Transactions only: transaction and dividend history will be imported for "
-                    "recordkeeping. Your current holdings are left untouched."
-                )
-            else:
-                result["preserve_positions_message"] = (
-                    "This import restores holdings first, then imports transaction history for recordkeeping. "
-                    "The imported holdings stay in control of current position values."
-                )
-        elif result.get("format_type") != "positions":
-            conn = get_connection()
-            try:
-                preserve_positions = _should_preserve_positions_for_transaction_import(profile_id, fmt, conn)
-            finally:
-                conn.close()
-            result["preserve_positions"] = preserve_positions
-            if preserve_positions:
-                result["preserve_positions_message"] = (
-                    "This account already has holdings, so this import will update transaction and dividend "
-                    "history for recordkeeping only. Live holdings will be preserved."
-                )
-            # Generic files are assembled by hand, which is where a lot copied
-            # from a pre-split statement comes in. Broker exports are left out:
-            # their whole history would cost a Yahoo lookup per ticker.
-            if fmt == "generic_transactions":
-                result["split_warnings"] = _import_split_warnings(result, profile_id)
-        if result.get("account_name"):
-            result["target_profile_name"] = _get_profile_name(profile_id)
-            result["account_match"] = _account_match_info(
-                result.get("account_name"),
-                result["target_profile_name"],
-                fmt,
-                profile_broker_source,
-            )
-        return jsonify(result)
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
-    except Exception as e:
-        return jsonify({"error": f"Failed to parse file: {e}"}), 400
-    finally:
-        try:
-            if os.path.exists(path):
-                os.remove(path)
-        except OSError:
-            pass
-
-
-def _finalize_positions_snapshot(profile_id, conn, tickers=None):
-    """Give an imported positions snapshot ownership of the current holding.
-
-    Every broker parser and the generic positions uploader must finish here.
-    The snapshot owns quantity and broker basis; transaction history supplies
-    original basis and realized gains only when its open lots reconcile to the
-    snapshot. Keeping this rule in one place prevents a later transaction
-    replay from replacing an imported position with a FIFO-derived holding.
-    """
-    _ensure_basis_columns(conn)
-    _set_profile_positions_managed(profile_id, True, conn)
-
-    if tickers is None:
-        rows = conn.execute(
-            "SELECT ticker FROM all_account_info WHERE profile_id = ?",
-            (profile_id,),
-        ).fetchall()
-        tickers = [row["ticker"] if isinstance(row, dict) else row[0] for row in rows]
-
-    results = {
-        "updated": 0,
-        "share_mismatch": 0,
-        "no_transactions": 0,
-    }
-    for ticker in sorted({str(value or "").strip().upper() for value in tickers if value}):
-        # Generic uploads historically did not populate the split basis
-        # columns. Initialize only missing values so a real original/broker
-        # distinction already on the row is never flattened.
-        conn.execute(
-            """UPDATE all_account_info
-                  SET broker_price_paid = COALESCE(broker_price_paid, price_paid),
-                      broker_purchase_value = COALESCE(broker_purchase_value, purchase_value),
-                      original_price_paid = COALESCE(original_price_paid, price_paid),
-                      original_purchase_value = COALESCE(original_purchase_value, purchase_value)
-                WHERE ticker = ? AND profile_id = ?""",
-            (ticker, profile_id),
-        )
-        conn.execute(
-            """UPDATE all_account_info
-                  SET broker_snapshot_date = COALESCE(import_date, date('now')),
-                      broker_snapshot_at = CURRENT_TIMESTAMP
-                WHERE ticker = ? AND profile_id = ?""",
-            (ticker, profile_id),
-        )
-        result = _refresh_original_basis_from_transactions(ticker, profile_id, conn)
-        status = result.get("status")
-        if status in results:
-            results[status] += 1
-        _sync_preserved_position_purchase_date(ticker, profile_id, conn)
-        _refresh_drip_tracking_from_transactions(ticker, profile_id, conn)
-
-    # The file now holds whatever paid up to its date.
-    _rebase_distributions_since_file(conn, profile_id)
-    return results
 
 
 def _finalize_generic_positions_snapshot(profile_id):
@@ -9871,48 +9495,12 @@ def _record_positions_nav_only(parsed, profile_id, nav_date):
     })
 
 
-# When transaction history is layered on top of broker-managed positions, the
-# same real-world event often shows up in more than one feed (e.g. a Snowball
-# export and the broker's own transactions export) with small representational
-# differences: a price rounded to a different number of decimals, or a dividend
-# stamped with the pay date in one feed and the settlement date in another.
-# These tolerances let the importer recognise those near-duplicates so layered
-# imports don't double-count buys, sells, and dividends.
-_LAYERED_DIV_WINDOW_DAYS = 3
-
-# Wider than any 2-decimal rounding gap, narrower than a real price change.
-_TXN_PRICE_MATCH_TOLERANCE = 0.01
-
-# Cash settles to the cent, and a feed with no execution price of its own
-# divides that cash by the shares.  On a fraction of a share one cent is a
-# large price gap (NVDA: 0.059 shares for $6.09 is $103.19 at the broker and
-# $103.22 in Snowball), so the gap rounding can explain grows as the share
-# count shrinks.  From one share up this is the flat tolerance above.
-_TXN_CASH_ROUNDING = 0.01
-
-
 def _txn_price_match_tolerance(shares):
     """Widest price gap between two feeds' copies of one fill of ``shares``."""
     share_count = abs(_num_or_zero(shares))
     if share_count <= 0:
         return _TXN_PRICE_MATCH_TOLERANCE
     return max(_TXN_PRICE_MATCH_TOLERANCE, _TXN_CASH_ROUNDING / share_count)
-
-
-# Broker and portfolio-tracker feeds can calculate the displayed DRIP price
-# from slightly different cash figures.  Date + exact fractional shares + a
-# reinvestment marker are still a strong identity, so permit a small relative
-# price gap for those rows only.  Ordinary BUY/SELL fills retain the strict
-# absolute tolerance above.
-_LAYERED_DRIP_PRICE_MATCH_REL_TOLERANCE = 0.01
-
-# Brokers print reinvested shares to three decimals, so 0.010 shares is
-# anything from 0.0095 to 0.0105.  One feed reports the execution price and
-# another divides the cash by those rounded shares, which puts the two prices
-# for one small reinvestment several percent apart (NVDA: $186.53 vs $180.00).
-# The price gap that rounding can explain grows as the share count shrinks.
-_LAYERED_DRIP_SHARE_ROUNDING = 0.0005
-_LAYERED_DRIP_PRICE_MATCH_MAX_REL_TOLERANCE = 0.5
 
 
 def _is_drip_transaction_notes(notes):
@@ -10000,14 +9588,6 @@ def _layered_drip_date_shifted_duplicate(conn, profile_id, txn, batch, before_id
     return None
 
 
-# Half-width of the window that identifies "the same distribution" for a payout
-# frequency. Kept under half the payout period so two consecutive real
-# distributions never collapse into one, while a projected pay date that drifts
-# by a few days still matches the distribution it was projecting.
-_DISTRIBUTION_WINDOW_DAYS = {"W": 3, "BW": 6, "SM": 6, "M": 12, "Q": 40, "SA": 75, "A": 150}
-_DEFAULT_DISTRIBUTION_WINDOW_DAYS = 12
-
-
 def _distribution_window_days(frequency):
     """Days either side of a pay date that still count as the same distribution."""
     key = str(frequency or "").strip().upper()
@@ -10057,14 +9637,6 @@ def _should_replace_imported_dividend(existing_source, existing_amount, new_amou
     except (TypeError, ValueError):
         return False
     return incoming > stored + 0.009
-
-
-def _accounts_from_dividend_notes(notes):
-    return {
-        match.strip().casefold()
-        for match in re.findall(r"\[acct:([^\]]+)\]", str(notes or ""))
-        if match and match.strip()
-    }
 
 
 def _imported_dividend_is_additional(existing_notes, existing_amount, incoming_notes, incoming_amount):
@@ -10457,29 +10029,6 @@ def _roll_forward_interactive_brokers_snapshot(conn, profile_id):
     }
 
 
-def _account_activity_number(value, digits=8):
-    """Normalize optional numeric activity fields for stable deduplication."""
-    if value in (None, ""):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(number):
-        return None
-    return round(number, digits)
-
-
-# Only what the broker reported identifies a row. The derived classification
-# (type, direction, treatment) stays out so an improved classifier cannot turn
-# a re-import into a second copy of every deposit; the wording (raw_type,
-# description) stays out so one withdrawal read from both an IB Transaction
-# History and an Activity Statement remains a single external flow.
-_ACCOUNT_ACTIVITY_IDENTITY_KEYS = (
-    "profile_id", "date", "amount", "currency", "ticker", "quantity",
-)
-
-
 def _account_activity_values(profile_id, row):
     """Normalize one parsed account activity row into its stored columns."""
     amount = _account_activity_number(row.get("amount"), 2)
@@ -10519,25 +10068,6 @@ def _account_activity_dedupe_hash(identity_json, occurrence):
     return hashlib.sha256(
         f"account_activity:v1:{identity_json}:{occurrence}".encode("utf-8")
     ).hexdigest()
-
-
-def _insert_account_activity(conn, values, source, dedupe_hash):
-    return conn.execute(
-        """INSERT OR IGNORE INTO account_activity
-           (profile_id, activity_date, activity_type, direction,
-            performance_treatment, amount, base_amount, currency, ticker,
-            quantity, price_per_share, fees, raw_type, description,
-            source_format, dedupe_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            values["profile_id"], values["date"], values["activity_type"],
-            values["direction"], values["performance_treatment"],
-            values["amount"], values["base_amount"], values["currency"],
-            values["ticker"], values["quantity"], values["price_per_share"],
-            values["fees"], values["raw_type"], values["description"],
-            source, dedupe_hash,
-        ),
-    )
 
 
 def _import_account_activity_rows(conn, profile_id, rows, source_format):
@@ -10606,244 +10136,6 @@ def _record_account_activity_coverage(conn, profile_id, parsed, source_format):
            VALUES (?, ?, ?, ?)""",
         (int(profile_id), min(dates), max(dates), str(source_format or "").strip()),
     )
-
-
-# Money and shares a user can record by hand on the Holdings screen. Only
-# external flows: interest, fees and trades already show up in the account's
-# recorded value, so they never need entering for account alpha.
-_MANUAL_ACTIVITY_KINDS = {
-    "deposit": ("DEPOSIT", "IN", "Deposit"),
-    "withdrawal": ("WITHDRAWAL", "OUT", "Withdrawal"),
-    "transfer_in": ("SECURITY_TRANSFER_IN", "IN", "Shares transferred in"),
-    "transfer_out": ("SECURITY_TRANSFER_OUT", "OUT", "Shares transferred out"),
-}
-
-
-def _account_activity_scope(conn):
-    """Profiles to read, the single profile a write targets (or None), and why not."""
-    is_aggregate, profile_ids = get_profile_filter()
-    read_ids = _dividend_payment_profile_ids_for_read(conn, profile_ids)
-    if is_aggregate:
-        return read_ids, None, (
-            "An aggregate combines several accounts. Select the account the money "
-            "moved in or out of to add or change its records."
-        )
-    profile_id = int(profile_ids[0])
-    if _owner_import_target_error(profile_id, conn):
-        return read_ids, None, (
-            "Owner combines its member accounts. Select the account the money "
-            "moved in or out of to add or change its records."
-        )
-    return read_ids, profile_id, None
-
-
-def _parse_activity_date(value, label):
-    try:
-        day = datetime.date.fromisoformat(str(value or "").strip()[:10])
-    except ValueError:
-        raise ValueError(f"{label} must be a date (YYYY-MM-DD).")
-    if day > datetime.date.today():
-        raise ValueError(f"{label} cannot be in the future.")
-    return day
-
-
-@app.route("/api/account-activity", methods=["GET"])
-def api_account_activity_list():
-    """External flows and covered periods behind the Dashboard's Account Alpha."""
-    import account_performance as ap
-
-    conn = get_connection()
-    try:
-        read_ids, write_id, reason = _account_activity_scope(conn)
-        names = _load_profile_name_map(conn, read_ids)
-        placeholders = ",".join("?" * len(read_ids))
-        flows = [
-            dict(row) for row in conn.execute(
-                f"""SELECT id, profile_id, activity_date, activity_type, direction,
-                           performance_treatment, amount, base_amount, currency, ticker,
-                           quantity, price_per_share, raw_type, description, source_format
-                    FROM account_activity
-                    WHERE profile_id IN ({placeholders})
-                      AND performance_treatment IN ('EXTERNAL_FLOW', 'REVIEW')
-                    ORDER BY activity_date DESC, id DESC
-                    LIMIT 2000""",
-                read_ids,
-            ).fetchall()
-        ]
-        coverage = [
-            dict(row) for row in conn.execute(
-                f"""SELECT id, profile_id, start_date, end_date, source_format
-                    FROM account_activity_coverage
-                    WHERE profile_id IN ({placeholders})
-                    ORDER BY start_date, end_date""",
-                read_ids,
-            ).fetchall()
-        ]
-    finally:
-        conn.close()
-
-    for row in [*flows, *coverage]:
-        row["profile_name"] = names.get(int(row["profile_id"]), "")
-    covered_runs = []
-    for pid in read_ids:
-        spans = [(row["start_date"], row["end_date"]) for row in coverage if row["profile_id"] == pid]
-        for start, end in ap.merge_coverage(spans):
-            covered_runs.append({
-                "profile_id": pid,
-                "profile_name": names.get(int(pid), ""),
-                "start_date": start.isoformat(),
-                "end_date": end.isoformat(),
-            })
-    return jsonify({
-        "editable": write_id is not None,
-        "profile_id": write_id,
-        "reason": reason,
-        "flows": flows,
-        "coverage": coverage,
-        "covered_runs": covered_runs,
-    })
-
-
-@app.route("/api/account-activity", methods=["POST"])
-def api_account_activity_add():
-    """Record a deposit, withdrawal or share transfer by hand."""
-    blocked = _reject_rollup_import_target("Adding a deposit or withdrawal")
-    if blocked:
-        return blocked
-    data = request.get_json(silent=True) or {}
-    kind = str(data.get("kind") or "").strip().lower()
-    if kind not in _MANUAL_ACTIVITY_KINDS:
-        return jsonify({"error": "Choose deposit, withdrawal, shares transferred in, or shares transferred out."}), 400
-    activity_type, direction, label = _MANUAL_ACTIVITY_KINDS[kind]
-    try:
-        day = _parse_activity_date(data.get("date"), "Date")
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    note = str(data.get("note") or "").strip()[:200]
-    row = {
-        "date": day.isoformat(),
-        "activity_type": activity_type,
-        "direction": direction,
-        "performance_treatment": "EXTERNAL_FLOW",
-        "currency": "USD",
-        "raw_type": label,
-        "description": note,
-    }
-    if kind in ("deposit", "withdrawal"):
-        amount = _combined_export_clean_float(data.get("amount"))
-        if amount is None or amount <= 0:
-            return jsonify({"error": "Enter an amount greater than zero."}), 400
-        signed = round(amount if direction == "IN" else -amount, 2)
-        row.update({"amount": signed, "base_amount": signed})
-    else:
-        ticker = str(data.get("ticker") or "").strip().upper()
-        quantity = _combined_export_clean_float(data.get("quantity"))
-        price = _combined_export_clean_float(data.get("price"))
-        if not ticker:
-            return jsonify({"error": "Enter the ticker of the shares that moved."}), 400
-        if quantity is None or quantity <= 0:
-            return jsonify({"error": "Enter a share quantity greater than zero."}), 400
-        if price is not None and price <= 0:
-            return jsonify({"error": "Leave the price blank or enter one greater than zero."}), 400
-        # Without a price the shares are valued at that day's market close.
-        row.update({"ticker": ticker, "quantity": quantity, "price_per_share": price})
-
-    profile_id = get_profile_id()
-    conn = get_connection()
-    try:
-        values = _account_activity_values(profile_id, row)
-        identity_json = _account_activity_identity_json(values)
-        occurrence = 1
-        cursor = _insert_account_activity(
-            conn, values, "manual", _account_activity_dedupe_hash(identity_json, occurrence),
-        )
-        if not cursor.rowcount and not data.get("allow_duplicate"):
-            # The same money on the same day is already on file, most likely
-            # from a broker import; a second copy would double the flow.
-            return jsonify({
-                "error": "An identical entry on that date is already recorded.",
-                "duplicate": True,
-            }), 409
-        while not cursor.rowcount and occurrence < 1000:
-            occurrence += 1
-            cursor = _insert_account_activity(
-                conn, values, "manual", _account_activity_dedupe_hash(identity_json, occurrence),
-            )
-        conn.commit()
-        new_id = cursor.lastrowid
-    finally:
-        conn.close()
-    return jsonify({"ok": True, "id": new_id})
-
-
-@app.route("/api/account-activity/<int:activity_id>", methods=["DELETE"])
-def api_account_activity_delete(activity_id):
-    blocked = _reject_rollup_import_target("Removing a deposit or withdrawal")
-    if blocked:
-        return blocked
-    conn = get_connection()
-    try:
-        cursor = conn.execute(
-            "DELETE FROM account_activity WHERE id = ? AND profile_id = ?",
-            (activity_id, get_profile_id()),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    if not cursor.rowcount:
-        return jsonify({"error": "That record was not found in this account."}), 404
-    return jsonify({"ok": True})
-
-
-@app.route("/api/account-activity/coverage", methods=["POST"])
-def api_account_activity_coverage_add():
-    """Declare a period whose deposits and withdrawals are all on file.
-
-    This is how an account with no money movements at all, or one kept by hand,
-    tells Account Alpha that an empty stretch really means "nothing moved".
-    """
-    blocked = _reject_rollup_import_target("Marking a period complete")
-    if blocked:
-        return blocked
-    data = request.get_json(silent=True) or {}
-    try:
-        start = _parse_activity_date(data.get("start_date"), "Start date")
-        end = _parse_activity_date(data.get("end_date"), "End date")
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    if start > end:
-        return jsonify({"error": "Start date must be on or before the end date."}), 400
-    conn = get_connection()
-    try:
-        conn.execute(
-            """INSERT OR IGNORE INTO account_activity_coverage
-               (profile_id, start_date, end_date, source_format)
-               VALUES (?, ?, ?, 'manual')""",
-            (get_profile_id(), start.isoformat(), end.isoformat()),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    return jsonify({"ok": True})
-
-
-@app.route("/api/account-activity/coverage/<int:coverage_id>", methods=["DELETE"])
-def api_account_activity_coverage_delete(coverage_id):
-    blocked = _reject_rollup_import_target("Removing a completed period")
-    if blocked:
-        return blocked
-    conn = get_connection()
-    try:
-        cursor = conn.execute(
-            "DELETE FROM account_activity_coverage WHERE id = ? AND profile_id = ?",
-            (coverage_id, get_profile_id()),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    if not cursor.rowcount:
-        return jsonify({"error": "That period was not found in this account."}), 404
-    return jsonify({"ok": True})
 
 
 
@@ -29063,6 +28355,44 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Transaction History Import: moved to routes/transaction_history_import.py (scripts/split_app_routes.py).
+from routes import transaction_history_import as _routes_transaction_history_import  # noqa: E402
+_routes_transaction_history_import.register_routes(sys.modules[__name__])
+from routes.transaction_history_import import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    _ACCOUNT_ACTIVITY_IDENTITY_KEYS,
+    _DEFAULT_DISTRIBUTION_WINDOW_DAYS,
+    _DISTRIBUTION_WINDOW_DAYS,
+    _LAYERED_DIV_WINDOW_DAYS,
+    _LAYERED_DRIP_PRICE_MATCH_MAX_REL_TOLERANCE,
+    _LAYERED_DRIP_PRICE_MATCH_REL_TOLERANCE,
+    _LAYERED_DRIP_SHARE_ROUNDING,
+    _MANUAL_ACTIVITY_KINDS,
+    _PORTFOLIO_EXPORT_SCOPES,
+    _TXN_CASH_ROUNDING,
+    _TXN_PRICE_MATCH_TOLERANCE,
+    _account_activity_number,
+    _account_activity_scope,
+    _accounts_from_dividend_notes,
+    _combined_export_clean_date,
+    _combined_export_clean_float,
+    _combined_export_clean_text,
+    _combined_export_has_columns,
+    _combined_export_profile_id,
+    _finalize_positions_snapshot,
+    _import_split_warnings,
+    _insert_account_activity,
+    _ledger_has_trade,
+    _parse_activity_date,
+    _parse_export_account_activity,
+    _portfolio_export_scope,
+    api_account_activity_add,
+    api_account_activity_coverage_add,
+    api_account_activity_coverage_delete,
+    api_account_activity_delete,
+    api_account_activity_list,
+    api_import_transactions_preview,
+)
 
 # Import Backup / Restore: moved to routes/import_backup.py (scripts/split_app_routes.py).
 from routes import import_backup as _routes_import_backup  # noqa: E402
