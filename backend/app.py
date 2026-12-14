@@ -66432,75 +66432,6 @@ _macro_pulse_cache = {"data": None, "timestamp": 0, "ttl": 3600, "fred_key_hash"
 # ── Orca market rules ─────────────────────────────────────────────────────────
 
 _orca_cache = {"data": None, "expires": 0, "fred_key_hash": None}
-_orca_lock = threading.Lock()
-_orca_backtest_cache = {"data": None, "expires": 0, "fred_key_hash": None}
-_orca_backtest_lock = threading.Lock()
-
-
-def _load_orca_inputs(fred_key, start, end, tickers, fred_ids):
-    from concurrent.futures import ThreadPoolExecutor
-
-    def prices():
-        try:
-            return _chunked_yf_download(tickers, start=start, end=end, auto_adjust=False)
-        except Exception:
-            app.logger.warning("Orca could not load market prices")
-            return pd.DataFrame()
-
-    def fred_series(series_id):
-        try:
-            return series_id, _fetch_fred_series(series_id, fred_key, start=start)["value"]
-        except Exception:
-            app.logger.warning("Orca could not load FRED series %s", series_id)
-            return series_id, None
-
-    with ThreadPoolExecutor(max_workers=len(fred_ids) + 1) as pool:
-        price_job = pool.submit(prices)
-        fred = dict(pool.map(fred_series, fred_ids))
-        return price_job.result(), fred
-
-
-@app.route("/api/macro/orca", methods=["POST"])
-@app.route("/api/macro/orca/backtest", methods=["POST"], defaults={"historical": True})
-def macro_orca(historical=False):
-    import macro_orca as orca
-
-    body = request.get_json(silent=True)
-    force = isinstance(body, dict) and body.get("force") is True
-    fred_key = fred_provider.active_key()
-    if not fred_key:
-        return jsonify(orca.build_report(pd.DataFrame(), {}) | {"fred_key_required": True})
-
-    key_hash = fred_provider.token_hash(fred_key)
-    cache, lock = (_orca_backtest_cache, _orca_backtest_lock) if historical else (_orca_cache, _orca_lock)
-    with lock:
-        if not force and cache["fred_key_hash"] == key_hash and time.monotonic() < cache["expires"]:
-            return jsonify(cache["data"])
-
-        market_time = pd.Timestamp.now(tz="America/New_York")
-        # The daily quote can include the running session until the market closes.
-        end = (market_time.date() + datetime.timedelta(days=int(market_time.hour >= 16))).isoformat()
-        if historical:
-            import orca_backtest
-
-            prices, fred = _load_orca_inputs(fred_key, orca_backtest.HISTORY_START, end,
-                                             ["HYG", "IEF", "^GSPC"], ("DGS10", "BAA10Y"))
-            report = orca_backtest.build_report(prices, fred)
-            complete = report["test"] and len(report["test"]["summary"]) == 3
-            ttl = 6 * 3600
-        else:
-            start = (market_time - pd.DateOffset(years=5)).date().isoformat()
-            prices, fred = _load_orca_inputs(fred_key, start, end, ["HYG", "IEF"], orca.FRED_IDS)
-            report = orca.build_report(prices, fred)
-            complete = all(report["rules"].values()) and report["core_cpi"]
-            ttl = 1800
-
-        # Retry incomplete data sooner while still coalescing normal tab loads.
-        cache.update(data=report, fred_key_hash=key_hash,
-                     expires=time.monotonic() + (ttl if complete else 120))
-        return jsonify(report)
-
-
 # ── VIX term structure, volatility premium and skew ───────────────────────────
 # macro_vix.py does the math. Index history comes from Yahoo; the SPX 25-delta
 # skew is solved from one ^SPX option chain near 30 days and logged once per
@@ -70192,6 +70123,17 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Orca market rules: moved to routes/orca.py (scripts/split_app_routes.py).
+from routes import orca as _routes_orca  # noqa: E402
+_routes_orca.register_routes(sys.modules[__name__])
+from routes.orca import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    _load_orca_inputs,
+    _orca_backtest_cache,
+    _orca_backtest_lock,
+    _orca_lock,
+    macro_orca,
+)
 
 # Trend Overlay: moved to routes/overlay.py (scripts/split_app_routes.py).
 from routes import overlay as _routes_overlay  # noqa: E402
