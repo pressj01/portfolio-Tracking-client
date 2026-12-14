@@ -25,9 +25,13 @@
 .cfc-grid > span { padding: .4rem; color: var(--text-dim); text-align: center; }
 .cfc-grid button { display: flex; flex-direction: column; gap: .18rem; padding: .48rem; background: var(--surface-inset); color: var(--text); border: 1px solid var(--border); border-radius: 6px; min-height: 6.1rem; cursor: pointer; font: inherit; overflow-wrap: anywhere; }
 .cfc-grid button > span { color: var(--text-dim); }
+.cfc-grid .cfc-sum { display: grid; grid-template-columns: auto 1fr; column-gap: .3rem; row-gap: .1rem; margin-top: auto; text-align: right; font-size: .75rem; }
+.cfc-grid .cfc-sum i { font-style: normal; text-align: left; }
+.cfc-grid .cfc-sum b { color: var(--text); font-size: .82rem; }
+.cfc-grid .cfc-sum .cfc-total { border-top: 1px solid var(--text-dim); padding-top: .15rem; }
 .cfc-grid button small { font-size: .75rem; line-height: 1.2; }
 .cfc-grid .cfc-low { background: color-mix(in srgb, var(--neg) 12%, var(--surface)); }
-.cfc-grid .cfc-low > span { color: var(--neg); font-weight: bold; }
+.cfc-grid .cfc-low > span:first-child { color: var(--neg); font-weight: bold; }
 .cfc-grid button:hover, .cfc-stats button:enabled:hover { border-color: var(--accent); }
 .cfc-grid button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent-bright); }
 .cfc aside { display: grid; gap: .9rem; font-size: .9rem; overflow-wrap: anywhere; }

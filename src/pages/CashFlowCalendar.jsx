@@ -89,18 +89,25 @@ function Calendar({ data, currency, storageKey }) {
           <h2>{dateText(selected, { month: 'long', year: 'numeric' })}</h2>
           <button className="btn" disabled={last === end} onClick={() => select(shiftDay(last, 1))}>Next ›</button>
         </div>
-        <p>Daily closing cash · <span className="in">+ Deposits</span> · <span className="out">− Bills</span> · ~ Includes estimates · ! Below minimum</p>
+        <p>Each day adds up like a receipt: prior day&apos;s close <span className="in">+ deposits</span>{' '}
+          <span className="out">− bills</span> = closing cash · ~ Includes estimates · ! Below minimum</p>
         <div className="cfc-scroll"><div className="cfc-grid">
           {weekdays.map(day => <span key={day}>{day}</span>)}
           {visible.map((day, i) => <button key={day.date} type="button"
             style={i ? undefined : { gridColumnStart: new Date(first).getUTCDay() + 1 }}
             className={day.below ? 'cfc-low' : ''} aria-pressed={day === current}
-            title={fullDate(day.date) + ' · ' + money(day.balance)}
+            title={`${fullDate(day.date)} · opening ${money(day.opening)} · closing ${money(day.balance)}`}
             onClick={() => select(day.date)}>
             <span>{Number(day.date.slice(-2))}{day.below && ' !'}{day.items.some(item => item.estimated) && ' ~'}</span>
-            <b>{money(day.balance)}</b>
-            {!!day.incoming && <small className="in">{money(day.incoming, true)}</small>}
-            {!!day.outgoing && <small className="out">{money(-day.outgoing)}</small>}
+            {day.items.length ? <span className="cfc-sum">
+              <i /><small>{money(day.opening)}</small>
+              {!!day.incoming && <><i className="in">+</i><small className="in">{money(day.incoming)}</small></>}
+              {!!day.outgoing && <><i className="out">−</i><small className="out">{money(day.outgoing)}</small></>}
+              <i className="cfc-total">=</i><b className="cfc-total">{money(day.balance)}</b>
+            </span> : <span className="cfc-sum">
+              <i /><small>No change</small>
+              <i /><b>{money(day.balance)}</b>
+            </span>}
           </button>)}
         </div></div>
       </section>
