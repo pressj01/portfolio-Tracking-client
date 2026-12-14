@@ -62217,31 +62217,6 @@ def reinvestment_impact_data():
     })
 
 
-# ── Daily / weekly / monthly payment ledger ───────────────────────────────────
-
-@app.route("/api/dividend-ledger", methods=["GET"])
-def dividend_ledger():
-    """Day-by-day dividend payments with running week- and month-to-date totals."""
-    _, pids = get_profile_filter()
-    include_estimates = request.args.get("include_estimates", "1") not in ("0", "false", "no")
-
-    conn = get_connection()
-    try:
-        # A payment is recorded against the account that received it, never
-        # against the Owner roll-up, so reading profile 1 literally returns
-        # nothing. Owner has to sum its linked accounts, the same scope the
-        # refresh writes those payments into.
-        read_ids = _dividend_payment_profile_ids_for_read(conn, pids)
-        payload = build_dividend_ledger(
-            conn,
-            read_ids,
-            month=request.args.get("month"),
-            week_start=request.args.get("week_start"),
-            include_estimates=include_estimates,
-        )
-    finally:
-        conn.close()
-    return jsonify(payload)
 
 
 def _distribution_market_end(market_symbol, today=None):
@@ -62258,13 +62233,6 @@ def _distribution_market_end(market_symbol, today=None):
     return prior_session if latest_session == now_et.date() and not market_has_closed(now_et) else latest_session
 
 
-def _distribution_full_market_history(symbol):
-    """Full price and distribution history for one ticker, or None."""
-    market_symbol = _yahoo_symbol_for_ticker(symbol)
-    return _nav_screen_market_history(market_symbol, datetime.date(1900, 1, 1),
-                                      _distribution_market_end(market_symbol))
-
-
 def _distribution_builder_id():
     """The Portfolio Builder model the Distributions page is testing, if any."""
     raw = request.args.get("builder_id")
@@ -62274,28 +62242,6 @@ def _distribution_builder_id():
         return int(raw)
     except (TypeError, ValueError):
         raise ValueError("builder_id must be a Portfolio Builder portfolio id.")
-
-
-def _distribution_model_categories(conn, tickers):
-    """The selected portfolio's own category for each model ticker it has filed."""
-    _, pids = get_profile_filter()
-    if not tickers or not pids:
-        return {}
-    out = {}
-    for row in conn.execute(
-        f"""SELECT UPPER(TRIM(tc.ticker)) AS ticker, c.name AS category, s.name AS subcategory,
-                   s.id AS subcategory_id
-            FROM ticker_categories tc
-            JOIN categories c ON c.id = tc.category_id
-            LEFT JOIN subcategories s ON s.id = tc.subcategory_id
-            WHERE tc.profile_id IN ({','.join('?' * len(pids))})
-              AND UPPER(TRIM(tc.ticker)) IN ({','.join('?' * len(tickers))})
-            ORDER BY tc.profile_id""",
-        [*pids, *tickers],
-    ):
-        out.setdefault(row["ticker"], {"category": row["category"], "subcategory": row["subcategory"],
-                                       "subcategory_id": row["subcategory_id"]})
-    return out
 
 
 def _load_distribution_model(builder_id):
@@ -62349,150 +62295,6 @@ def _load_distribution_model(builder_id):
         "id": model_id, "name": model_name, "positions": positions, "markets": markets,
         "lags": observed_pay_lags(pay_dates, positions), "categories": categories, "today": today,
     }
-
-
-def _distribution_model_or_error():
-    """(model, None) when a model was asked for, (None, None) when not, else (None, response)."""
-    try:
-        builder_id = _distribution_builder_id()
-        if builder_id is None:
-            return None, None
-        return _load_distribution_model(builder_id), None
-    except ValueError as exc:
-        return None, (jsonify(error=str(exc)), 400)
-    except LookupError as exc:
-        return None, (jsonify(error=str(exc)), 404)
-
-
-@app.route("/api/portfolio-distributions/model-holdings", methods=["GET"])
-def portfolio_distributions_model_holdings():
-    """A Portfolio Builder model as holdings rows, for the Distributions page."""
-    model, failed = _distribution_model_or_error()
-    if failed:
-        return failed
-    if model is None:
-        return jsonify(error="builder_id is required."), 400
-    rows = model_holding_rows(model["positions"], model["categories"], model["today"])
-    # Nested sub-category chains, so a parent sub-category filter matches its children.
-    _, pids = get_profile_filter()
-    conn = get_connection()
-    try:
-        _attach_subcategory_paths(conn, pids, rows)
-    finally:
-        conn.close()
-    priced = [p for p in model["positions"] if p["available"]]
-    return jsonify(
-        rows=rows,
-        model={"id": model["id"], "name": model["name"], "holdings": len(rows),
-               "invested": round(sum(p["amount"] for p in priced), 2),
-               "price_date": max((p["price_date"] for p in priced), default=None).isoformat() if priced else None,
-               "unavailable": sorted(p["ticker"] for p in model["positions"] if not p["available"])},
-    )
-
-
-@app.route("/api/portfolio-distributions", methods=["GET"])
-def portfolio_distributions():
-    """Monthly and lifetime recorded distributions for the selected portfolio.
-
-    With ``builder_id`` the payload is modeled for that Portfolio Builder
-    portfolio instead (see ``model_distributions``).
-    """
-    try:
-        year = request.args.get("year")
-        year = int(year) if year is not None else None
-    except ValueError:
-        return jsonify(error="Select a year between 1900 and the current year."), 400
-    model, failed = _distribution_model_or_error()
-    if failed:
-        return failed
-    if model is not None:
-        try:
-            payload = build_model_distribution_history(model["positions"], model["lags"], year, model["today"])
-        except ValueError as exc:
-            return jsonify(error=str(exc)), 400
-        payload["model"].update(id=model["id"], name=model["name"])
-        return jsonify(payload)
-    _, pids = get_profile_filter()
-    conn = get_connection()
-    try:
-        read_ids = _dividend_payment_profile_ids_for_read(conn, pids)
-        return jsonify(build_distribution_history(conn, read_ids, year))
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    finally:
-        conn.close()
-
-
-@app.route("/api/portfolio-distributions/analyzer", methods=["GET"])
-def portfolio_distributions_analyzer():
-    """Market-history yield and payout statistics, independent of share counts."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    symbols = _comparer_symbols(request.args.get("tickers", ""))
-    if not symbols:
-        return jsonify(error="At least one valid ticker is required."), 400
-    _, pids = get_profile_filter()
-    marks = ",".join("?" for _ in pids)
-    conn = get_connection()
-    try:
-        hints = {str(r["ticker"]).upper(): str(r["frequency"] or "").upper()
-                 for r in conn.execute(
-                     f"SELECT ticker, MAX(div_frequency) AS frequency FROM all_account_info "
-                     f"WHERE profile_id IN ({marks}) AND quantity > 0 GROUP BY ticker", pids)}
-    finally:
-        conn.close()
-    today = datetime.date.today()
-
-    def analyze(symbol):
-        try:
-            market_symbol = _yahoo_symbol_for_ticker(symbol)
-            # Do not use a partial intraday daily bar as the closing price for
-            # TTM yield. Other exchanges have different calendars.
-            end = _distribution_market_end(market_symbol, today)
-            market = _nav_screen_market_history(market_symbol, datetime.date(1900, 1, 1), end)
-            hint = hints.get(symbol)
-            result = analyze_distribution_market(market, end, _distribution_frequency_code(hint) or hint)
-        except Exception:
-            app.logger.warning("Distribution analyzer market history unavailable for %s", symbol, exc_info=True)
-            result = {"status": "unavailable", "message": "Could not load market history. Try again later."}
-        return {"ticker": symbol, **result}
-
-    with ThreadPoolExecutor(max_workers=min(6, len(symbols))) as pool:
-        rows = list(pool.map(analyze, symbols))
-    return jsonify(rows=rows, as_of=today.isoformat())
-
-
-@app.route("/api/distribution-health", methods=["GET"])
-def distribution_health_report():
-    """Is each held option-income fund and CEF earning its distribution?
-
-    Per fund: payout record (trailing-year change, cuts or variable payer),
-    total-return coverage of the distribution (NAV-based from CEF Connect for
-    CEFs, price-based for ETFs), the estimated share paid from capital, and a
-    Covered / Watch / Uncovered call with reasons (see distribution_health).
-    """
-    import distribution_health as dh
-
-    _, pids = get_profile_filter()
-    rows, today = _distribution_health_rows(pids)
-    _log_distribution_health(rows, today)
-    return jsonify(funds=rows, summary=dh.summarize(rows), as_of=today.isoformat())
-
-
-def _log_distribution_health(rows, today):
-    """Keep each fund's status for the Action Center's "got worse" alert.
-    Never fails the caller: the log is a side record."""
-    import distribution_health as dh
-
-    try:
-        conn = get_connection()
-        try:
-            dh.record_statuses(conn, rows, today.isoformat())
-            conn.commit()
-        finally:
-            conn.close()
-    except Exception:
-        app.logger.warning("Could not log Distribution Health statuses", exc_info=True)
 
 
 def _distribution_health_rows(pids=None):
@@ -62569,29 +62371,6 @@ def _distribution_health_rows(pids=None):
     return rows, today
 
 
-def _cef_reported_sources(ticker, today):
-    """A CEF's Section 19 sources for its last 12 months of payouts, from CEF
-    Connect's distribution history (cached 30 min, last copy kept on disk).
-    None when CEF Connect has none or can't be reached."""
-    import distribution_health as dh
-
-    start = today - datetime.timedelta(days=400)
-    try:
-        payload = _cefconnect_json(
-            f"/api/v3/distributionhistory/fund/{urllib.parse.quote(ticker)}/"
-            f"{start.month}-{start.day}-{start.year}/{today.month}-{today.day}-{today.year}",
-            f"distribution-sources:{ticker}",
-        )
-    except Exception:
-        app.logger.info("No CEF Connect distribution sources for %s", ticker, exc_info=True)
-        return None
-    rows = payload.get("Data") if isinstance(payload, dict) else None
-    return dh.reported_sources(rows, today)
-
-
-_distribution_health_sweep_state = {"running": False, "tried": 0.0}
-
-
 def _distribution_health_sweep():
     """Once a day, assess every held income fund in the background and log the
     statuses, so the Action Center can flag a fund that got worse without the
@@ -62632,280 +62411,6 @@ def _distribution_health_sweep():
     return True
 
 
-_stress_price_cache = {}  # {tuple(symbols): (timestamp, DataFrame)}
-
-
-def _stress_closes(tickers):
-    """Full split-adjusted close history for holdings, NAV references and SPY.
-
-    Closes exclude dividends and are cached for 6 hours.
-    """
-    symbols = {t: _yahoo_symbol_for_ticker(t) for t in tickers}
-    wanted = sorted(set(symbols.values()) | {"SPY"})
-    key = tuple(wanted)
-    hit = _stress_price_cache.get(key)
-    if hit and time.time() - hit[0] < 6 * 3600:
-        return hit[1], symbols
-    raw = _chunked_yf_download(wanted, period="max", auto_adjust=False, progress=False)
-    close = raw["Close"] if raw is not None and "Close" in raw else pd.DataFrame()
-    if isinstance(close, pd.Series):
-        close = close.to_frame(wanted[0])
-    close = close.sort_index()
-    if len(_stress_price_cache) > 20:
-        _stress_price_cache.clear()
-    _stress_price_cache[key] = (time.time(), close)
-    return close, symbols
-
-
-@app.route("/api/stress-test", methods=["POST"])
-def stress_test_report():
-    """Portfolio value and income if a past crash, or a chosen market move,
-    happened again (see stress_scenarios). Body: {scenario, assumptions?}."""
-    import stress_scenarios as ss
-
-    body = request.get_json(silent=True) or {}
-    scenario_id = body.get("scenario") or "gfc"
-    if scenario_id not in ss.SCENARIOS:
-        return jsonify(error=f"Unknown scenario: {scenario_id}"), 400
-
-    is_aggregate, pids = get_profile_filter()
-    marks = ",".join("?" for _ in pids)
-    conn = get_connection()
-    try:
-        held = [dict(r) for r in conn.execute(
-            f"""SELECT UPPER(ticker) AS ticker, MAX(description) AS description,
-                       MAX(classification_type) AS classification_type,
-                       SUM(current_value) AS value, SUM(estim_payment_per_year) AS annual_income
-                FROM all_account_info
-                WHERE profile_id IN ({marks}) AND quantity > 0 AND ticker IS NOT NULL
-                GROUP BY UPPER(ticker)""", pids)]
-        cash_ids = _cash_profile_ids_for_read(conn, is_aggregate, pids)
-        cash_marks = ",".join("?" for _ in cash_ids)
-        cash = conn.execute(
-            f"SELECT COALESCE(SUM(cash_value), 0) FROM profiles WHERE id IN ({cash_marks})", cash_ids,
-        ).fetchone()[0]
-    finally:
-        conn.close()
-    held = [h for h in held if h["ticker"]]
-    if not held and not cash:
-        return jsonify(scenarios=ss.scenario_list(), holdings=[], totals=None,
-                       message="No holdings or cash in this portfolio.")
-
-    try:
-        cef_map = _cef_row_map() if held else {}
-        holdings = []
-        tickers = set()
-        for h in held:
-            ticker = h["ticker"]
-            kind = "cash" if _is_money_market_holding(h) else "other"
-            if kind != "cash":
-                tickers.add(ticker)
-                kind = _income_fund_kind(ticker, h.get("description") or "", cef_map)
-            holding = {"ticker": ticker, "name": h.get("description"), "kind": kind,
-                       "value": h.get("value") or 0, "annual_income": h.get("annual_income") or 0}
-            # A young holding falls back to its NAV reference (the underlying
-            # the registry names) whatever its fund type; own history and own
-            # beta still come first (stress_scenarios._holding_shock).
-            registered = NAV_REFERENCE_REGISTRY.get(ticker, {}) if kind != "cash" else {}
-            legs = registered.get("automatic_legs") or []
-            if legs and all(leg["symbol"] != ticker for leg in legs):
-                holding["reference"] = {
-                    "label": registered["automatic_label"], "legs": legs,
-                    "covered_call": (registered.get("screen_strategy") or {}).get("kind") == "covered_call",
-                }
-                tickers.update(leg["symbol"] for leg in legs)
-            holdings.append(holding)
-        by_ticker = pd.DataFrame()
-        if tickers or ss.SCENARIOS[scenario_id]["start"]:
-            close, symbols = _stress_closes(sorted(tickers))
-            cols = {t: close[sym] for t, sym in symbols.items() if sym in close}
-            if "SPY" in close:
-                cols["SPY"] = close["SPY"]
-            by_ticker = pd.DataFrame(cols, index=close.index)
-        result = ss.run_scenario(holdings, by_ticker, scenario_id, body.get("assumptions"), cash=cash)
-    except ValueError as e:
-        return jsonify(error=str(e)), 422
-    except Exception as e:
-        app.logger.exception("Stress test failed")
-        return jsonify(error=str(e)), 502
-    result["scenarios"] = ss.scenario_list()
-    return jsonify(result)
-
-
-def _drip_ledger_flag(value):
-    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def _drip_fit_benchmark(symbol):
-    reference = NAV_REFERENCE_REGISTRY.get(symbol, {})
-    if reference.get("drip_market_proxy"):
-        return reference["drip_market_proxy"]
-    legs = reference.get("automatic_legs") or []
-    if len(legs) == 1 and legs[0]["weight"] == 1:
-        return legs[0]["symbol"]
-    return FIT_MARKET_BENCHMARK
-
-
-@app.route("/api/portfolio-distributions/drip-ledger/tickers", methods=["GET"])
-def portfolio_drip_ledger_tickers():
-    """The tickers the DRIP ledger lists for this portfolio and month range."""
-    _, pids = get_profile_filter()
-    today = datetime.date.today()
-    model_all = _drip_ledger_flag(request.args.get("model_all"))
-    model, failed = _distribution_model_or_error()
-    if failed:
-        return failed
-    if model is not None:
-        # A model has no reinvestment records: it is always "as if reinvested".
-        try:
-            start, end = parse_drip_ledger_range(request.args.get("start"), request.args.get("end"), today)
-        except ValueError as exc:
-            return jsonify(error=str(exc)), 400
-        payments = model_payment_records(model["positions"], model["lags"], model["today"])
-        result = drip_model_ledger_candidates(model["positions"], payments, start, end, today,
-                                              evaluate=_drip_ledger_flag(request.args.get("evaluate")))
-        return jsonify(start=start, end=end, as_of=today.isoformat(), model_all=True, **result)
-    conn = get_connection()
-    try:
-        start, end = parse_drip_ledger_range(request.args.get("start"), request.args.get("end"), today)
-        # Payments and trades are recorded against the accounts, never against
-        # the Owner roll-up, so Owner reads its member accounts.
-        ids = _dividend_payment_profile_ids_for_read(conn, pids)
-        result = drip_ledger_candidates(conn, ids, start, end, model_all, today,
-                                        evaluate=_drip_ledger_flag(request.args.get("evaluate")))
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    finally:
-        conn.close()
-    return jsonify(start=start, end=end, as_of=today.isoformat(), model_all=model_all, **result)
-
-
-@app.route("/api/portfolio-distributions/drip-ledger", methods=["GET"])
-def portfolio_drip_ledger():
-    """Month-by-month DRIP rows: base shares, payments, shares bought and their value.
-
-    Reads up to 30 tickers per call so the page can fill in as market history
-    arrives. Market closes value the reinvested shares at each month end and
-    price the modeled reinvestment of cash payments.
-    """
-    from concurrent.futures import ThreadPoolExecutor
-
-    symbols = _comparer_symbols(request.args.get("tickers", ""))
-    if not symbols:
-        return jsonify(error="At least one valid ticker is required."), 400
-    _, pids = get_profile_filter()
-    today = datetime.date.today()
-    model_all = _drip_ledger_flag(request.args.get("model_all"))
-    evaluate = _drip_ledger_flag(request.args.get("evaluate"))
-    try:
-        start, end = parse_drip_ledger_range(request.args.get("start"), request.args.get("end"), today)
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    market_start = datetime.date(int(start[:4]), int(start[5:7]), 1)
-    benchmarks = {}
-    if evaluate:
-        scenarios = list(dict.fromkeys(request.args.get("market_scenarios", "current").split(",")))
-        if any(scenario not in FIT_MARKET_RATES for scenario in scenarios):
-            return jsonify(error="Choose current, bull, bear, or flat market scenarios."), 400
-        if any(scenario != "current" for scenario in scenarios):
-            benchmarks = {symbol: _drip_fit_benchmark(symbol) for symbol in symbols}
-        bull_boost = FIT_MARKET_RATES["bull"]
-        if "bull" in scenarios:
-            try:
-                bull_boost = float(request.args.get("bull_boost", bull_boost))
-            except ValueError:
-                bull_boost = -1
-            if not math.isfinite(bull_boost) or bull_boost < 0:
-                return jsonify(error="Enter a finite bull benchmark boost of at least 0%."), 400
-        cash_rate = request.args.get("cash_rate")
-        if cash_rate is not None:
-            cash_error = "Enter a finite annual cash return greater than -100%."
-            try:
-                cash_rate = float(cash_rate)
-            except ValueError:
-                return jsonify(error=cash_error), 400
-            if not math.isfinite(cash_rate) or cash_rate <= -1:
-                return jsonify(error=cash_error), 400
-        fit_window = request.args.get("fit_window")
-        fit_end = today
-        if fit_window == "ledger":
-            fit_start = market_start
-            year, month = map(int, end.split("-"))
-            fit_end = min(today, datetime.date(year, month, calendar.monthrange(year, month)[1]))
-        elif fit_window == "custom":
-            try:
-                fit_start = datetime.date.fromisoformat(request.args.get("fit_start", ""))
-                fit_end = datetime.date.fromisoformat(request.args.get("fit_end", ""))
-            except ValueError:
-                return jsonify(error="Enter valid evaluation start and end dates."), 400
-            if fit_start.year < 1900 or not fit_start <= fit_end <= today:
-                return jsonify(error="Choose evaluation dates in order, ending today or earlier."), 400
-        elif fit_window is None:
-            fit_start = drip_fit_window_start(start, today)
-        else:
-            try:
-                years = int(fit_window)
-            except ValueError:
-                years = 0
-            if not 1 <= years <= 20:
-                return jsonify(error="Choose a lookback from 1 to 20 years or use the ledger range."), 400
-            year = today.year - years
-            fit_start = today.replace(year=year, day=min(today.day, calendar.monthrange(year, today.month)[1]))
-        # One history fetch serves the ledger rows and the evaluation.
-        market_start = min(market_start, fit_start)
-    model, failed = _distribution_model_or_error()
-    if failed:
-        return failed
-    if model is not None:
-        # The model's full histories already cover the range and the DRIP fit window.
-        markets = {symbol: model["markets"].get(symbol) for symbol in symbols}
-        markets.update({ref: model["markets"][ref] for ref in benchmarks.values() if model["markets"].get(ref)})
-        payments = model_payment_records(model["positions"], model["lags"], model["today"])
-        payload = build_model_drip_ledger(model["positions"], payments, symbols, start, end,
-                                          markets=markets, name=model["name"], today=today)
-        model_all = True
-    else:
-        payload = None
-        markets = {}
-
-    def load_market(symbol):
-        try:
-            market_symbol = _yahoo_symbol_for_ticker(symbol)
-            market_end = _distribution_market_end(market_symbol, today)
-            return _nav_screen_market_history(market_symbol, market_start, market_end)
-        except Exception:
-            app.logger.warning("DRIP ledger market history unavailable for %s", symbol, exc_info=True)
-            return None
-
-    missing_markets = [symbol for symbol in dict.fromkeys([*symbols, *benchmarks.values()]) if symbol not in markets]
-    if missing_markets:
-        with ThreadPoolExecutor(max_workers=min(6, len(missing_markets))) as pool:
-            markets.update(zip(missing_markets, pool.map(load_market, missing_markets)))
-    if payload is None:
-        conn = get_connection()
-        try:
-            ids = _dividend_payment_profile_ids_for_read(conn, pids)
-            names = {int(row["id"]): row["name"] for row in conn.execute("SELECT id, name FROM profiles")}
-            payload = build_drip_ledger(conn, ids, symbols, start, end, model_all=model_all,
-                                        markets=markets, account_names=names, today=today)
-        finally:
-            conn.close()
-    if evaluate:
-        for status in payload["tickers"]:
-            symbol = status["ticker"]
-            market = markets.get(symbol)
-            benchmark_symbol = benchmarks.get(symbol)
-            status["evaluations"] = {
-                scenario: evaluate_drip_fit(market, symbol, fit_start, fit_end, scenario=scenario, cash_rate=cash_rate,
-                                            benchmark=markets.get(benchmark_symbol), benchmark_symbol=benchmark_symbol,
-                                            bull_boost=bull_boost)
-                if market else {"label": "Not enough history", "call": None, "reason": "Price history could not be loaded."}
-                for scenario in scenarios
-            }
-            status["evaluation"] = status["evaluations"].get("current", status["evaluations"][scenarios[0]])
-    return jsonify(start=start, end=end, as_of=today.isoformat(), model_all=model_all, **payload)
-
-
 
 
 def _fetch_fred_series(series_id, api_key, start="2000-01-01"):
@@ -62930,7 +62435,6 @@ def _fetch_fred_series(series_id, api_key, start="2000-01-01"):
     return df.set_index("date")
 _RISK_CONSENSUS_FITS_PATH = os.path.join(os.path.dirname(DB_PATH), "risk_consensus_fits.pkl")
 _RISK_ACCURACY_PATH = os.path.join(os.path.dirname(DB_PATH), "risk_accuracy.pkl")
-
 # ── Risk Consensus ────────────────────────────────────────────────────────────
 # Six readings vote risk-on / neutral / risk-off each week (see
 # risk_consensus.py). Speed matters here, so the work is split by how often it
@@ -65699,6 +65203,30 @@ register_live_quote_routes(app)
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Daily / weekly / monthly payment ledger: moved to routes/payment_ledger.py (scripts/split_app_routes.py).
+from routes import payment_ledger as _routes_payment_ledger  # noqa: E402
+_routes_payment_ledger.register_routes(sys.modules[__name__])
+from routes.payment_ledger import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    _cef_reported_sources,
+    _distribution_full_market_history,
+    _distribution_health_sweep_state,
+    _distribution_model_categories,
+    _distribution_model_or_error,
+    _drip_fit_benchmark,
+    _drip_ledger_flag,
+    _log_distribution_health,
+    _stress_closes,
+    _stress_price_cache,
+    distribution_health_report,
+    dividend_ledger,
+    portfolio_distributions,
+    portfolio_distributions_analyzer,
+    portfolio_distributions_model_holdings,
+    portfolio_drip_ledger,
+    portfolio_drip_ledger_tickers,
+    stress_test_report,
+)
 
 # Dividend History: moved to routes/dividend_history.py (scripts/split_app_routes.py).
 from routes import dividend_history as _routes_dividend_history  # noqa: E402
