@@ -15,6 +15,9 @@ from html.parser import HTMLParser
 # Ensure backend directory is on the Python path so sibling imports work
 # regardless of the working directory (e.g. when launched from project root).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Folder app.py lives in (as os.path.dirname(__file__) gives it). Code split
+# out to routes/ reads it from here: its own __file__ is in routes/.
+_BACKEND_DIR = os.path.dirname(__file__)
 
 import math
 import bisect
@@ -30204,7 +30207,7 @@ def has_transactions(ticker):
 
 @app.route("/api/template/download", methods=["GET"])
 def download_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'portfolio_upload_template.xlsx')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'portfolio_upload_template.xlsx')
     if not os.path.exists(template_path):
         from create_template import create_template
         create_template()
@@ -30219,7 +30222,7 @@ def download_template():
 @app.route("/api/template/generic-transactions-download", methods=["GET"])
 def download_generic_transactions_template():
     template_path = os.path.join(
-        os.path.dirname(__file__),
+        _BACKEND_DIR,
         '..',
         'templates',
         'generic_transactions_template.xlsx',
@@ -30237,7 +30240,7 @@ def download_generic_transactions_template():
 
 @app.route("/api/template/etrade-download", methods=["GET"])
 def download_etrade_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'etrade_positions_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'etrade_positions_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_etrade_template
         create_etrade_template()
@@ -30251,7 +30254,7 @@ def download_etrade_template():
 
 @app.route("/api/template/schwab-download", methods=["GET"])
 def download_schwab_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'schwab_positions_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'schwab_positions_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_schwab_template
         create_schwab_template()
@@ -30265,7 +30268,7 @@ def download_schwab_template():
 
 @app.route("/api/template/schwab-transactions-download", methods=["GET"])
 def download_schwab_transactions_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'schwab_transactions_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'schwab_transactions_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_schwab_transactions_template
         create_schwab_transactions_template()
@@ -30279,7 +30282,7 @@ def download_schwab_transactions_template():
 
 @app.route("/api/template/snowball-holdings-download", methods=["GET"])
 def download_snowball_holdings_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'snowball_holdings_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'snowball_holdings_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_snowball_holdings_template
         create_snowball_holdings_template()
@@ -30293,7 +30296,7 @@ def download_snowball_holdings_template():
 
 @app.route("/api/template/etrade-transactions-download", methods=["GET"])
 def download_etrade_transactions_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'etrade_transactions_template.xlsx')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'etrade_transactions_template.xlsx')
     if not os.path.exists(template_path):
         from create_template import create_etrade_transactions_template
         create_etrade_transactions_template()
@@ -30307,7 +30310,7 @@ def download_etrade_transactions_template():
 
 @app.route("/api/template/fidelity-download", methods=["GET"])
 def download_fidelity_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'fidelity_positions_template.xlsx')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'fidelity_positions_template.xlsx')
     if not os.path.exists(template_path):
         from create_template import create_fidelity_template
         create_fidelity_template()
@@ -30321,7 +30324,7 @@ def download_fidelity_template():
 
 @app.route("/api/template/fidelity-transactions-download", methods=["GET"])
 def download_fidelity_transactions_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'fidelity_transactions_template.xlsx')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'fidelity_transactions_template.xlsx')
     if not os.path.exists(template_path):
         from create_template import create_fidelity_transactions_template
         create_fidelity_transactions_template()
@@ -30335,7 +30338,7 @@ def download_fidelity_transactions_template():
 
 @app.route("/api/template/fidelity-401k-download", methods=["GET"])
 def download_fidelity_401k_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'fidelity_401k_history_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'fidelity_401k_history_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_fidelity_401k_template
         create_fidelity_401k_template()
@@ -30349,7 +30352,7 @@ def download_fidelity_401k_template():
 
 @app.route("/api/template/robinhood-holdings-download", methods=["GET"])
 def download_robinhood_holdings_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'robinhood_holdings_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'robinhood_holdings_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_robinhood_holdings_template
         create_robinhood_holdings_template()
@@ -30363,7 +30366,7 @@ def download_robinhood_holdings_template():
 
 @app.route("/api/template/robinhood-transactions-download", methods=["GET"])
 def download_robinhood_transactions_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'robinhood_transactions_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'robinhood_transactions_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_robinhood_transactions_template
         create_robinhood_transactions_template()
@@ -30377,7 +30380,7 @@ def download_robinhood_transactions_template():
 
 @app.route("/api/template/interactive-brokers-download", methods=["GET"])
 def download_interactive_brokers_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'interactive_brokers_positions_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'interactive_brokers_positions_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_interactive_brokers_template
         create_interactive_brokers_template()
@@ -30391,7 +30394,7 @@ def download_interactive_brokers_template():
 
 @app.route("/api/template/interactive-brokers-transactions-download", methods=["GET"])
 def download_interactive_brokers_transactions_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'interactive_brokers_transactions_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'interactive_brokers_transactions_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_interactive_brokers_transactions_template
         create_interactive_brokers_transactions_template()
@@ -30405,7 +30408,7 @@ def download_interactive_brokers_transactions_template():
 
 @app.route("/api/template/rbc-holdings-download", methods=["GET"])
 def download_rbc_holdings_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'rbc_holdings_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'rbc_holdings_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_rbc_holdings_template
         create_rbc_holdings_template()
@@ -30419,7 +30422,7 @@ def download_rbc_holdings_template():
 
 @app.route("/api/template/rbc-activity-download", methods=["GET"])
 def download_rbc_activity_template():
-    template_path = os.path.join(os.path.dirname(__file__), '..', 'templates', 'rbc_activity_template.csv')
+    template_path = os.path.join(_BACKEND_DIR, '..', 'templates', 'rbc_activity_template.csv')
     if not os.path.exists(template_path):
         from create_template import create_rbc_activity_template
         create_rbc_activity_template()
@@ -57481,7 +57484,7 @@ def general_scanner_auto_load():
         loaded += 1
     # Also load from saved defaults JSON if it exists
     import json as _json
-    defaults_path = os.path.join(os.path.dirname(__file__), "scanner_defaults.json")
+    defaults_path = os.path.join(_BACKEND_DIR, "scanner_defaults.json")
     if os.path.exists(defaults_path):
         with open(defaults_path, "r") as f:
             saved = _json.load(f)
@@ -57503,7 +57506,7 @@ def general_scanner_save_defaults():
     rows = conn.execute("SELECT ticker, asset_type FROM general_scanner_universe ORDER BY ticker").fetchall()
     conn.close()
     data = [{"ticker": r["ticker"], "asset_type": r["asset_type"]} for r in rows]
-    defaults_path = os.path.join(os.path.dirname(__file__), "scanner_defaults.json")
+    defaults_path = os.path.join(_BACKEND_DIR, "scanner_defaults.json")
     with open(defaults_path, "w") as f:
         _json.dump(data, f, indent=2)
     return jsonify(ok=True, count=len(data))
