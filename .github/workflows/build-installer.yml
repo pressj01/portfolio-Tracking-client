@@ -20,7 +20,13 @@ permissions:
   contents: write
 
 jobs:
+  # Installed copies update themselves from these releases, so nothing is
+  # built until the test suite passes on this commit.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   build-windows:
+    needs: tests
     if: ${{ github.event.inputs.platform != 'mac' }}
     runs-on: windows-latest
 
@@ -64,7 +70,7 @@ jobs:
           $files = @(
             "release\win-unpacked\Portfolio Tracking Client.exe",
             "release\win-unpacked\resources\flask-backend\backend.exe",
-            "release\Portfolio Tracking Client Setup $((Get-Content package.json | ConvertFrom-Json).version).exe"
+            "release\Portfolio.Tracking.Client.Setup.$((Get-Content package.json | ConvertFrom-Json).version).exe"
           )
 
           foreach ($file in $files) {
@@ -117,6 +123,8 @@ jobs:
           # launcher keeps a token it finds in the environment, so the test
           # supplies one and sends it like the app's windows do.
           $env:PORTFOLIO_BACKEND_TOKEN = [guid]::NewGuid().ToString()
+          # Keep the test run from asking GitHub for an update.
+          $env:PORTFOLIO_DISABLE_AUTO_UPDATE = "1"
           $api = @{ "X-Portfolio-Token" = $env:PORTFOLIO_BACKEND_TOKEN }
           $exe = Join-Path $releaseRoot "Portfolio Tracking Client.exe"
 
@@ -254,6 +262,52 @@ jobs:
               }
           }
 
+      - name: Check auto-update files
+        shell: powershell
+        run: |
+          # Installed copies find new versions through latest.yml on the GitHub
+          # release, and read where to look from app-update.yml in their own
+          # resources. Without either, every installed copy silently stops
+          # updating, so a build missing them must not be published.
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $latest = "release\latest.yml"
+          if (-not (Test-Path $latest)) {
+            throw "electron-builder did not write $latest."
+          }
+          $latestText = Get-Content $latest -Raw
+          if ($latestText -notmatch "(?m)^version:\s*$([regex]::Escape($version))\s*$") {
+            throw "$latest does not describe version $version`n$latestText"
+          }
+          # latest.yml names the installer to download. GitHub turns spaces in
+          # uploaded file names into dots, so a name with a space would point
+          # every installed copy at a file the release does not have.
+          $named = [regex]::Matches($latestText, "(?m)^\s*(?:-\s*url|path):\s*(.+?)\s*$") |
+            ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+          foreach ($name in $named) {
+            if ($name -match '\s') {
+              throw "$latest names '$name', which GitHub would rename on upload."
+            }
+            if (-not (Test-Path (Join-Path "release" $name))) {
+              throw "$latest names '$name', but release\ has no such file."
+            }
+          }
+
+          $updateConfig = "release\win-unpacked\resources\app-update.yml"
+          if (-not (Test-Path $updateConfig)) {
+            throw "The packaged app has no $updateConfig, so it cannot find updates."
+          }
+          Get-Content $updateConfig
+
+          $asar = "release\win-unpacked\resources\app.asar"
+          $packaged = npx --no-install asar list $asar
+          if (-not ($packaged | Where-Object { $_ -match '^[\\/]node_modules[\\/]electron-updater[\\/]package\.json$' })) {
+            throw "electron-updater is not packaged in $asar."
+          }
+          if (-not ($packaged | Where-Object { $_ -match '^[\\/]electron[\\/]auto-update\.js$' })) {
+            throw "electron/auto-update.js is not packaged in $asar."
+          }
+          Write-Host "Auto-update metadata for $version is in place."
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
@@ -284,10 +338,12 @@ jobs:
           files: |
             release/*.exe
             release/*.blockmap
+            release/latest.yml
           body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: ${{ steps.notes.outputs.generate }}
 
   build-mac:
+    needs: tests
     if: ${{ github.event.inputs.platform != 'windows' }}
     strategy:
       fail-fast: false

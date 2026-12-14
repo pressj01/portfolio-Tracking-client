@@ -1,0 +1,78 @@
+name: Tests
+
+# Runs on every push and pull request, and is called by build-installer.yml so
+# a release cannot be built from a commit whose tests fail. Installed copies
+# update themselves from GitHub releases, so a broken release reaches users
+# without anyone choosing to download it.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # When called, github.workflow is the caller's name, so a release build
+  # never cancels (or is cancelled by) an ordinary test run on the same ref.
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests (pytest)
+    # The app ships mainly for Windows, and the backend has Windows-specific
+    # paths (app-data folder, process handling), so test there.
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r backend/requirements.txt pytest
+
+      # Run from the repository root: some tests import `backend.<module>`.
+      # backend/conftest.py points the suite at a throwaway database.
+      - name: Run pytest
+        run: python -m pytest backend -q -p no:cacheprovider
+
+  frontend:
+    name: Frontend lint, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      # Warnings are allowed; errors (undefined names and the like) fail.
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      # vite directly: `npm run build` first regenerates the icons with Python.
+      - name: Build
+        run: npx vite build

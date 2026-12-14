@@ -10,6 +10,8 @@
     "icons": "node scripts/run-python.js scripts/generate-app-icon.py",
     "dev": "vite",
     "lint": "eslint .",
+    "test": "node --test \"src/**/*.test.mjs\"",
+    "test:backend": "node scripts/run-python.js -m pytest backend -q",
     "dev:all": "concurrently --kill-others \"py backend/app.py\" \"vite\"",
     "start": "concurrently --kill-others \"py backend/app.py\" \"wait-on http://127.0.0.1:5001/api/health && electron .\"",
     "prebuild": "npm run icons",
@@ -28,11 +30,19 @@
     "files": [
       "dist/**/*",
       "electron/main-prod.js",
+      "electron/auto-update.js",
       "!backend/**",
       "!src/**",
       "!installer/**",
-      "!deploy/**",
-      "!node_modules/**"
+      "!deploy/**"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "pressj01",
+        "repo": "portfolio-Tracking-client",
+        "releaseType": "release"
+      }
     ],
     "extraMetadata": {
       "main": "electron/main-prod.js"
@@ -69,6 +79,7 @@
       }
     },
     "nsis": {
+      "artifactName": "Portfolio.Tracking.Client.Setup.${version}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
@@ -107,11 +118,7 @@
     }
   },
   "dependencies": {
-    "plotly.js": "^3.4.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-plotly.js": "^2.6.0",
-    "react-router-dom": "^7.0.0"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.0",
@@ -122,6 +129,11 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
     "globals": "^17.7.0",
+    "plotly.js": "^3.4.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-plotly.js": "^2.6.0",
+    "react-router-dom": "^7.0.0",
     "vite": "^6.0.0",
     "wait-on": "^8.0.0"
   },

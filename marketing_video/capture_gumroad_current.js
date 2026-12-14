@@ -80,7 +80,7 @@ async function main() {
       .filter(element => !element.children.length && visible(element))
       .map(element => (element.textContent || '').trim())
       .filter(Boolean)
-    const pending = leaves.filter(text => /^(loading|fetching|refreshing|updating|calculating)(…|\.{3})?$/i.test(text))
+    const pending = leaves.filter(text => /^(loading|fetching|refreshing|updating|calculating)(…|\\.{3})?$/i.test(text))
     const busy = [...document.querySelectorAll('[aria-busy="true"],.spinner,.loading-spinner,.dc-chip-spinner,.skeleton')]
       .filter(visible)
     const bodyText = document.body.innerText || ''

@@ -13,6 +13,10 @@ export default [
       '.claude/worktrees/**',
       'backend/**',
       'deploy/**',
+      // Local, git-ignored folders: a Python virtualenv (Jupyter ships JS in
+      // it) and the browser profile the marketing captures run in.
+      '.venv/**',
+      'marketing_video/chrome-profile/**',
     ],
   },
   {
@@ -78,8 +82,9 @@ export default [
     },
   },
   {
-    // Electron main/preload run in Node, not the browser.
-    files: ['electron/**/*.js', 'scripts/**/*.js', 'launch.js', '*.config.{js,mjs}'],
+    // Electron main/preload run in Node, not the browser, as do the marketing
+    // capture scripts.
+    files: ['electron/**/*.js', 'scripts/**/*.js', 'marketing_video/**/*.js', 'launch.js', '*.config.{js,mjs}'],
     languageOptions: {
       globals: { ...globals.node },
     },

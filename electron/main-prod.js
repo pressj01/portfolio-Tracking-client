@@ -4,6 +4,7 @@ const fs = require('fs')
 const http = require('http')
 const crypto = require('crypto')
 const { spawn, execSync } = require('child_process')
+const { startAutoUpdate } = require('./auto-update')
 
 let mainWindow
 let flaskProcess
@@ -364,6 +365,11 @@ app.whenReady().then(async () => {
     logStartup('Backend is ready')
     attachBackendToken()
     createWindow()
+    startAutoUpdate({
+      log: logStartup,
+      getWindow: () => mainWindow,
+      beforeInstall: killFlask,
+    })
   } catch (err) {
     const logLocation = startupLogPath || 'the application user-data folder'
     logStartup(err.message, { error: true })
