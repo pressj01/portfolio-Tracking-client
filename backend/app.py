@@ -66429,79 +66429,6 @@ def _sp500_member_closes(force=False):
 # series and the quadrant data are fetched at the same time.
 
 _macro_pulse_cache = {"data": None, "timestamp": 0, "ttl": 3600, "fred_key_hash": None}
-_macro_pulse_lock = threading.Lock()
-
-
-@app.route("/api/macro/pulse", methods=["POST"])
-def macro_pulse():
-    import macro_pulse as mp
-    from concurrent.futures import ThreadPoolExecutor
-
-    body = request.get_json(silent=True) or {}
-    force = bool(body.get("force"))
-    fred_key = fred_provider.active_key()
-    fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
-    cache = _macro_pulse_cache
-
-    def fresh():
-        return (not force and cache["data"] and cache.get("fred_key_hash") == fred_key_hash
-                and time.time() - cache["timestamp"] < cache["ttl"])
-
-    if fresh():
-        return jsonify(cache["data"])
-    with _macro_pulse_lock:
-        if fresh():
-            return jsonify(cache["data"])
-        try:
-            started = time.time()
-
-            def network():
-                # Downloads stay on one thread: yfinance shares state between calls.
-                raw = _chunked_yf_download(mp.PRICE_TICKERS, start="2005-01-01", auto_adjust=True, progress=False)
-                prices = raw["Close"].dropna(how="all").sort_index()
-                quadrant = _quadrant_cache.get("data")
-                if not quadrant or _quadrant_cache.get("fred_key_hash") != fred_key_hash:
-                    with app.app_context():
-                        resp = macro_quadrant()
-                    quadrant = None if isinstance(resp, tuple) else resp.get_json()
-                return prices, quadrant
-
-            def fred_series():
-                out = {}
-                if not fred_key:
-                    return out
-
-                def _get(series_id):
-                    try:
-                        return series_id, _fetch_fred_series(series_id, fred_key, start="1995-01-01")["value"]
-                    except Exception:
-                        return series_id, None
-
-                with ThreadPoolExecutor(max_workers=8) as inner:
-                    for sid, series in inner.map(_get, mp.FRED_IDS):
-                        if series is not None and len(series):
-                            out[sid] = series
-                return out
-
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                net_f = pool.submit(network)
-                fred_f = pool.submit(fred_series)
-                prices, quadrant = net_f.result()
-                fred = fred_f.result()
-            if prices.empty:
-                raise ValueError("Market prices are unavailable right now")
-            result = mp.build_report(prices, fred, quadrant)
-            result["fred_key_required"] = not bool(fred_key)
-            result["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
-            result["compute_seconds"] = round(time.time() - started, 1)
-            cache.update(data=result, timestamp=time.time(), fred_key_hash=fred_key_hash)
-            return jsonify(result)
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 422
-        except Exception as e:
-            return jsonify({"error": str(e)}), 502
-
-
 # ── Trend Overlay ─────────────────────────────────────────────────────────────
 # Market-confirmed growth/inflation regime plus a volatility-adjusted trend
 # state per ETF, combined into a position guide (trend_overlay.py), and the
@@ -70379,6 +70306,14 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Macro Pulse: moved to routes/pulse.py (scripts/split_app_routes.py).
+from routes import pulse as _routes_pulse  # noqa: E402
+_routes_pulse.register_routes(sys.modules[__name__])
+from routes.pulse import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    _macro_pulse_lock,
+    macro_pulse,
+)
 
 # Risk Consensus: moved to routes/macro_risk.py (scripts/split_app_routes.py).
 from routes import macro_risk as _routes_macro_risk  # noqa: E402
