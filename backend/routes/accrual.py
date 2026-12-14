@@ -468,7 +468,7 @@ def _action_center_nav_erosion_rows(holdings, profile_ids):
     if not held or not scoped_profile_ids:
         return []
     now = time.time()
-    ttl = globals().get("_PORTFOLIO_SUMMARY_TTL_SEC", 15 * 60)
+    ttl = vars(_app).get("_PORTFOLIO_SUMMARY_TTL_SEC", 15 * 60)
     latest_by_profile = {}
     for cache_key, entry in _app._PORTFOLIO_COVERAGE_CACHE.items():
         if not entry:
