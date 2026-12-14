@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -94,6 +95,73 @@ class CashFlowApiTest(unittest.TestCase):
         return self.client.post(
             "/api/cash-flow/items?profile_id=1", json=payload
         )
+
+    def test_calendar_dates_net_income_and_paid_bills(self):
+        today = datetime.date.today()
+        start = (today + datetime.timedelta(days=1)).isoformat()
+        end = (today + datetime.timedelta(days=90)).isoformat()
+        bill = self._add(frequency="one_time", start_date=start, due_date=start).get_json()["item"]
+        self._add(kind="income", name="Pension", amount=500, tax_rate_pct=10,
+                  frequency="one_time", start_date=end, essential=False)
+        conn = self._get_connection()
+        conn.execute("UPDATE profiles SET cash_value=123.45 WHERE id=1")
+        conn.execute("UPDATE all_account_info SET reinvest='Y'")
+        conn.commit()
+        conn.close()
+        with patch.object(app_module, "_build_cal_events") as build:
+            data = self.client.get("/api/cash-flow/calendar?profile_id=1").get_json()
+            build.assert_not_called()
+        self.assertEqual((data["start"], data["end"], data["cash"]), (start, end, 123.45))
+        self.assertEqual([(e["date"], e["cents"]) for e in data["events"]],
+                         [(start, -100000), (end, 45000)])
+        self.client.put(f"/api/cash-flow/items/{bill['id']}/payments/{start}?profile_id=1",
+                        json={"paid": True})
+        data = self.client.get("/api/cash-flow/calendar?profile_id=1").get_json()
+        self.assertEqual([e["name"] for e in data["events"]], ["Pension"])
+
+    def test_calendar_charges_bills_on_their_pay_by_date(self):
+        today = datetime.date.today()
+        day = lambda n: (today + datetime.timedelta(days=n)).isoformat()
+        # Due mid-window and paid five days early.
+        self._add(name="Insurance", amount=300, frequency="one_time",
+                  start_date=day(20), due_date=day(20), pay_date=day(15))
+        # Due just past the horizon but paid by its last day.
+        self._add(name="Taxes", amount=200, frequency="one_time",
+                  start_date=day(91), due_date=day(91), pay_date=day(89))
+        # Pay by already passed, still unpaid and not yet due.
+        self._add(name="Phone", amount=50, frequency="one_time",
+                  start_date=day(3), due_date=day(3), pay_date=day(-1))
+        conn = self._get_connection()
+        conn.execute("UPDATE all_account_info SET reinvest='Y'")
+        conn.execute("UPDATE profiles SET cash_value=10, cash_updated_at=? WHERE id=1", (day(-2),))
+        conn.commit()
+        conn.close()
+        data = self.client.get("/api/cash-flow/calendar?profile_id=1").get_json()
+        bills = {e["name"]: (e["date"], e["due_date"], e["cents"]) for e in data["events"]}
+        self.assertEqual(bills, {
+            "Insurance": (day(15), day(20), -30000),
+            "Taxes": (day(89), day(91), -20000),
+            "Phone": (day(1), day(3), -5000),
+        })
+        self.assertEqual(data["cash_as_of"], day(-2))
+        self.assertEqual(data["cash_since"], 0)
+
+    def test_calendar_separates_drip_before_combining_owner_holdings(self):
+        conn = self._get_connection()
+        conn.execute("INSERT INTO profiles (id, name, include_in_owner) VALUES (21, 'Cash', 1), (22, 'DRIP', 1)")
+        conn.execute("""INSERT INTO all_account_info (profile_id,ticker,quantity,reinvest,div,div_frequency)
+                        VALUES (21,'ABC',10,'N',1,'M'), (22,'ABC',20,'Y',1,'M')""")
+        conn.commit()
+        conn.close()
+        pay = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
+        event = dict(ticker="ABC", pay_date=pay, pay_estimated=False, amount_estimated=False,
+                     amount=1, payment_income=10, freq="M", date=datetime.date.today().isoformat())
+        with patch.object(app_module, "_build_cal_events", return_value=[event]) as build:
+            data = self.client.get("/api/cash-flow/calendar?profile_id=1").get_json()
+        self.assertEqual(build.call_args.args[0][0]["quantity"], 10)
+        self.assertEqual(data["warnings"], [])
+        self.assertIn(dict(name="ABC", kind="dividend", date=pay, cents=850, estimated=False), data["events"])
+        self.assertTrue(any(e["estimated"] for e in data["events"]))
 
     def test_summary_reports_essential_only_totals_and_outlook(self):
         self._add(name="Rent", amount=1000, essential=True)

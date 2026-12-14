@@ -1,0 +1,44 @@
+.cfc { container-type: inline-size; font-variant-numeric: tabular-nums; }
+.cfc .cfc-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; }
+.cfc header > div { margin-right: auto; }
+.cfc h1, .cfc h2, .cfc h3, .cfc .card { margin: 0; }
+.cfc h2 { font-size: 1.15rem; }
+.cfc h3 { font-size: 1rem; }
+.cfc p, .cfc small, .cfc label { color: var(--text-dim); font-size: .84rem; line-height: 1.5; }
+.cfc p { margin: .55rem 0; }
+.cfc a { color: var(--accent-bright); font-size: .9rem; }
+.cfc .cfc-controls { margin-top: .75rem; justify-content: flex-start; gap: 1.25rem; }
+.cfc label:not(.cfc-row,.cfc-check), .cfc form { display: grid; gap: .4rem; }
+.cfc input:not([type=checkbox]) { padding: .48rem; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-inset); color: var(--text); font: inherit; min-width: 0; }
+.cfc .cfc-check { display: flex; align-items: center; gap: .45rem; margin-right: auto; }
+.cfc .in { color: var(--pos); }
+.cfc .out, .cfc [role=alert] { color: var(--neg); }
+.cfc-stats, .cfc-layout { display: grid; gap: .9rem; margin: 1rem 0; }
+.cfc-stats { grid-template-columns: repeat(4, 1fr); }
+.cfc-stats > * { background: var(--surface); border: 1px solid var(--border); border-radius: .65rem; text-align: left; padding: 1rem; color: var(--text-dim); font: inherit; font-size: .85rem; }
+.cfc-stats button:enabled { color: var(--accent-bright); cursor: pointer; }
+.cfc-stats strong { display: block; font-size: 1.45rem; color: var(--text); margin: .35rem 0; }
+.cfc-layout { grid-template-columns: minmax(0, 1fr) minmax(290px, 26%); align-items: start; }
+.cfc-layout .card { min-width: 0; padding: 1rem; }
+.cfc-scroll { overflow-x: auto; }
+.cfc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; min-width: 692px; font-size: .82rem; }
+.cfc-grid > span { padding: .4rem; color: var(--text-dim); text-align: center; }
+.cfc-grid button { display: flex; flex-direction: column; gap: .18rem; padding: .48rem; background: var(--surface-inset); color: var(--text); border: 1px solid var(--border); border-radius: 6px; min-height: 6.1rem; cursor: pointer; font: inherit; overflow-wrap: anywhere; }
+.cfc-grid button > span { color: var(--text-dim); }
+.cfc-grid button small { font-size: .75rem; line-height: 1.2; }
+.cfc-grid .cfc-low { background: color-mix(in srgb, var(--neg) 12%, var(--surface)); }
+.cfc-grid .cfc-low > span { color: var(--neg); font-weight: bold; }
+.cfc-grid button:hover, .cfc-stats button:enabled:hover { border-color: var(--accent); }
+.cfc-grid button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent-bright); }
+.cfc aside { display: grid; gap: .9rem; font-size: .9rem; overflow-wrap: anywhere; }
+.cfc-item, .cfc form { border-top: 1px solid var(--border); padding-top: .9rem; }
+.cfc-item small { display: block; margin: .3rem 0; }
+.cfc form { gap: .75rem; }
+.cfc .btn:disabled { opacity: .55; cursor: default; }
+@container (max-width: 1060px) {
+  .cfc-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 740px) {
+  .cfc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-wrap: anywhere; }
+  .cfc-stats strong { font-size: 1.1rem; }
+}

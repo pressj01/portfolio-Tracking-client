@@ -1796,6 +1796,9 @@ def expand_plan(conn, plan_id, start_month, months, hold_growth=False):
                     "amount": cents_to_money(amount_cents),
                     "net_amount": cents_to_money(net_cents),
                     "paid": bool(override["paid"]) if override else False,
+                    "income_dates": [
+                        value.isoformat() for value in scheduled_dates
+                    ] if row["kind"] == "income" else [],
                     "due_dates": [
                         value.isoformat() for value in scheduled_dates
                     ] if row["kind"] == "expense" else [],

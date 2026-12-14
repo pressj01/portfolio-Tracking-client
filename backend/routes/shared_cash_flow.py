@@ -10,6 +10,7 @@ endpoint names.
 from flask import jsonify
 from flask import request
 from flask import send_file
+from decimal import Decimal, ROUND_HALF_UP
 import datetime
 import json
 import pandas as pd
@@ -1128,6 +1129,111 @@ def cash_flow_import():
         overrides_restored=overrides_restored,
         settings_restored=settings_restored,
     )
+
+
+def _calendar_budget(conn, series, start, end, warnings):
+    """Unpaid bills and scheduled income as dated cash movements.
+
+    A bill leaves cash on its Pay by date, not its due date (by default two
+    days earlier), so a bill due just past the horizon can still land inside
+    it. A Pay by date that has already passed while the bill is still unpaid
+    lands on the first forecast day. Settled bills are keyed by due date.
+    """
+    paid = {
+        (row["item_id"], row["due_date"])
+        for row in conn.execute(
+            "SELECT item_id, due_date FROM cash_flow_item_payments WHERE due_date >= ?",
+            (start,),
+        )
+    }
+    for month in series:
+        for item in month["items"]:
+            if item["paid"] or not item["net_amount"]:
+                continue
+            expense = item["kind"] == "expense"
+            dates = item["due_dates"] if expense else item["income_dates"]
+            if not dates:
+                if start[:7] <= month["month"] <= end[:7]:
+                    warnings.append(f"{item['name']} in {month['month']} has no scheduled date and was omitted.")
+                continue
+            pay_dates = (item.get("pay_dates") or dates) if expense else dates
+            # Divide monthly overrides and net deductions across the full month
+            # before dropping settled occurrences or clipping partial months.
+            cents, extra = divmod(round(item["net_amount"] * 100), len(dates))
+            for index, (due, day) in enumerate(zip(dates, pay_dates)):
+                if due < start or (item["id"], due) in paid:
+                    continue
+                day = max(day, start)
+                if day > end:
+                    continue
+                amount = cents + int(index < extra)
+                if amount:
+                    event = dict(date=day, name=item["name"], kind=item["kind"],
+                                 cents=-amount if expense else amount, estimated=False)
+                    if expense:
+                        event["due_date"] = due
+                    yield event
+
+
+@_route("/api/cash-flow/calendar", methods=["GET"])
+def cash_flow_calendar():
+    """Forecast the next 90 complete days from today's closing cash."""
+    today = datetime.date.today()
+    start = (today + datetime.timedelta(days=1)).isoformat()
+    last = today + datetime.timedelta(days=90)
+    end = last.isoformat()
+    # One extra month: a bill due early next month can be paid inside the window.
+    months = (last.year - today.year) * 12 + last.month - today.month + 2
+    aggregate, profiles = _app.get_profile_filter()
+    warnings = []
+    conn = _app.get_connection()
+    try:
+        _app.ensure_tables_exist(conn)
+        plan = _app._cash_flow_plan_for_scope(conn)
+        settings = _app._cash_flow_settings_for_plan(conn, plan["id"])
+        series = _app._expand_cash_flow_plan(conn, plan["id"], today, months)
+        events = list(_calendar_budget(conn, series, start, end, warnings))
+        ids = _app._cash_profile_ids_for_read(conn, aggregate, profiles)
+        cash_rows = conn.execute(
+            f"""SELECT COALESCE(cash_value, 0) AS cash_value, cash_source, cash_updated_at
+                  FROM profiles WHERE id IN ({','.join('?' for _ in ids)})""",
+            ids,
+        ).fetchall()
+        cash = sum(float(row["cash_value"] or 0) for row in cash_rows)
+        snapshot = _cash_snapshot_summary(cash_rows)
+        drift = _app._cash_drift_by_profile(conn, ids)
+        holdings = _app._dividend_calendar_holdings_for_view(conn, aggregate, profiles, cash_only=True)
+    finally:
+        conn.close()
+
+    tax = settings["portfolio_tax_pct"]
+    try:
+        schedule = _app._build_cal_events(holdings, aggregate, profiles) if holdings else []
+        for month in series:
+            if not start[:7] <= month["month"] <= end[:7]:
+                continue
+            for row in _app._project_dividend_payments_for_month(holdings, schedule, month["month"]):
+                day = row["calendar_pay_date"]
+                if not start <= day <= end:
+                    continue
+                # Recorded cash already settled; only accounts whose import has
+                # not reached this date still have their share to come.
+                income = row.get("pending_income") if row.get("calendar_recorded") else row.get("payment_income")
+                net = Decimal(str(income or 0)) * (100 - Decimal(str(tax)))
+                cents = int(net.to_integral_value(rounding=ROUND_HALF_UP))
+                if cents > 0:
+                    events.append(dict(
+                        date=day, name=row["ticker"], kind="dividend", cents=cents,
+                        estimated=bool(row.get("calendar_estimated") or row.get("amount_estimated", True)
+                                       or row.get("pay_estimated")),
+                    ))
+    except Exception:
+        _app.app.logger.exception("Could not finish cash calendar dividend forecast")
+        warnings.append("Some dividend projections are unavailable. Refresh to retry.")
+    events.sort(key=lambda event: (event["date"], event["name"]))
+    return jsonify(start=start, end=end, cash=round(cash, 2), cash_as_of=snapshot["as_of"],
+                   cash_since=round(sum(d["amount"] for d in drift.values()), 2),
+                   plan=plan["name"], tax=tax, events=events, warnings=warnings)
 
 
 @_route("/api/cash-flow/summary", methods=["GET"])

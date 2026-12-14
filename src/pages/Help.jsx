@@ -141,6 +141,7 @@ const GROUPS = [
       { id: 'portfolio-builder', label: 'Portfolio Builder' },
       { id: 'portfolio-tester', label: 'Portfolio Tester' },
       { id: 'cash-flow', label: 'Cash Flow & Sustainability' },
+      { id: 'cash-flow-calendar', label: 'Cash Flow Calendar' },
       { id: 'rebalance-wizard', label: 'Rebalance Wizard' },
     ],
   },
@@ -8752,6 +8753,49 @@ function GrowthIncomeFreedomHelp() {
   )
 }
 
+function CashFlowCalendarHelp() {
+  const list = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+  const heading = { color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }
+  return (
+    <div>
+      <h2>Cash Flow Calendar</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        <strong>Will I have cash available when a bill is due?</strong> The calendar starts from today&apos;s
+        closing cash and plays the next 90 days forward, one day at a time. A month can end with a surplus
+        even when the account runs short in the middle of it; this screen shows that low point and the bills
+        and deposits that explain it.
+      </p>
+      <h3 style={heading}>What goes in</h3>
+      <ul style={list}>
+        <li><strong>Closing cash today</strong> - starts at the recorded cash for the selected portfolio, with the
+          date it was recorded. Edit it to account for anything that has moved since; the edit is not saved.</li>
+        <li><strong>Bills</strong> - unpaid bills from Cash Flow &amp; Sustainability, taken out on their
+          <strong> Pay by</strong> date. A bill whose Pay by date has passed but is still unpaid lands on the first
+          day of the forecast. Bills marked paid are left out.</li>
+        <li><strong>Other income</strong> - scheduled income from the same plan, after its tax and deductions.</li>
+        <li><strong>Dividends</strong> - pay dates from the Dividend Calendar for positions that pay cash, less the
+          plan&apos;s portfolio income tax. Reinvested (DRIP) positions are left out, account by account. A
+          projected date or amount is marked <strong>~</strong> as an estimate.</li>
+      </ul>
+      <h3 style={heading}>Reading the calendar</h3>
+      <ul style={list}>
+        <li>Each day shows its closing balance, with deposits in green and bills in red.</li>
+        <li><strong>Minimum balance</strong> - days that close below it are highlighted and marked <strong>!</strong>.
+          The minimum is remembered on this device for each portfolio.</li>
+        <li><strong>Lowest balance</strong> and <strong>Days below minimum</strong> jump to the day in question.
+          Select any day to see its opening cash, each movement and the closing cash.</li>
+      </ul>
+      <h3 style={heading}>What-if scenarios</h3>
+      <ul style={list}>
+        <li><strong>Delay until</strong> - move a deposit or dividend to a later date to see what a late payment does.</li>
+        <li><strong>Try an unexpected expense</strong> - add a one-off cost to the selected day.</li>
+        <li><strong>Include estimated dividends</strong> - turn off to plan on confirmed payments only.</li>
+        <li><strong>Reset scenario</strong> - undo every what-if. Nothing on this screen changes your saved plan.</li>
+      </ul>
+    </div>
+  )
+}
+
 function CashFlowHelp() {
   return (
     <div>
@@ -15059,6 +15103,7 @@ const CONTENT_MAP = {
   'portfolio-builder': PortfolioBuilderHelp,
   'portfolio-tester': PortfolioTesterHelp,
   'cash-flow': CashFlowHelp,
+  'cash-flow-calendar': CashFlowCalendarHelp,
   'dist-compare': DistCompareHelp,
   consolidation: ConsolidationHelp,
   'macro-dashboard': MacroDashboardHelp,

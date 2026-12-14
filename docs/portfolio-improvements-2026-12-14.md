@@ -43,6 +43,8 @@ and a worsening NAV erosion assessment. These thresholds are illustrative.
 
 ## 3. Cash Flow Calendar
 
+Implemented in Portfolio → Cash Flow Calendar.
+
 **Will I have cash available when a bill is due?** Combine starting cash,
 dividend pay dates, other income and expenses into a rolling 90-day calendar.
 Show the daily balance, distinguish estimated payments from confirmed ones,
