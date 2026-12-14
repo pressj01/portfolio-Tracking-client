@@ -66438,7 +66438,6 @@ _orca_cache = {"data": None, "expires": 0, "fred_key_hash": None}
 # trading day while the market is open. Cached for 10 minutes.
 
 _macro_vix_cache = {"data": None, "expires": 0}
-_macro_vix_lock = threading.Lock()
 
 
 def _spx_market_open(now_et=None):
@@ -66474,46 +66473,6 @@ def _load_spx_skew(spot, live, attempts=2):
         if attempt + 1 < attempts:
             time.sleep(1.5)
     return None
-
-
-@app.route("/api/macro/vix", methods=["POST"])
-def macro_vix():
-    import macro_vix as mv
-
-    body = request.get_json(silent=True) or {}
-    force = body.get("force") is True
-    with _macro_vix_lock:
-        cache = _macro_vix_cache
-        if not force and cache["data"] and time.monotonic() < cache["expires"]:
-            return jsonify(cache["data"])
-        try:
-            raw = _chunked_yf_download(mv.PRICE_TICKERS, start=mv.HISTORY_START, auto_adjust=False, progress=False)
-            closes = raw["Close"] if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
-            closes = closes.dropna(how="all").sort_index()
-            if closes.empty:
-                raise ValueError("VIX index data is unavailable right now")
-            spot_series = closes[mv.SPX].dropna() if mv.SPX in closes else pd.Series(dtype=float)
-            live = _spx_market_open()
-            skew = _load_spx_skew(float(spot_series.iloc[-1]), live) if len(spot_series) else None
-            log = None
-            try:
-                log = mv.skew_log(skew["skew"] if skew else None, record=bool(skew and live),
-                                  expiration=skew and skew["expiration"], dte=skew and skew["dte"])
-            except Exception:
-                app.logger.warning("VIX tab could not update the SPX skew log", exc_info=True)
-            report = mv.build_report(closes, skew, log)
-            report["market_open"] = live
-            report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
-            # A missing skew is usually a passing Yahoo hiccup: retry on the next load.
-            cache.update(data=report, expires=time.monotonic() + (600 if skew else 60))
-            return jsonify(report)
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 422
-        except Exception as e:
-            app.logger.exception("VIX tab failed")
-            return jsonify({"error": str(e)}), 502
-
-
 # ── Breadth: participation, positioning, global, sectors ─────────────────────
 # macro_breadth.py does the math. ETF and member prices come from Yahoo (member
 # prices shared with Risk Consensus), positioning from the CFTC, put/call from
@@ -70123,6 +70082,14 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# VIX term structure: moved to routes/vix.py (scripts/split_app_routes.py).
+from routes import vix as _routes_vix  # noqa: E402
+_routes_vix.register_routes(sys.modules[__name__])
+from routes.vix import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    _macro_vix_lock,
+    macro_vix,
+)
 
 # Orca market rules: moved to routes/orca.py (scripts/split_app_routes.py).
 from routes import orca as _routes_orca  # noqa: E402
