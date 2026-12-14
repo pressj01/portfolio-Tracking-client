@@ -30200,77 +30200,6 @@ def has_transactions(ticker):
     return jsonify({"has_transactions": cnt > 0, "count": cnt})
 
 
-# ── Dividends ──────────────────────────────────────────────────────────────────
-
-@app.route("/api/dividends", methods=["GET"])
-def list_dividends():
-    is_agg, pids = get_profile_filter()
-    conn = get_connection()
-    placeholders = ",".join("?" * len(pids))
-    rows = conn.execute(
-        f"""SELECT ticker, profile_id, div_frequency, reinvest, ex_div_date,
-                   div AS div_per_share, dividend_paid, estim_payment_per_year,
-                   approx_monthly_income, annual_yield_on_cost, current_annual_yield,
-                   ytd_divs, total_divs_received, paid_for_itself
-              FROM all_account_info
-             WHERE profile_id IN ({placeholders})
-               AND COALESCE(quantity, 0) > 1e-9
-             ORDER BY ticker""",
-        pids,
-    ).fetchall()
-    conn.close()
-    return jsonify(rows_to_dicts(rows))
-
-
-@app.route("/api/dividends/<ticker>", methods=["PUT"])
-def update_dividend(ticker):
-    data = request.get_json()
-    ticker = ticker.upper()
-    conn = get_connection()
-
-    allowed = [
-        "div_frequency", "reinvest", "ex_div_date", "div_per_share",
-        "dividend_paid", "estim_payment_per_year", "approx_monthly_income",
-        "annual_yield_on_cost", "current_annual_yield",
-        "ytd_divs", "total_divs_received", "paid_for_itself",
-    ]
-    updates = []
-    vals = []
-    for field in allowed:
-        if field in data:
-            updates.append(f"{field} = ?")
-            vals.append(data[field])
-
-    if not updates:
-        conn.close()
-        return jsonify({"error": "No fields to update"}), 400
-
-    is_agg, pids = get_profile_filter()
-    if is_agg:
-        upd_pid = _resolve_aggregate_profile(ticker, pids)
-    else:
-        upd_pid = pids[0]
-    mapped = []
-    mapped_vals = []
-    for clause, value in zip(updates, vals):
-        field = clause.split(" = ")[0]
-        if field == "div_per_share":
-            mapped.append("div = ?")
-        else:
-            mapped.append(clause)
-        mapped_vals.append(value)
-    mapped_vals.append(ticker)
-    mapped_vals.append(upd_pid)
-    conn.execute(
-        f"UPDATE all_account_info SET {', '.join(mapped)} WHERE ticker = ? AND profile_id = ?",
-        mapped_vals,
-    )
-    conn.commit()
-    conn.close()
-    populate_dividends(upd_pid)
-    return jsonify({"ticker": ticker, "message": f"{ticker} dividend info updated"})
-
-
 # ── Income Tracking ────────────────────────────────────────────────────────────
 
 @app.route("/api/income-tracking", methods=["GET"])
@@ -59976,6 +59905,14 @@ register_live_quote_routes(app)
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Dividends: moved to routes/dividends.py (scripts/split_app_routes.py).
+from routes import dividends as _routes_dividends  # noqa: E402
+_routes_dividends.register_routes(sys.modules[__name__])
+from routes.dividends import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    list_dividends,
+    update_dividend,
+)
 
 # Income Summary: moved to routes/income_summary.py (scripts/split_app_routes.py).
 from routes import income_summary as _routes_income_summary  # noqa: E402
