@@ -66497,11 +66497,15 @@ def _breadth_finished_sessions(days=380):
         if is_nyse_trading_day(d) and (d < today or market_has_closed(now_et)):
             out.append(d)
     return out
-# ── Dashboard verdicts: one line per market tab, logged per session ──────────
-# macro_verdicts.py reduces each market tab's report to its verdict. Every
-# successful response from those tabs (cached ones too) upserts that session's
-# row; after the close, the collector above asks any tab with no final row for
-# its report, so the log fills in even on days the tab is never opened.
+@app.after_request
+def _macro_verdict_after_request(response):
+    tab = _MACRO_VERDICT_PATHS.get(request.path)
+    if tab and request.method == "POST" and response.status_code == 200:
+        try:
+            _log_macro_verdict(tab, response.get_json(silent=True))
+        except Exception:
+            app.logger.warning("Could not log the %s verdict", tab, exc_info=True)
+    return response
 
 _MACRO_VERDICT_PATHS = {
     "/api/macro/conditions": "conditions",
@@ -66515,18 +66519,9 @@ _MACRO_VERDICT_PATHS = {
     "/api/macro/liquidity": "liquidity",
     "/api/macro/fear-greed": "fear-greed",
 }
+
 _MACRO_VERDICT_ENDPOINTS = {tab: path for path, tab in _MACRO_VERDICT_PATHS.items()}
-_macro_verdict_sweep_state = {"running": False, "tried": {}}
 
-
-def _macro_verdict_session():
-    """(session date, final) the verdict being read belongs to."""
-    from market_calendar import eastern_now, market_has_closed
-    from refresh_sessions import current_sessions
-
-    now_et = eastern_now()
-    latest = current_sessions(now_et)[1]
-    return latest, latest < now_et.date() or market_has_closed(now_et)
 
 
 def _log_macro_verdict(tab, report):
@@ -66548,97 +66543,6 @@ def _log_macro_verdict(tab, report):
         conn.commit()
     finally:
         conn.close()
-
-
-@app.after_request
-def _macro_verdict_after_request(response):
-    tab = _MACRO_VERDICT_PATHS.get(request.path)
-    if tab and request.method == "POST" and response.status_code == 200:
-        try:
-            _log_macro_verdict(tab, response.get_json(silent=True))
-        except Exception:
-            app.logger.warning("Could not log the %s verdict", tab, exc_info=True)
-    return response
-
-
-def _macro_verdict_sweep():
-    """After the close, ask each market tab with no final row for its report.
-
-    Runs in the background (several reports take seconds to a minute) and tries
-    each tab at most once an hour, so a tab that cannot build (no FRED key, a
-    source down) is not hammered every 10 minutes. Returns the tabs it started.
-    """
-    import macro_verdicts as mvd
-
-    state = _macro_verdict_sweep_state
-    if state["running"]:
-        return []
-    session, final = _macro_verdict_session()
-    if not final:
-        return []
-    conn = get_connection()
-    try:
-        missing = mvd.tabs_missing_final(conn, session.isoformat())
-    finally:
-        conn.close()
-    now = time.time()
-    due = [t for t in missing if now - state["tried"].get((session, t), 0) > 3600]
-    if not due:
-        return []
-    state["running"] = True
-    for t in due:
-        state["tried"][(session, t)] = now
-
-    def run():
-        try:
-            client = app.test_client()
-            headers = {api_security.TOKEN_HEADER: os.environ.get(api_security.TOKEN_ENV, "")}
-            for t in due:
-                try:
-                    # The request goes through the after_request hook above, which logs it.
-                    client.post(_MACRO_VERDICT_ENDPOINTS[t], json={}, headers=headers)
-                except Exception:
-                    app.logger.warning("Verdict sweep: %s failed", t, exc_info=True)
-        finally:
-            state["running"] = False
-
-    threading.Thread(target=run, daemon=True, name="macro-verdict-sweep").start()
-    return due
-
-
-@app.route("/api/macro/summary", methods=["GET"])
-def macro_summary():
-    """Latest verdict per market tab, how long it has held, and recent changes."""
-    import macro_verdicts as mvd
-
-    days = request.args.get("changes_days", 45)
-    try:
-        days = max(1, min(400, int(days)))
-    except (TypeError, ValueError):
-        days = 45
-    since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
-    conn = get_connection()
-    try:
-        return jsonify({"tabs": mvd.summary(conn), "changes": mvd.changes(conn, since)})
-    finally:
-        conn.close()
-
-
-@app.route("/api/macro/summary/history", methods=["GET"])
-def macro_summary_history():
-    """One tab's verdict runs, oldest first."""
-    import macro_verdicts as mvd
-
-    tab = (request.args.get("tab") or "").strip()
-    if tab not in mvd.TAB_LABELS:
-        return jsonify({"error": "Unknown tab"}), 400
-    conn = get_connection()
-    try:
-        return jsonify({"tab": tab, "label": mvd.TAB_LABELS[tab], "runs": mvd.runs(mvd._rows(conn, tab))})
-    finally:
-        conn.close()
-
-
 # ── Liquidity: stablecoin supply vs bitcoin, Fed plumbing ─────────────────────
 # macro_liquidity.py does the math. DefiLlama (stablecoins), Yahoo (bitcoin) and
 # FRED (when a key is set) are fetched at the same time; cached for 30 minutes.
@@ -69635,6 +69539,17 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Dashboard verdicts: moved to routes/verdicts.py (scripts/split_app_routes.py).
+from routes import verdicts as _routes_verdicts  # noqa: E402
+_routes_verdicts.register_routes(sys.modules[__name__])
+from routes.verdicts import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    _macro_verdict_session,
+    _macro_verdict_sweep,
+    _macro_verdict_sweep_state,
+    macro_summary,
+    macro_summary_history,
+)
 
 # Liquidity: stablecoin: moved to routes/liquidity.py (scripts/split_app_routes.py).
 from routes import liquidity as _routes_liquidity  # noqa: E402
