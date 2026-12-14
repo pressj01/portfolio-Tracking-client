@@ -44283,99 +44283,6 @@ def _builder_run_analysis(port_id, data):
         holdings, adjusted, price, benchmark, period_range, grading_settings, yields)
     result.update({"portfolio_id": port_id, "portfolio_name": port["name"], **targets})
     return result, None
-# ── Portfolio Builder Compare ────────────────────────────────────────────────
-
-@app.route("/api/builder/compare", methods=["POST"])
-def builder_compare():
-    """Grade several model portfolios over one shared download.
-
-    Each one goes through the same path as Analyze, so a portfolio's grade and
-    income here match what its own page shows for the same period.
-    """
-    data = request.get_json(silent=True) or {}
-    grading_settings, benchmark, period_range = _builder_request_options(data)
-    port_ids = []
-    for raw in data.get("portfolio_ids") or []:
-        try:
-            port_ids.append(int(raw))
-        except (TypeError, ValueError):
-            continue
-    port_ids = list(dict.fromkeys(port_ids))
-    if len(port_ids) < 2:
-        return jsonify({"error": "Select at least 2 portfolios"}), 400
-
-    portfolios, skipped = [], []
-    conn = get_connection()
-    try:
-        for pid in port_ids:
-            port = _builder_portfolio_row(conn, pid)
-            if port is None:
-                continue
-            holdings = [h for h in _builder_load_holdings(conn, pid) if h["dollar_amount"] > 0]
-            if not holdings:
-                skipped.append({"id": pid, "name": port["name"], "reason": "has no holdings"})
-                continue
-            portfolios.append({"id": pid, "name": port["name"], "holdings": holdings})
-    finally:
-        conn.close()
-    if not portfolios:
-        return jsonify({"error": "None of the selected portfolios has holdings to compare.",
-                        "skipped": skipped}), 400
-
-    tickers = list(dict.fromkeys(h["ticker"] for p in portfolios for h in p["holdings"]))
-    try:
-        adjusted, price = _builder_price_frames([*tickers, benchmark], period_range)
-    except Exception as e:
-        return jsonify({"error": f"Price download failed: {e}"}), 502
-    if adjusted.empty:
-        return jsonify({"error": _BUILDER_NO_PRICES}), 503
-    yields = _builder_yields(tickers, _builder_last_prices(adjusted, price, tickers))
-
-    results = []
-    for p in portfolios:
-        analysis = _builder_analyze_holdings(
-            p["holdings"], adjusted, price, benchmark, period_range, grading_settings, yields)
-        pm = analysis["portfolio_metrics"]
-        grade = pm.get("grade") or {}
-        if not pm.get("n_graded"):
-            skipped.append({"id": p["id"], "name": p["name"],
-                            "reason": "has no holding with enough price history to grade"})
-            continue
-        results.append({
-            "id": p["id"],
-            "name": p["name"],
-            "score": grade.get("score"),
-            "grade": grade.get("overall"),
-            "total_value": pm.get("total_value"),
-            "monthly_income": pm.get("est_monthly_income"),
-            "annual_income": pm.get("est_annual_income"),
-            "yield_pct": pm.get("yield_pct"),
-            "total_return_pct": pm.get("total_return_pct"),
-            "sharpe": pm.get("sharpe"),
-            "sortino": pm.get("sortino"),
-            "calmar": pm.get("calmar"),
-            "omega": pm.get("omega"),
-            "ulcer_index": pm.get("ulcer_index"),
-            "max_drawdown": pm.get("max_drawdown"),
-            "down_capture": pm.get("down_capture"),
-            "capture_ratio": pm.get("capture_ratio"),
-            "beta": pm.get("beta"),
-            "effective_n": pm.get("effective_n"),
-            "diversification_ratio": pm.get("diversification_ratio"),
-            "breakdown": {b["category"]: b["score"] for b in grade.get("breakdown") or []},
-            "window": analysis["window"],
-            "notices": analysis["notices"],
-        })
-
-    return jsonify({
-        "results": results,
-        "skipped": skipped,
-        "benchmark": benchmark,
-        "period_key": period_range["key"],
-        "period_label": period_range["label"],
-    })
-
-
 # ── Portfolio Builder All Weather ────────────────────────────────────────────
 
 ALL_WEATHER_TARGETS_INCOME = [
@@ -46705,6 +46612,13 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Portfolio Builder Compare: moved to routes/builder_compare.py (scripts/split_app_routes.py).
+from routes import builder_compare as _routes_builder_compare  # noqa: E402
+_routes_builder_compare.register_routes(sys.modules[__name__])
+from routes.builder_compare import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    builder_compare,
+)
 
 # Portfolio Builder Import: moved to routes/builder_import.py (scripts/split_app_routes.py).
 from routes import builder_import as _routes_builder_import  # noqa: E402
