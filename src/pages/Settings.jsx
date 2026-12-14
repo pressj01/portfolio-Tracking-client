@@ -4,6 +4,8 @@ import { useTheme, FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP } from '../co
 import { useCurrency } from '../context/CurrencyContext'
 import { useAdviceNoticeVisibility } from '../components/NotFinancialAdviceNotice'
 import LicenseSettingsCard from '../components/LicenseSettingsCard'
+import { desktopNotificationsAvailable, readNotificationLevel } from '../components/DesktopNotifier'
+import { NOTIFICATION_LEVEL_KEY } from '../utils/desktopNotifications'
 import {
   loadGradingPreferences,
   resetGradingPreferences,
@@ -88,6 +90,8 @@ export default function Settings() {
   const [manualRateInput, setManualRateInput] = useState('')
   const [gradingPreferences, setGradingPreferences] = useState(loadGradingPreferences)
   const [gradingStatus, setGradingStatus] = useState(null)
+  const [notificationLevel, setNotificationLevel] = useState(readNotificationLevel)
+  const [notificationTestSent, setNotificationTestSent] = useState(false)
 
   // Tax-loss harvesting rates
   const [taxRates, setTaxRates] = useState({ short: '32', long: '15', state: '0' })
@@ -1529,6 +1533,74 @@ export default function Settings() {
           affects your holdings, transactions, cost basis or dividend records, and the official
           end-of-day NAV on the Dashboard chart is always recorded from the regular close. Until
           the next session opens, the chart&apos;s last point shows the same value as Portfolio Value.
+        </p>
+      </div>
+
+      {/* Desktop notifications */}
+      <div className="card">
+        <h2>Desktop Notifications</h2>
+        <p style={{ color: 'var(--text-dim-2)', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
+          When a new alert appears in the Action Center for the portfolio you have selected, such as
+          a payout cut, a fund turning Uncovered, or one of your My Rules being crossed, Windows
+          shows a short notification, even while this app is minimized or behind other windows. It
+          fades on its own and waits for nothing; clicking it opens the Action Center. The app
+          checks about every 15 minutes while it is open, and announces each alert once.
+        </p>
+
+        {desktopNotificationsAvailable() ? (
+          <>
+            <div className="theme-toggle" role="group" aria-label="Desktop notifications">
+              {[
+                ['warnings', 'Warnings Only'],
+                ['all', 'Warnings and Information'],
+                ['off', 'Off'],
+              ].map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`theme-toggle-btn${notificationLevel === value ? ' active' : ''}`}
+                  onClick={() => {
+                    setNotificationLevel(value)
+                    try { window.localStorage.setItem(NOTIFICATION_LEVEL_KEY, value) } catch { /* not saved */ }
+                  }}
+                  aria-pressed={notificationLevel === value}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  window.portfolioDesktop.notify({
+                    title: 'Portfolio Tracker notifications are working',
+                    body: `${currentProfileName}: new Action Center alerts will appear like this.`,
+                    route: '/action-center',
+                  })
+                  setNotificationTestSent(true)
+                }}
+              >
+                Send a Test Notification
+              </button>
+              {notificationTestSent && (
+                <span style={{ color: 'var(--text-dim)', fontSize: '0.83rem' }}>
+                  Sent. If nothing appeared, Windows may have notifications for this app off, or Do
+                  Not Disturb on (Windows Settings &gt; System &gt; Notifications).
+                </span>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="alert alert-info">Desktop notifications are available in the installed desktop app.</div>
+        )}
+
+        <p style={{ color: 'var(--text-dim)', fontSize: '0.78rem', marginTop: '0.9rem', marginBottom: 0 }}>
+          <strong>Warnings Only</strong> covers alerts marked as warnings. <strong>Warnings and
+          Information</strong> adds information alerts such as upcoming payments and macro changes.
+          Alerts already in the Action Center when you first open a portfolio are not announced, and
+          My Rules set to &ldquo;My Rules only&rdquo; stay off the Action Center and so are never announced.
         </p>
       </div>
 

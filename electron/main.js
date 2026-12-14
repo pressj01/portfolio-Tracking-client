@@ -3,6 +3,7 @@ const fs = require('fs')
 const path = require('path')
 const http = require('http')
 const { spawn, execSync } = require('child_process')
+const { registerDesktopNotifications } = require('./desktop-notifications')
 
 // In dev, Electron loads the UI from the Vite dev server and talks to a Flask
 // backend on port 5001. The backend's database lives in backend/portfolio.db
@@ -141,6 +142,8 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   })
 
@@ -230,6 +233,7 @@ async function boot() {
   }
 
   attachBackendToken()
+  registerDesktopNotifications({ getWindow: () => mainWindow, icon: APP_ICON, log: console.log })
   createWindow()
 }
 

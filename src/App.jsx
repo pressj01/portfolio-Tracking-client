@@ -12,6 +12,7 @@ import TickerResearchProvider from './context/TickerResearchContext'
 import CommandPalette from './components/CommandPalette'
 import HiddenPageBanner from './components/HiddenPageBanner'
 import PendingRequestsIndicator from './components/PendingRequestsIndicator'
+import DesktopNotifier from './components/DesktopNotifier'
 import AdviceAcknowledgement from './components/AdviceAcknowledgement'
 import LicenseGate from './components/LicenseGate'
 import { NotFinancialAdviceBanner } from './components/NotFinancialAdviceNotice'
@@ -164,6 +165,7 @@ function AppFrame() {
     <TickerResearchProvider>
       <AppHeader />
       <PendingRequestsIndicator />
+      <DesktopNotifier />
       <AdviceAcknowledgement />
       <HiddenPageBanner />
       <CommandPalette />

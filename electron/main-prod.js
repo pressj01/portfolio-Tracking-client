@@ -5,6 +5,7 @@ const http = require('http')
 const crypto = require('crypto')
 const { spawn, execSync } = require('child_process')
 const { startAutoUpdate } = require('./auto-update')
+const { registerDesktopNotifications } = require('./desktop-notifications')
 
 let mainWindow
 let flaskProcess
@@ -280,6 +281,8 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   })
 
@@ -364,6 +367,7 @@ app.whenReady().then(async () => {
     await waitForBackend(5001, 60000)
     logStartup('Backend is ready')
     attachBackendToken()
+    registerDesktopNotifications({ getWindow: () => mainWindow, icon: getAppIcon(), log: logStartup })
     createWindow()
     startAutoUpdate({
       log: logStartup,

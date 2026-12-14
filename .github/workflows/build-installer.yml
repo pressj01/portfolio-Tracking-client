@@ -303,8 +303,10 @@ jobs:
           if (-not ($packaged | Where-Object { $_ -match '^[\\/]node_modules[\\/]electron-updater[\\/]package\.json$' })) {
             throw "electron-updater is not packaged in $asar."
           }
-          if (-not ($packaged | Where-Object { $_ -match '^[\\/]electron[\\/]auto-update\.js$' })) {
-            throw "electron/auto-update.js is not packaged in $asar."
+          foreach ($script in @('auto-update.js', 'desktop-notifications.js', 'preload.js')) {
+            if (-not ($packaged | Where-Object { $_ -match "^[\\/]electron[\\/]$([regex]::Escape($script))$" })) {
+              throw "electron/$script is not packaged in $asar."
+            }
           }
           Write-Host "Auto-update metadata for $version is in place."
 
