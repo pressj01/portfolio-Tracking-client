@@ -48523,9 +48523,12 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
             if not selected_event:
                 return merged
             merged.update(selected_event)
-            corrected_frequency = (
+            use_issuer_income = (
                 selected_event.get("frequency_authoritative")
-                and selected_event.get("freq") != str(holding.get("freq") or "").strip().upper()
+                and (
+                    selected_event.get("freq") == "A"
+                    or selected_event.get("freq") != str(holding.get("freq") or "").strip().upper()
+                )
             )
             for field in (
                 "quantity", "annual_income", "current_value", "current_price",
@@ -48539,7 +48542,7 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
                     or selected_event.get("amount_estimated") is False
                 ):
                     continue
-                if corrected_frequency and field in ("payment_income", "annual_income"):
+                if use_issuer_income and field in ("payment_income", "annual_income"):
                     continue
                 if holding_value is not None and (field != "description" or holding_value):
                     merged[field] = holding_value
@@ -49327,7 +49330,11 @@ def _build_cal_events_locked(holdings=None, is_aggregate=None, profile_ids=None)
         frequency_authoritative = bool(
             official_freq and not freq_pinned and official.get("frequency_authoritative")
         )
-        frequency_corrected = frequency_authoritative and official_freq != freq.upper()
+        # An annual payer's single payment is also its entire annual estimate.
+        # A rounded holding rate can differ from the issuer even at the same cadence.
+        use_issuer_income = frequency_authoritative and (
+            official_freq == "A" or official_freq != freq.upper()
+        )
         if official:
             if amount_pinned and not dates_pinned:
                 amount_pinned = not _iqqi_has_new_declaration(ticker, official, ex_value)
@@ -49487,9 +49494,9 @@ def _build_cal_events_locked(holdings=None, is_aggregate=None, profile_ids=None)
             if derived:
                 amount = derived
         if amount and quantity > 0:
-            if frequency_corrected or payment_income <= 0:
+            if use_issuer_income or payment_income <= 0:
                 payment_income = amount * quantity
-            if frequency_corrected or annual_income <= 0:
+            if use_issuer_income or annual_income <= 0:
                 annual_income = amount * quantity * freq_payments
 
         normalized_pay_ts = _parse_timestamp_value(pay_dt)

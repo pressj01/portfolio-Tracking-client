@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -255,6 +255,81 @@ class ForwardCalendarIncomeTest(unittest.TestCase):
         self.assertIn("QTRL", payload["ticker_income"])
         self.assertAlmostEqual(payload["monthly_income"], payload["annual_income"] / 12, places=2)
         self.assertEqual(payload["current_month"]["ticker_recorded_income"]["GONE"], 12.5)
+
+
+class AmplifyCalendarCadenceTest(unittest.TestCase):
+    @staticmethod
+    def _pack(next_ex, interval):
+        dates = [next_ex - datetime.timedelta(days=interval * i) for i in range(3)]
+        rows = []
+        for index, ex_date in enumerate(dates):
+            fields = {
+                "exDate": {"stringValue": ex_date.isoformat()},
+                "payableDate": {"stringValue": (ex_date + datetime.timedelta(days=1)).isoformat()},
+                "amount": {"stringValue": "-"} if index == 0 else {"doubleValue": 0.5541},
+                "type": {"stringValue": "income"},
+            }
+            rows.append({"mapValue": {"fields": fields}})
+        return Mock(json=Mock(return_value={
+            "fields": {
+                "schema": {"integerValue": "1"},
+                "rows": {"arrayValue": {"values": rows}},
+            },
+        }))
+
+    def test_silj_projects_one_annual_payment_with_an_old_weekly_holding(self):
+        self._check_silj_projection("W", 0.50, 2600.0)
+
+    def test_silj_annual_holding_uses_issuer_amount_and_pay_date(self):
+        self._check_silj_projection("A", 0.554, 55.40)
+
+    def _check_silj_projection(self, frequency, amount, annual_income):
+        today = datetime.date.today()
+        ex_date = today + datetime.timedelta(days=14)
+        pay_date = ex_date + datetime.timedelta(days=1)
+        holding = _monthly_holding(
+            ticker="SILJ",
+            description="Junior Silver Miners ETF",
+            date=(today - datetime.timedelta(days=6)).isoformat(),
+            pay_date=(today - datetime.timedelta(days=5)).isoformat(),
+            amount=amount,
+            freq=frequency,
+            annual_income=annual_income,
+            payment_income=amount * 100,
+            payment_history=[
+                (today - datetime.timedelta(days=offset)).isoformat()
+                for offset in (15, 8, 1)
+            ],
+        )
+        with (
+            patch("requests.get", return_value=self._pack(ex_date, 365)) as fetch,
+            patch.object(app_module, "get_connection"),
+            patch.object(app_module, "_build_dividend_lag_patterns", return_value={}),
+            patch.object(app_module, "_load_persisted_market_payload", return_value=None),
+            patch.object(app_module, "_persist_market_payload"),
+            patch.object(app_module, "_DIVIDEND_CALENDAR_CACHE", {}),
+            patch.object(app_module, "_OFFICIAL_DISTRIBUTION_CACHE", {}),
+        ):
+            events = app_module._build_cal_events([holding], False, [2])
+            projection = app_module._forward_calendar_income([holding], events, today=today)
+
+        self.assertIn("/SILJ/distributions_pack/full", fetch.call_args.args[0])
+        self.assertEqual(len(events), 1)
+        event = events[0]
+        self.assertEqual(event["freq"], "A")
+        self.assertEqual(event["freq_label"], "annual")
+        self.assertEqual(event["pay_date"], pay_date.isoformat())
+        self.assertFalse(event["pay_estimated"])
+        self.assertTrue(event["amount_estimated"])
+        self.assertEqual(event["annual_income"], 55.41)
+        self.assertEqual(projection["payment_count"], 1)
+        self.assertEqual(projection["ticker_income"], {"SILJ": 55.41})
+
+    def test_sljy_pack_still_resolves_to_monthly(self):
+        with patch("requests.get", return_value=self._pack(datetime.date.today(), 30)):
+            snapshot = app_module._fetch_amplify_distribution_snapshot("SLJY")
+
+        self.assertEqual(snapshot["freq"], "M")
 
 
 class RecordedMonthCashOutsideHoldingsTest(unittest.TestCase):
