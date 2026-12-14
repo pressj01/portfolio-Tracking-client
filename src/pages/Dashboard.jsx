@@ -2432,8 +2432,8 @@ export default function Dashboard() {
           <NavLink to="/macro-dashboard?tab=consensus" className="btn" title="Risk-on, neutral, and risk-off votes from six market readings, combined into one consensus">
             Risk Consensus
           </NavLink>
-          <NavLink to="/options-positioning" className="btn" title="Put and call walls, estimated gamma and the market outlook">
-            Options Positioning
+          <NavLink to="/options-positioning" className="btn" title="Options Positioning for SPY, QQQ, IWM and DIA: gamma and open-interest walls, how many days each is good for, and the market outlook">
+            Index Options Walls
           </NavLink>
           {refreshStatus && (
             <span className="alert alert-info" style={{ margin: 0, padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>
