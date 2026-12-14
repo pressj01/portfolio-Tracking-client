@@ -24,6 +24,7 @@ export const NAVIGATION_ITEMS = [
   ]),
   dropdown('options', 'Options', [
     link('option-dashboard', 'Options Dashboard', '/option-dashboard'),
+    link('options-positioning', 'Options Positioning', '/options-positioning'),
     link('option-probability-calculator', 'Probability Calculator', '/option-probability-calculator'),
     link('option-trades', 'Option Trades', '/option-trades'),
     link('option-trades-import', 'Import Option Trades', '/option-trades/import'),

@@ -49,6 +49,7 @@ import Diversification from './pages/Diversification'
 import FundDefinitions from './pages/FundDefinitions'
 import EtfOverlap from './pages/EtfOverlap'
 import MacroRegimeDashboard from './pages/MacroRegimeDashboard'
+import { OptionsPositioningPage } from './pages/OptionsPositioningTab'
 import MarketSnapshot from './pages/MarketSnapshot'
 import FinancialNews from './pages/FinancialNews'
 import IncomeGrowthSim from './pages/IncomeGrowthSim'
@@ -116,6 +117,7 @@ export const PAGE_GROUPS = [
     group: 'Options',
     pages: [
       { path: '/option-dashboard', label: 'Options Dashboard', element: <OptionDashboard /> },
+      { path: '/options-positioning', label: 'Options Positioning', element: <OptionsPositioningPage /> },
       { path: '/option-probability-calculator', label: 'Probability Calculator', element: <OptionProbabilityCalculator /> },
       { path: '/option-trades', label: 'Option Trades', element: <OptionTrades /> },
       { path: '/option-trades/import', label: 'Import Option Trades', element: <OptionTradeImport /> },

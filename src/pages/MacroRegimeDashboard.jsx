@@ -12,6 +12,7 @@ import TrendOverlayTab from './TrendOverlayTab'
 import OrcaTab from './OrcaTab'
 import VixTab from './VixTab'
 import BreadthTab from './BreadthTab'
+import OptionsPositioningTab from './OptionsPositioningTab'
 import LiquidityTab from './LiquidityTab'
 import FearGreedTab from './FearGreedTab'
 import FundamentalsTab from './FundamentalsTab'
@@ -3342,6 +3343,7 @@ const TAB_GROUPS = [
   ] },
   { label: 'Market internals', tabs: [
     { id: 'vix', label: 'VIX' },
+    { id: 'positioning', label: 'Options Positioning' },
     { id: 'breadth', label: 'Breadth' },
     { id: 'liquidity', label: 'Liquidity' },
     { id: 'fear-greed', label: 'Fear & Greed' },
@@ -3418,6 +3420,7 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'overlay' && <TrendOverlayTab pf={pf} />}
       {activeTab === 'orca' && <OrcaTab />}
       {activeTab === 'vix' && <VixTab pf={pf} />}
+      {activeTab === 'positioning' && <OptionsPositioningTab pf={pf} />}
       {activeTab === 'breadth' && <BreadthTab pf={pf} />}
       {activeTab === 'liquidity' && <LiquidityTab pf={pf} />}
       {activeTab === 'fear-greed' && <FearGreedTab pf={pf} />}

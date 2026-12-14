@@ -31,6 +31,13 @@ class _DbCase(unittest.TestCase):
 
 
 class BaselineTests(_DbCase):
+    def test_positioning_history_survives_restart(self):
+        database.ensure_tables_exist(self.conn)
+        self.conn.execute("INSERT INTO option_positioning_daily VALUES ('2026-12-11', '{}')")
+        database.ensure_tables_exist(self.conn)
+        self.assertEqual(self.conn.execute("SELECT * FROM option_positioning_daily").fetchall(),
+                         [('2026-12-11', '{}')])
+
     def test_fresh_database_records_the_baseline(self):
         database.ensure_tables_exist(self.conn)
         rows = self.conn.execute("SELECT version, name FROM schema_migrations").fetchall()

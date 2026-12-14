@@ -96,6 +96,18 @@ export default function MarketRefreshProvider({ children }) {
     return () => { clearTimeout(first); clearInterval(id) }
   }, [pf])
 
+  // Capture the options book after the close while the app is running.
+  // The server skips closed dates already recorded and all intraday polls.
+  useEffect(() => {
+    const attempt = () => { pf('/api/macro/positioning', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collect: true }),
+    }).catch(() => {}) }
+    const first = setTimeout(attempt, 120000)
+    const id = setInterval(attempt, 10 * 60 * 1000)
+    return () => { clearTimeout(first); clearInterval(id) }
+  }, [pf])
+
   // Daily IV Rank collector. Scans only record ATM IV for the names they
   // price, and generic scans used to hard-cap at 40 symbols, so rank never
   // warmed up. Poll until today's universe is collected.

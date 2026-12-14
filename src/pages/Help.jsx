@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import GradePeriodHelp from '../components/GradePeriodHelp'
 import YieldCurveExplainer from '../components/YieldCurveExplainer'
 import OrcaHelp from './OrcaHelp'
+import OptionsPositioningHelp from './OptionsPositioningHelp'
 import { NOT_FINANCIAL_ADVICE, PRIVACY_NOTE } from '../content/notFinancialAdvice'
 import { fundVerdictBands } from '../utils/gradingPreferences'
 import appPackage from '../../package.json'
@@ -41,6 +42,7 @@ const GROUPS = [
     label: 'Options',
     sections: [
       { id: 'option-dashboard', label: 'Options Dashboard' },
+      { id: 'options-positioning', label: 'Options Positioning' },
       { id: 'options', label: 'Options' },
       { id: 'option-trades', label: 'Option Trades' },
     ],
@@ -7952,6 +7954,10 @@ function MacroDashboardHelp() {
       </p>
       <FearGreedOverviewShot />
 
+      <h3>Options Positioning</h3>
+      <p>Compare put and call walls across SPY, QQQ, IWM and DIA under Market internals.{' '}
+        <Link to="/help?topic=options-positioning">Read the illustrated guide to option walls and gamma.</Link></p>
+
       <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Data health</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         The <strong>≡ Data health</strong> button beside the dashboard title opens a check of every source the tabs use: green = current,
@@ -15026,6 +15032,7 @@ const CONTENT_MAP = {
   'dist-compare': DistCompareHelp,
   consolidation: ConsolidationHelp,
   'macro-dashboard': MacroDashboardHelp,
+  'options-positioning': OptionsPositioningHelp,
   'fear-greed': FearGreedHelp,
   'macro-pulse': MacroPulseHelp,
   'trend-overlay': TrendOverlayHelp,

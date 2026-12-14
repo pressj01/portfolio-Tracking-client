@@ -1270,6 +1270,8 @@ def _position_probability_profile(legs: list[dict], spot: float, sigma: float,
 # ---------------------------------------------------------------------------
 
 def register_routes(app):
+    from routes import positioning
+    positioning.register_routes(app)
 
     @app.route('/api/options/quote', methods=['GET'])
     def options_quote():
