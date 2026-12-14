@@ -65312,59 +65312,6 @@ def data_health_api():
                         records=records, backup=backup, checked_at=time.strftime("%Y-%m-%d %H:%M")))
 
 
-# ── S&P 500 Performance ───────────────────────────────────────────────────────
-
-@app.route("/api/sp500-performance")
-def sp500_performance():
-    """Return S&P 500 YTD and 1-day percent change from Yahoo Finance."""
-    import yfinance as yf
-    from datetime import datetime, timedelta
-    try:
-        spy = _yf_ticker("^GSPC")
-        today = datetime.now()
-        year_start = datetime(today.year, 1, 1)
-        hist = spy.history(start=year_start - timedelta(days=5), end=today + timedelta(days=1))
-        if hist.empty:
-            return jsonify({"error": "No S&P 500 data available"}), 502
-
-        # Yahoo can occasionally return rows whose Close is NaN. Treat those
-        # as unavailable instead of returning HTTP 200 with JSON null values.
-        closes = hist["Close"].dropna()
-        closes = closes[closes.map(lambda value: math.isfinite(float(value)))]
-        if closes.empty:
-            return jsonify({"error": "No valid S&P 500 closing prices available"}), 502
-
-        # YTD: compare latest valid close to last valid close of prior year
-        first_of_year = closes.loc[closes.index >= str(year_start)]
-        if first_of_year.empty:
-            return jsonify({"error": "No YTD data"}), 502
-
-        # Use the close before Jan 1 as the baseline
-        prior = closes.loc[closes.index < str(year_start)]
-        if not prior.empty:
-            baseline = float(prior.iloc[-1])
-        else:
-            baseline = float(first_of_year.iloc[0])
-
-        latest = float(closes.iloc[-1])
-        ytd_pct = ((latest - baseline) / baseline) * 100
-
-        # 1-day change
-        if len(closes) >= 2:
-            prev_close = float(closes.iloc[-2])
-            day_pct = ((latest - prev_close) / prev_close) * 100
-        else:
-            day_pct = 0.0
-
-        return jsonify({
-            "price": round(latest, 2),
-            "ytd_pct": round(ytd_pct, 2),
-            "day_pct": round(day_pct, 2),
-        })
-    except Exception as e:
-        return jsonify({"error": str(e)}), 502
-
-
 # ── Technical Scanner ─────────────────────────────────────────────────────────
 
 @app.route("/api/scanner/tickers", methods=["GET", "POST"])
@@ -67949,6 +67896,13 @@ register_live_quote_routes(app)
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# S&P 500 Performance: moved to routes/sp500.py (scripts/split_app_routes.py).
+from routes import sp500 as _routes_sp500  # noqa: E402
+_routes_sp500.register_routes(sys.modules[__name__])
+from routes.sp500 import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    sp500_performance,
+)
 
 # Market Snapshot: moved to routes/snapshot.py (scripts/split_app_routes.py).
 from routes import snapshot as _routes_snapshot  # noqa: E402
