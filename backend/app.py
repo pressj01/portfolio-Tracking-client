@@ -39587,38 +39587,6 @@ def copy_categories_to_accounts():
     })
 
 
-# ── Sync DRIP flags from sub-profiles to Owner ──────────────────────────────
-
-@app.route("/api/dividend-safety", methods=["GET"])
-def dividend_safety_data():
-    """Return dividend cut-risk metrics for current profile holdings."""
-    profile_id = get_profile_id()
-    refresh = request.args.get("refresh") in {"1", "true", "yes"}
-    conn = get_connection()
-    ensure_tables_exist(conn)
-    rows = conn.execute(
-        """SELECT ticker, description, classification_type, current_value,
-                  current_annual_yield, estim_payment_per_year,
-                  div_frequency, div
-           FROM all_account_info
-           WHERE purchase_value IS NOT NULL AND purchase_value > 0
-             AND IFNULL(quantity, 0) > 0
-             AND profile_id = ?
-           ORDER BY ticker""",
-        (profile_id,),
-    ).fetchall()
-    holdings = [dict(r) for r in rows]
-    safety = get_dividend_safety_for_holdings(conn, profile_id, holdings, refresh=refresh)
-    out = []
-    for holding in holdings:
-        payload = safety.get(str(holding["ticker"]).upper(), {})
-        merged = dict(holding)
-        merged.update(payload)
-        out.append(merged)
-    _attach_known_fund_assets(conn, out)
-    summary = summarize_dividend_safety(out)
-    conn.close()
-    return jsonify(rows=out, summary=summary)
 
 
 def _sync_owner_drip_flags(conn, tickers=None):
@@ -39753,43 +39721,6 @@ def _attach_reinvest_details(conn, results, profile_ids, evidence):
             result["reinvest_source"] = accounts[0]["source"]
             result["reinvest_as_of"] = accounts[0]["as_of"]
             result["reinvest_note"] = accounts[0]["note"]
-
-
-@app.route("/api/sync-drip-to-owner", methods=["POST"])
-def sync_drip_to_owner():
-    """Copy reinvest flags from sub-profiles to Owner.
-
-    First brings each member account's flag up to its newest payment evidence,
-    then for each ticker in Owner (profile 1):
-    - Set reinvest='Y' if ANY sub-profile has reinvest='Y' (only 'N' if all are 'N').
-    - Set drip_quantity = sum of shares from sub-profiles where reinvest='Y'.
-      This way DRIP income calculations use only the DRIP-eligible shares,
-      not the full aggregate quantity.
-    """
-    conn = get_connection()
-    ensure_tables_exist(conn)
-    owner_id = 1
-
-    rows = conn.execute(
-        "SELECT id FROM profiles WHERE id != ? AND include_in_owner = 1",
-        (owner_id,),
-    ).fetchall()
-    if not rows:
-        conn.close()
-        return jsonify({"message": "No sub-profiles found", "updated": 0})
-
-    _refresh_reinvest_flags(conn, [owner_id])
-    updated = _sync_owner_drip_flags(conn)
-    conn.commit()
-    conn.close()
-
-    # Refresh derived tables for owner
-    populate_holdings(owner_id)
-    populate_dividends(owner_id)
-
-    return jsonify({"message": f"Synced DRIP flags to Owner — {updated} tickers updated", "updated": updated})
-
-
 # ── DRIP Matrix ──────────────────────────────────────────────────────────────
 
 @app.route("/api/drip-matrix", methods=["GET"])
@@ -63091,6 +63022,14 @@ register_live_quote_routes(app)
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Sync DRIP flags: moved to routes/drip_sync.py (scripts/split_app_routes.py).
+from routes import drip_sync as _routes_drip_sync  # noqa: E402
+_routes_drip_sync.register_routes(sys.modules[__name__])
+from routes.drip_sync import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    dividend_safety_data,
+    sync_drip_to_owner,
+)
 
 # Dividend Analysis: moved to routes/dividend_analysis.py (scripts/split_app_routes.py).
 from routes import dividend_analysis as _routes_dividend_analysis  # noqa: E402
