@@ -14924,7 +14924,8 @@ body.ctb-maximized-open {
   overflow-y: auto;
 }
 .full-chart-modal {
-  width: min(1500px, 96vw);
+  width: 100%;
+  min-width: 0;
   background: var(--card-bg, var(--surface));
   border: 1px solid var(--grid-line);
   border-radius: 8px;

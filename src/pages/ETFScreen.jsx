@@ -3244,7 +3244,11 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
     // units per px from the current range (estimated on a log axis, which autoranges).
     const paneHeightPx = (chartHeight - PLOT_MARGIN.t - PLOT_MARGIN.b) * (domains[0][1] - domains[0][0])
     const plotWidthPx = Math.max(200, (techPlotWidth || 1000) - leftMarginPx - rightMarginPx)
-    const barPx = plotWidthPx / (dates.length + 1.5 + Math.max(xExpandNum, 1))
+    // Leave about 2.5% of the plot clear unless the user chose a bar count.
+    // Intraday charts already reserve a full day at the right edge.
+    const intraday = (dates[0] || '').length > 10
+    const rightBars = xExpandNum || (intraday ? 1 : Math.ceil(dates.length / 40))
+    const barPx = plotWidthPx / (dates.length + 1.5 + rightBars)
     const axisUnit = (price) => (chartScale === 'log' ? Math.log10(price) : toAxisY(price))
     const axisUnitsPerPx = () => {
       let lo = yLo
@@ -3270,16 +3274,18 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       return frac > 0.85 ? 'right' : frac < 0.15 ? 'left' : 'center'
     }
 
-    // Off High label: normally just above its line, hanging left from the last bar.
+    // Off High label: normally just above its line, hanging left from the drop line.
     // When the Hi/Lo high label's arrow would come up through it (the period high sits
     // under the label and barely above the line), it stacks above the High label
-    // instead, on a connector up from its line at the last bar, so it covers neither
+    // instead, on a connector rising from the same point, so it covers neither
     // the arrow nor the bars.
     const offHigh = showOffHigh ? drawdownFromHigh(records) : null
     const offHighText = offHigh
       ? `<b>${drawdownLabel(offHigh.pct)}</b> ${formatMoney(offHigh.high)} · ${levelDateLabel(offHigh.highDate)}`
       : ''
-    const offHighSpanBars = offHigh ? (LEVEL_GUTTER_SHIFT + labelWidthPx(offHighText, LEVEL_LABEL_FONT_SIZE)) / barPx : 0
+    const offHighShiftPx = offHigh?.pct < 0 ? Math.min(barPx * rightBars * 0.75, barPx / 2 + 10) : 0
+    const offHighRight = offHigh ? offHigh.closeIndex + offHighShiftPx / barPx : 0
+    const offHighSpanBars = offHigh ? labelWidthPx(offHighText, LEVEL_LABEL_FONT_SIZE) / barPx : 0
     // How far above its line the High label's arrow starts, in px (0 on a line chart).
     const hiLoRisePx = (upp) => (hiLo && offHigh && upp > 0
       ? Math.max(0, (axisUnit(hiLo.high.price) - axisUnit(offHigh.high)) / upp)
@@ -3290,7 +3296,7 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       // counts as under the label from 12px beyond its left end; likewise its tip
       // counts as clear of the label only once it rises 6px above the label's top.
       const slackBars = Math.max(0.5, 12 / barPx)
-      const underLabel = hiLo.high.index >= offHigh.closeIndex - offHighSpanBars - slackBars
+      const underLabel = hiLo.high.index >= offHighRight - offHighSpanBars - slackBars
       offHighStacked = underLabel && hiLoRisePx(axisUnitsPerPx()) < levelLabelHeightPx + 6
     }
     // The stacked label's bottom, in px above its line: over the High label and its arrow.
@@ -3331,13 +3337,12 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
         const base = axisUnit(offHigh.high) / upp
         if (Number.isFinite(base)) {
           const lift = offHighStacked ? offHighLiftPx(upp) : 0
-          const right = offHighStacked ? offHigh.closeIndex : offHigh.closeIndex - LEVEL_GUTTER_SHIFT / barPx
           if (offHighStacked) {
-            boxes.push({ from: offHigh.closeIndex - thin, to: offHigh.closeIndex + thin, box: [base, base + lift] })
+            boxes.push({ from: offHighRight - thin, to: offHighRight + thin, box: [base, base + lift] })
           }
           boxes.push({
-            from: right - offHighSpanBars + LEVEL_GUTTER_SHIFT / barPx,
-            to: right,
+            from: offHighRight - offHighSpanBars,
+            to: offHighRight,
             box: [base + lift, base + lift + levelLabelHeightPx],
           })
         }
@@ -3383,22 +3388,29 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       }
     }
 
-    // X-axis range: pad ~1.5 bars before the first bar so it clears the y-axis
-    // labels, and N bars into the future on the right (min 1 bar so the last bar
-    // isn't flush against the edge).
+    // X-axis range: pad ~1.5 bars before the first bar so it clears the y-axis labels.
+    const sessionRangeBreaks = tradingSessionRangeBreaks(dates)
     const lastDate = dates[dates.length - 1]
     let xRange = undefined
     if (lastDate && dates.length > 1) {
       const d1 = new Date(dates[Math.max(0, dates.length - 2)])
       const d2 = new Date(lastDate)
       const barMs = Math.max(d2 - d1, 86400000) // at least 1 day
-      const intraday = (dates[0] || '').length > 10
       const fmtX = (ms) => {
         const iso = new Date(ms).toISOString()
         return intraday ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10)
       }
       const leftMs = new Date(dates[0]).getTime() - barMs * 1.5
-      const rightMs = d2.getTime() + barMs * Math.max(xExpandNum, 1)
+      let rightMs = d2.getTime() + barMs * rightBars
+      if (!xExpandNum && !intraday && sessionRangeBreaks.length) {
+        // Count visible weekdays even when the last two candles straddle a weekend.
+        const end = new Date(d2)
+        for (let remaining = rightBars; remaining > 0;) {
+          end.setUTCDate(end.getUTCDate() + 1)
+          if (end.getUTCDay() !== 0 && end.getUTCDay() !== 6) remaining--
+        }
+        rightMs = end.getTime()
+      }
       xRange = [fmtX(leftMs), fmtX(rightMs)]
     }
 
@@ -3436,10 +3448,6 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
         }
       }
     }
-
-    // Daily and intraday market data should advance by trading sessions, not
-    // calendar days, so Friday candles sit directly beside Monday candles.
-    const sessionRangeBreaks = tradingSessionRangeBreaks(dates)
 
     // A log price axis gets the same explicit range as a linear one, in log10 units.
     // Left to autorange, Plotly stretched it to fit the % level and S/R lines, but the
@@ -3509,36 +3517,36 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       bgcolor: labelBg, bordercolor: color, borderwidth: 1, borderpad: 2,
     })
 
-    // Off High: how far the last close is below the period's highest close. A dotted
-    // line runs from that bar to the last bar, a dashed drop line at the last bar
-    // spans the fall, and the label sits at the top of the drop (or above the Hi/Lo
-    // high label when that label's arrow would otherwise run through it).
+    // Off High: the drop from the period's highest close to the last close.
     if (offHigh && canPlot(offHigh.high) && canPlot(offHigh.close)) {
       const highY = toAxisY(offHigh.high)
       const lastX = dates[offHigh.closeIndex]
       levelShapes.push({
-        type: 'line', xref: 'x', x0: dates[offHigh.highIndex], x1: lastX, yref: 'y', y0: highY, y1: highY,
+        type: 'line', layer: 'between', xref: 'x', x0: dates[offHigh.highIndex], x1: lastX, yref: 'y', y0: highY, y1: highY,
         line: { color: OFF_HIGH_COLOR, width: 1.5, dash: 'dot' },
       })
       if (offHigh.pct < 0) {
+        // Anchor both segments to the last date so weekends don't swallow the gap.
+        const guide = {
+          type: 'line', layer: 'between', xref: 'x', xsizemode: 'pixel', xanchor: lastX,
+          x1: offHighShiftPx, yref: 'y', y0: highY,
+        }
         levelShapes.push({
-          type: 'line', xref: 'x', x0: lastX, x1: lastX, yref: 'y', y0: highY, y1: toAxisY(offHigh.close),
+          ...guide, x0: 0, y1: highY,
+          line: { color: OFF_HIGH_COLOR, width: 1.5, dash: 'dot' },
+        }, {
+          ...guide, x0: offHighShiftPx, y1: toAxisY(offHigh.close),
           line: { color: OFF_HIGH_COLOR, width: 2, dash: 'dash' },
         })
       }
-      // Right-anchored at the last bar, left of the drop line; or, stacked over the
-      // Hi/Lo high label, at the top of a connector rising from the line at the last bar.
-      levelAnnotations.push(offHighStacked
-        ? {
-          ...levelLabel(offHigh.high, offHighText, OFF_HIGH_COLOR, 'right'),
-          x: lastX, xref: 'x', xshift: 0,
+      levelAnnotations.push({
+        ...levelLabel(offHigh.high, offHighText, OFF_HIGH_COLOR, 'right'),
+        x: lastX, xref: 'x', xshift: offHighShiftPx,
+        ...(offHighStacked && {
           showarrow: true, arrowhead: 0, arrowwidth: 1.5, arrowcolor: OFF_HIGH_COLOR, standoff: 0,
           ax: 0, ay: -offHighLiftPx(axisUnitsPerPx()),
-        }
-        : {
-          ...levelLabel(offHigh.high, offHighText, OFF_HIGH_COLOR, 'right'),
-          x: lastX, xref: 'x', xshift: -LEVEL_GUTTER_SHIFT,
-        })
+        }),
+      })
     }
 
     // Hi/Lo: a label on an arrow above the period's high bar and below its low bar.

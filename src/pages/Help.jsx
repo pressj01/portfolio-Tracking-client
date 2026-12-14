@@ -4643,7 +4643,7 @@ function ETFScreenHelp() {
         sit inside the chart, next to the bars they describe. Every setting, including colors, is
         remembered between sessions. The levels are reference points drawn from past prices, not predictions or
         trade instructions. The screenshot at the top of this page has the first three turned on: % levels on the left,
-        S1–S3 support and R1–R3 resistance on the right, and the Off High label with its dashed drop line at the
+        S1–S3 support and R1–R3 resistance on the right, and the Off High label with its dashed drop line beside the
         last bar.
       </p>
 
@@ -4735,14 +4735,14 @@ function ETFScreenHelp() {
         How far the last close sits below the highest <em>close</em> in the loaded period: its drawdown from the
         period's best close. The label reads, for example, <em>−18.3% from highest close $759.66 · Oct 6, 2026</em>:
         the size of the fall, the highest close, and the day it happened. A dotted purple line runs from that day to
-        the last bar, and a dashed purple line at the last bar spans the fall.
+        just beyond the last bar, where a dashed purple line shows the drop to the last close.
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
         <li>It uses closing prices only, so an intraday spike that didn't hold is not the yardstick.</li>
         <li>When the last close is the highest close, it reads <em>At highest close</em>.</li>
-        <li>The label sits just above the dotted line, left of the last bar. With <em>Hi/Lo</em> on and the period
+        <li>The label’s right edge lines up with the dashed drop line. With <em>Hi/Lo</em> on and the period
           high underneath it, the label moves up above the <em>High</em> label instead, on a short line rising
-          from the dotted line at the last bar, so neither label covers the other or the bars.</li>
+          from the end of the dotted line, so neither label covers the other or the bars.</li>
         <li>The period sets the window: on 6M it is the drop from the 6-month high close, on 5Y from the 5-year
           high close.</li>
         <li>Turn on % Levels measured from the period high too, to compare the drop with the −10% and −20% lines.</li>
