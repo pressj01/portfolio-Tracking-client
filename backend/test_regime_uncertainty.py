@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import app as app_module  # noqa: E402
 import database  # noqa: E402
+from routes import regime as regime_routes  # noqa: E402
 import regime_uncertainty as ru  # noqa: E402
 
 HORIZONS = [(1, "1_week"), (2, "2_week"), (4, "4_week"), (8, "8_week"), (13, "13_week")]
@@ -206,6 +207,8 @@ class QuadrantEndpointTests(unittest.TestCase):
         self.patches = [
             patch.object(app_module.fred_provider, "active_key", return_value=None),
             patch.object(app_module, "_chunked_yf_download", return_value=prices),
+            # The one-time Band check replay has its own tests (test_regime_replay).
+            patch.object(regime_routes, "_start_regime_replay", return_value=False),
         ]
         for p in self.patches:
             p.start()

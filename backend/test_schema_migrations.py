@@ -57,6 +57,13 @@ class ShippedMigrationTests(_DbCase):
         self.assertEqual(_cols(self.conn, "distribution_health_log"),
                          {"ticker", "observed_on", "status", "reasons"})
 
+    def test_regime_predictions_default_to_live(self):
+        database.ensure_tables_exist(self.conn)
+        self.conn.execute(
+            """INSERT INTO regime_predictions (prediction_date, horizon, target_date,
+               prob_q1, prob_q2, prob_q3, prob_q4) VALUES ('2026-01-02', '1_week', '2026-01-09', 1, 0, 0, 0)""")
+        self.assertEqual(self.conn.execute("SELECT source FROM regime_predictions").fetchone()[0], "live")
+
 
 class RunnerTests(_DbCase):
     def setUp(self):

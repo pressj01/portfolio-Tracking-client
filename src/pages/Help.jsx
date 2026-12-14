@@ -7836,7 +7836,8 @@ function MacroDashboardHelp() {
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
         <li><strong>✓ / ✗</strong> — Whether the realized share landed inside the range. Honest bands land inside about 95% of the time, so an occasional ✗ is expected; ✗s that keep showing up mean the bands are too narrow.</li>
-        <li><strong>Collecting data</strong> — The check needs 8 scored predictions logged with a band. Predictions made before bands existed don't count, so the 1-week check fills first (about two months), then 1 month and 2 months.</li>
+        <li><strong>Replayed weeks</strong> — So the check doesn&apos;t wait months for live predictions, past weeks since about five years into the history are replayed once: each week&apos;s prediction and band are rebuilt from the quadrant labels known that week (nothing later), then scored against what followed. A replayed prediction is the market-only engine, without the FRED, credit, curve and sentiment tilts, so it mostly tests how wide the bands are. Each card says how many of its predictions are replayed and how many live. The Brier scores use live predictions only.</li>
+        <li><strong>Collecting data</strong> — The check needs 8 scored predictions logged with a band. The replay runs in the background the first time the tab loads, so the check can show Collecting data until the next load.</li>
         <li><strong>Overlap</strong> — Weekly 1- and 2-month predictions overlap in time, so their outcomes move together and the range understates the real spread. Read a ✗ there as a hint, not proof.</li>
       </ul>
 

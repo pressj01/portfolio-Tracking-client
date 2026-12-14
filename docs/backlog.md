@@ -99,10 +99,14 @@ first: 1, 5 and 8.
   is in the totals, read like the Dashboard's (owner rollups included), and
   money-market holdings count as cash equivalents.
 
-- [ ] **4. Fill the Band check from history.** It needs 8 scored weeks per
-  horizon, so it says "Collecting data" for about two months. A one-time walk
-  back through past weeks could fill it now and double as the second check on
-  the effective-sample factor (L = 2).
+- [x] **4. Fill the Band check from history.** Done: `backend/regime_replay.py`
+  replays every week from five years into the history, from the labels known
+  that week, with its band, once per `REPLAY_VERSION`, in the background on a
+  Regime Quadrants load. Rows carry `source = 'replay'` (schema migration 3);
+  Brier scores read live rows only. Market-only: the FRED, credit, curve and
+  sentiment tilts can't be replayed. Second check on L = 2: on the dev data,
+  779 replayed weeks put all four quads inside the range at 1, 4 and 8 weeks,
+  so the bands aren't too narrow (the check can't say if they're too wide).
 
 ### Surface problems without having to look
 

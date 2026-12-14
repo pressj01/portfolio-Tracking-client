@@ -103,6 +103,8 @@ class _EndpointBase(unittest.TestCase):
             patch.object(app_module, "_fetch_fred_series", side_effect=_fetch_revised),
             # Lives in routes/regime.py now; the backtest calls it there.
             patch.object(regime_routes, "_fetch_fred_series_first_release", side_effect=_fetch_first),
+            # The one-time Band check replay has its own tests (test_regime_replay).
+            patch.object(regime_routes, "_start_regime_replay", return_value=False),
         ]
         for p in self.patches:
             p.start()

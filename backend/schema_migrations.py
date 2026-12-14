@@ -60,9 +60,17 @@ def _distribution_health_log(conn):
     """)
 
 
+def _regime_prediction_source(conn):
+    """Version 3: mark each regime prediction as 'live' (logged the week it was
+    made) or 'replay' (rebuilt later from past weeks for the Band check,
+    regime_replay). Brier scores read live rows only."""
+    conn.execute("ALTER TABLE regime_predictions ADD COLUMN source TEXT NOT NULL DEFAULT 'live'")
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
+    Migration(3, "regime_prediction_source", _regime_prediction_source),
 ]
 
 

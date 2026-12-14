@@ -26,6 +26,12 @@ the bands about 3.6x wider than unscaled, ~3x wider than the bootstrap.
 Re-check with ``block_bootstrap_paths`` / ``band_widths`` if the label
 construction changes.
 
+Second check, out of sample (regime_replay, December 2026): replaying 779
+past weeks (Aug 2011 - Dec 2026), each from the labels known that week, put
+every quad's realized share inside the Band check range at 1, 4 and 8 weeks,
+mostly well inside. So L = 2 bands are not too narrow. The check can't tell
+whether they are too wide.
+
 The prior is scaled with them: ``a_ij = (alpha + n_ij) / L``. That keeps the
 posterior mean equal to the point matrix the engine already uses (same
 ``alpha`` on the raw counts), so the bands are centred on the published

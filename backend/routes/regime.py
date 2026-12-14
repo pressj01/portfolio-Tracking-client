@@ -505,49 +505,14 @@ def macro_quadrant():
         # where growth and inflation momentum were trending in the same
         # direction as now (both decelerating, both near boundary, etc.)
 
-        g_now_mkt = float(g_vals[-1])
-        i_now_mkt = float(i_vals[-1])
-        g_4w_mkt = float(g_vals[-5]) if len(g_vals) >= 5 else g_now_mkt
-        i_4w_mkt = float(i_vals[-5]) if len(i_vals) >= 5 else i_now_mkt
-        g_mom_dir = "decelerating" if (g_now_mkt - g_4w_mkt) < -0.3 else (
-            "accelerating" if (g_now_mkt - g_4w_mkt) > 0.3 else "stable")
-        i_mom_dir = "decelerating" if (i_now_mkt - i_4w_mkt) < -0.3 else (
-            "accelerating" if (i_now_mkt - i_4w_mkt) > 0.3 else "stable")
-
-        # Filter: find historical weeks in the transition anchor state with
-        # similar momentum.
-        conditional_counts = np.zeros(4, dtype=int)
-        lookback = 4  # compare 4-week delta
-        for idx in range(lookback, len(regimes) - 1):
-            if regimes[idx] != transition_anchor_quad:
-                continue
-            hist_g_delta = float(g_vals[idx]) - float(g_vals[idx - lookback])
-            hist_i_delta = float(i_vals[idx]) - float(i_vals[idx - lookback])
-            hist_g_dir = "decelerating" if hist_g_delta < -0.3 else (
-                "accelerating" if hist_g_delta > 0.3 else "stable")
-            hist_i_dir = "decelerating" if hist_i_delta < -0.3 else (
-                "accelerating" if hist_i_delta > 0.3 else "stable")
-
-            # Match: same growth direction OR same inflation direction
-            # (relaxed to get enough observations)
-            if hist_g_dir == g_mom_dir or hist_i_dir == i_mom_dir:
-                next_q = regimes[idx + 1] - 1
-                conditional_counts[next_q] += 1
-
-        cond_total = int(conditional_counts.sum())
+        # Filter: historical weeks in the transition anchor state whose 4-week
+        # growth or inflation momentum went the same way as now (shared with
+        # the Band check replay, regime_replay.conditional_anchor_row).
+        import regime_replay as _rr
         static_anchor_row = np.array(transition_matrix[transition_anchor_quad - 1], dtype=float)
-        conditional_weight = 0.0
-        if cond_total > 0:
-            conditional_empirical = conditional_counts / cond_total
-            conditional_weight = min(cond_total / 24.0, 1.0)
-            conditional_row = (
-                conditional_empirical * conditional_weight
-                + static_anchor_row * (1.0 - conditional_weight)
-            ).tolist()
-            use_conditional = True
-        else:
-            conditional_row = static_anchor_row.tolist()
-            use_conditional = False
+        conditional_row, cond_total, conditional_weight = _rr.conditional_anchor_row(
+            regimes, g_vals, i_vals, len(regimes) - 1, static_anchor_row)
+        use_conditional = cond_total > 0
 
         # Further adjust conditional row using FRED growth MOMENTUM.
         # The growth Z is direction-based (accelerating > 0, decelerating < 0),
@@ -695,31 +660,12 @@ def macro_quadrant():
         # the main suspect behind the poor 4/8-week Brier.
         #
         # alpha(n) = exp(-(n-1)/tau):  n=1 → 1.00, n=4 → 0.55, n=13 → 0.09
-        import math as _math
-        P_static = np.array(transition_matrix)
-        P_adj = np.array(adjusted_matrix)
-        vec = np.zeros(4)
-        vec[transition_anchor_quad - 1] = 1.0
-
         horizons = [(1, "1_week"), (2, "2_week"),
                     (4, "4_week"), (8, "8_week"),
                     (13, "13_week")]
-        horizon_lookup = {h: label for h, label in horizons}
-        max_horizon = max(h for h, _ in horizons)
         adjustment_decay_tau = 5.0  # weeks
-
-        projections = {}
-        for n in range(1, max_horizon + 1):
-            alpha = _math.exp(-(n - 1) / adjustment_decay_tau)
-            P_step = alpha * P_adj + (1.0 - alpha) * P_static
-            vec = vec @ P_step
-            if n in horizon_lookup:
-                projections[horizon_lookup[n]] = {
-                    "Q1": round(float(vec[0]), 4),
-                    "Q2": round(float(vec[1]), 4),
-                    "Q3": round(float(vec[2]), 4),
-                    "Q4": round(float(vec[3]), 4),
-                }
+        projections = _rr.point_projections(
+            transition_matrix, adjusted_matrix, transition_anchor_quad, horizons, adjustment_decay_tau)
 
         # Step 6b: 95% credible bands around the projections. Rows of P get a
         # Dirichlet posterior on counts scaled down for the 13-week label
@@ -1011,38 +957,23 @@ def macro_quadrant():
                  p["Q1"], p["Q2"], p["Q3"], p["Q4"], *band_vals),
             )
 
-        # Back-fill actuals: pull hard quadrant AND the soft distribution
-        # at the target date so Brier can be evaluated against a smooth label.
-        _unfilled = _pred_conn.execute(
-            """SELECT prediction_date, horizon, target_date
-               FROM regime_predictions
-               WHERE actual_quadrant IS NULL AND target_date <= ?""",
-            (_today_str,),
-        ).fetchall()
-        for _pr in _unfilled:
-            _rh = _pred_conn.execute(
-                """SELECT quadrant, prob_q1, prob_q2, prob_q3, prob_q4
-                   FROM regime_history WHERE date = ?""",
-                (_pr["target_date"],),
-            ).fetchone()
-            if _rh is None:
-                continue
-            _pred_conn.execute(
-                """UPDATE regime_predictions
-                   SET actual_quadrant = ?,
-                       actual_prob_q1 = ?, actual_prob_q2 = ?,
-                       actual_prob_q3 = ?, actual_prob_q4 = ?
-                   WHERE prediction_date = ? AND horizon = ?""",
-                (_rh["quadrant"],
-                 _rh["prob_q1"], _rh["prob_q2"],
-                 _rh["prob_q3"], _rh["prob_q4"],
-                 _pr["prediction_date"], _pr["horizon"]),
-            )
+        _fill_regime_actuals(_pred_conn, _today_str)
         _pred_conn.commit()
+
+        # Past weeks replayed once, in the background, so the Band check has
+        # history to judge (regime_replay). Their rows go in with source =
+        # 'replay' and show up in the check on a later load.
+        try:
+            _start_regime_replay(dates, regimes, g_vals, i_vals, smoothing_alpha,
+                                 adjustment_decay_tau, _today_str)
+        except Exception:
+            _app.app.logger.warning("Could not start the regime replay", exc_info=True)
 
         # Compute Brier scores per horizon. Prefer soft actuals when present
         # (smoother labels → less noise from boundary weeks); fall back to
         # one-hot for legacy rows written before the soft-label migration.
+        # Live predictions only: replayed weeks leave out the FRED tilts, so
+        # they aren't the forecasts that were actually shown.
         brier_scores = {}
         for label in ["1_week", "4_week", "8_week"]:
             rows = _pred_conn.execute(
@@ -1050,7 +981,8 @@ def macro_quadrant():
                           actual_prob_q1, actual_prob_q2,
                           actual_prob_q3, actual_prob_q4
                    FROM regime_predictions
-                   WHERE horizon = ? AND actual_quadrant IS NOT NULL""",
+                   WHERE horizon = ? AND actual_quadrant IS NOT NULL
+                     AND source = 'live'""",
                 (label,),
             ).fetchall()
             if len(rows) >= 2:
@@ -1084,13 +1016,16 @@ def macro_quadrant():
                 rows = _pred_conn.execute(
                     """SELECT prob_q1, prob_q2, prob_q3, prob_q4,
                               lo_q1, lo_q2, lo_q3, lo_q4,
-                              hi_q1, hi_q2, hi_q3, hi_q4, actual_quadrant
+                              hi_q1, hi_q2, hi_q3, hi_q4, actual_quadrant, source
                        FROM regime_predictions
                        WHERE horizon = ? AND actual_quadrant IS NOT NULL
                          AND lo_q1 IS NOT NULL AND hi_q1 IS NOT NULL""",
                     (label,),
                 ).fetchall()
-                band_checks[label] = _ru.band_check([dict(r) for r in rows])
+                check = _ru.band_check([dict(r) for r in rows])
+                # How many of the scored predictions are replayed weeks.
+                check["replayed"] = sum(1 for r in rows if r["source"] == "replay")
+                band_checks[label] = check
         except Exception:
             _app.app.logger.exception("Regime band check failed")
             band_checks = {}
@@ -1168,6 +1103,90 @@ def macro_quadrant():
 
     except Exception as e:
         return jsonify({"error": str(e)}), 502
+
+
+def _fill_regime_actuals(conn, today_str):
+    """Score logged predictions whose target week has passed: the hard
+    quadrant AND the soft distribution at the target date, so Brier can be
+    evaluated against a smooth label. Doesn't commit."""
+    unfilled = conn.execute(
+        """SELECT prediction_date, horizon, target_date
+           FROM regime_predictions
+           WHERE actual_quadrant IS NULL AND target_date <= ?""",
+        (today_str,),
+    ).fetchall()
+    for pr in unfilled:
+        rh = conn.execute(
+            """SELECT quadrant, prob_q1, prob_q2, prob_q3, prob_q4
+               FROM regime_history WHERE date = ?""",
+            (pr["target_date"],),
+        ).fetchone()
+        if rh is None:
+            continue
+        conn.execute(
+            """UPDATE regime_predictions
+               SET actual_quadrant = ?,
+                   actual_prob_q1 = ?, actual_prob_q2 = ?,
+                   actual_prob_q3 = ?, actual_prob_q4 = ?
+               WHERE prediction_date = ? AND horizon = ?""",
+            (rh["quadrant"], rh["prob_q1"], rh["prob_q2"],
+             rh["prob_q3"], rh["prob_q4"],
+             pr["prediction_date"], pr["horizon"]),
+        )
+
+
+_regime_replay_state = {"running": False}
+
+
+def _start_regime_replay(dates, regimes, g_vals, i_vals, alpha, decay_tau, today_str):
+    """Replay past weeks into regime_predictions once per REPLAY_VERSION.
+
+    Runs in a background thread (about 10 seconds for 20 years of weeks) and
+    then expires the quadrant cache, so the next load shows the filled Band
+    check. Returns True when it started a run.
+    """
+    import threading
+    import regime_replay as rr
+
+    state = _regime_replay_state
+    if state["running"]:
+        return False
+    conn = _app.get_connection()
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'regime_replay_version'").fetchone()
+        live = [r[0] for r in conn.execute(
+            "SELECT DISTINCT prediction_date FROM regime_predictions WHERE source = 'live'")]
+    finally:
+        conn.close()
+    if row and str(row[0]) == str(rr.REPLAY_VERSION):
+        return False
+    state["running"] = True
+    dates, regimes = list(dates), list(regimes)
+    g_vals, i_vals = list(g_vals), list(i_vals)
+
+    def run():
+        try:
+            rows = rr.replay_predictions(dates, regimes, g_vals, i_vals, alpha=alpha,
+                                         decay_tau=decay_tau, skip_dates=live)
+            conn = _app.get_connection()
+            try:
+                written = rr.store_replay(conn, rows)
+                _fill_regime_actuals(conn, today_str)
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES ('regime_replay_version', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(rr.REPLAY_VERSION),))
+                conn.commit()
+            finally:
+                conn.close()
+            _app._quadrant_cache["timestamp"] = 0
+            _app.app.logger.info("Regime replay logged %s predictions", written)
+        except Exception:
+            _app.app.logger.warning("Regime replay failed", exc_info=True)
+        finally:
+            state["running"] = False
+
+    threading.Thread(target=run, daemon=True, name="regime-replay").start()
+    return True
 
 
 _regime_backtest_prices = {"data": None, "timestamp": 0, "ttl": 6 * 3600}

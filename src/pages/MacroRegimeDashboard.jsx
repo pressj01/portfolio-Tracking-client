@@ -1899,7 +1899,8 @@ function getMaxProjectionQuadrant(projection = {}) {
 
 // Band check under the Brier cards: for each horizon, how often each quad
 // actually happened vs the range its logged 95% bands (plus sampling noise)
-// allow. Only predictions logged with a band count.
+// allow. Only predictions logged with a band count; most are past weeks
+// replayed from the labels known at the time (backend regime_replay).
 function BandCheckPanel({ checks }) {
   const pct = v => `${(v * 100).toFixed(0)}%`
   return (
@@ -1910,6 +1911,8 @@ function BandCheckPanel({ checks }) {
       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '0.5rem', lineHeight: 1.5 }}>
         How often each quadrant actually happened, against the range its 95% bands allow once the luck of a limited number
         of predictions is added. If the bands are honest, the realized share lands inside about 95% of the time.
+        Replayed weeks are past predictions rebuilt from the market data known that week, without the FRED tilts; the
+        Brier scores above use live predictions only.
       </div>
       <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
         {BRIER_HORIZONS.map(({ key, label }) => {
@@ -1938,6 +1941,9 @@ function BandCheckPanel({ checks }) {
                 <span style={{ color: allIn ? 'var(--p-4caf50)' : 'var(--p-ff9800)', fontWeight: 600 }}>
                   {c.inside} of 4 inside · {c.n} scored
                 </span>
+              </div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--p-666)', marginBottom: 4 }}>
+                {c.replayed ? `${c.replayed} replayed, ${c.n - c.replayed} live` : `${c.n} live`}
               </div>
               <table style={{ width: '100%', fontSize: '0.7rem', borderCollapse: 'collapse' }}>
                 <thead>

@@ -291,9 +291,9 @@ class EndpointTests(unittest.TestCase):
 
 class StatusLogTests(unittest.TestCase):
     def setUp(self):
+        import database
         self.conn = sqlite3.connect(":memory:")
-        import schema_migrations as sm
-        sm.run_migrations(self.conn)
+        database.ensure_tables_exist(self.conn)  # baseline schema, then migrations
 
     def tearDown(self):
         self.conn.close()
