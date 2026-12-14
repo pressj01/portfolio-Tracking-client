@@ -1,7 +1,7 @@
 """One-line verdicts from the Macro Regime Dashboard's market tabs, logged daily.
 
 Each market tab (Conditions, Quadrants, Risk Consensus, Macro Pulse, Orca, VIX,
-Breadth, Liquidity) ends in a verdict: "Reflation", "risk-off", "Broad"... This
+Breadth, Liquidity, Fear & Greed) ends in a verdict: "Reflation", "risk-off", "Broad"... This
 module reduces each tab's report to that verdict and keeps one row per tab per
 NYSE session in ``macro_verdict_log``, so the dashboard can show every verdict
 at a glance, how long each has held, and when one changed.
@@ -26,6 +26,7 @@ TABS = [
     ("vix", "VIX"),
     ("breadth", "Breadth"),
     ("liquidity", "Liquidity"),
+    ("fear-greed", "Fear & Greed"),
 ]
 TAB_LABELS = dict(TABS)
 
@@ -93,6 +94,10 @@ def extract(tab: str, d: dict | None):
         if tab == "breadth":
             h = d.get("headline") or {}
             return _v(h.get("state"), _BREADTH.get(h.get("state")), h.get("line"))
+        if tab == "fear-greed" and not d.get("stale") and d.get("updated_at"):
+            rating = d.get("rating")
+            tone = {"Extreme Fear": "neg", "Fear": "neg", "Greed": "pos", "Extreme Greed": "pos"}
+            return _v(rating, tone.get(rating), f"CNN Fear & Greed Index · {int(d['score'])}/100")
         if tab == "liquidity":
             t = d.get("tether") or {}
             state = t.get("state")

@@ -67438,6 +67438,7 @@ _MACRO_VERDICT_PATHS = {
     "/api/macro/vix": "vix",
     "/api/macro/breadth": "breadth",
     "/api/macro/liquidity": "liquidity",
+    "/api/macro/fear-greed": "fear-greed",
 }
 _MACRO_VERDICT_ENDPOINTS = {tab: path for path, tab in _MACRO_VERDICT_PATHS.items()}
 _macro_verdict_sweep_state = {"running": False, "tried": {}}
@@ -67460,6 +67461,12 @@ def _log_macro_verdict(tab, report):
     if not verdict:
         return
     session, final = _macro_verdict_session()
+    if tab == "fear-greed":
+        # CNN may still be reporting the prior session, or a pre-close print.
+        from market_calendar import nyse_session_close_hour
+        updated = datetime.datetime.fromisoformat(report["updated_at"])
+        if updated.date() != session or (final and updated.hour < nyse_session_close_hour(session)):
+            return
     conn = get_connection()
     try:
         mvd.record(conn, tab, verdict, session.isoformat(), final, time.strftime("%Y-%m-%d %H:%M:%S"))
@@ -70620,6 +70627,9 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+from routes import fear_greed as _routes_fear_greed  # noqa: E402
+_routes_fear_greed.register_routes(sys.modules[__name__])
 
 # 4-Quadrant regime engine: FRED scoring, Markov projections, bands, backtest: moved to routes/regime.py (scripts/split_app_routes.py).
 from routes import regime as _routes_regime  # noqa: E402

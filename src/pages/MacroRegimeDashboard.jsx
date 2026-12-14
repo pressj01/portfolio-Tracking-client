@@ -13,6 +13,7 @@ import OrcaTab from './OrcaTab'
 import VixTab from './VixTab'
 import BreadthTab from './BreadthTab'
 import LiquidityTab from './LiquidityTab'
+import FearGreedTab from './FearGreedTab'
 import FundamentalsTab from './FundamentalsTab'
 import { DataHealthButton } from '../components/DataHealth'
 import MacroVerdictStrip from '../components/MacroVerdictStrip'
@@ -3343,6 +3344,7 @@ const TAB_GROUPS = [
     { id: 'vix', label: 'VIX' },
     { id: 'breadth', label: 'Breadth' },
     { id: 'liquidity', label: 'Liquidity' },
+    { id: 'fear-greed', label: 'Fear & Greed' },
   ] },
   { label: 'Your portfolio', tabs: [
     { id: 'exposure', label: 'Portfolio Exposure' },
@@ -3415,6 +3417,7 @@ export default function MacroRegimeDashboard() {
       {activeTab === 'vix' && <VixTab pf={pf} />}
       {activeTab === 'breadth' && <BreadthTab pf={pf} />}
       {activeTab === 'liquidity' && <LiquidityTab pf={pf} />}
+      {activeTab === 'fear-greed' && <FearGreedTab pf={pf} />}
       {activeTab === 'fundamentals' && <FundamentalsTab pf={pf} />}
     </div>
   )

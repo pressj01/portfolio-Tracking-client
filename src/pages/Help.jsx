@@ -1,5 +1,5 @@
 ﻿import React, { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import GradePeriodHelp from '../components/GradePeriodHelp'
 import YieldCurveExplainer from '../components/YieldCurveExplainer'
 import OrcaHelp from './OrcaHelp'
@@ -133,6 +133,7 @@ const GROUPS = [
       { id: 'macro-pulse', label: 'Macro Pulse' },
       { id: 'trend-overlay', label: 'Trend Overlay' },
       { id: 'orca', label: 'Orca' },
+      { id: 'fear-greed', label: 'Fear & Greed' },
       { type: 'heading', label: 'Planning & Optimization' },
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
       { id: 'portfolio-builder', label: 'Portfolio Builder' },
@@ -7424,7 +7425,7 @@ function MacroDashboardHelp() {
         The Macro Regime Dashboard shows current macroeconomic conditions, analyzes your portfolio's
         sensitivity to macro factors, illustrates rule-based allocation comparisons, and benchmarks your income allocation.
         Its model labels and percentages are educational scenario outputs, not personalized investment advice or directions to trade.
-        It has nine tabs.
+        The tabs are grouped under Market read, Market internals and Your portfolio.
       </p>
 
       <div style={{ marginBottom: '1.5rem' }}>
@@ -7941,12 +7942,103 @@ function MacroDashboardHelp() {
         is fetched once a day and saved.
       </p>
 
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 15 · Fear &amp; Greed</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Under <strong>Market internals</strong>, open <Link to="/macro-dashboard?tab=fear-greed">Fear &amp; Greed</Link> to
+        see how much risk US investors are taking. Overview compares the current index with four earlier readings.
+        Timeline shows the past year. Both views include the seven indicators behind the score.{' '}
+        <Link to="/help?topic=fear-greed">See how to read the gauge, timeline and indicator charts.</Link>
+      </p>
+      <FearGreedOverviewShot />
+
       <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Data health</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         The <strong>≡ Data health</strong> button beside the dashboard title opens a check of every source the tabs use: green = current,
         amber = older than that source normally runs or it had a problem, grey = that tab has not been opened since the app started. It also
         shows whether Tiingo, Yahoo and FRED are answering, the records the app saves one day at a time for backtesting (breadth log, SPX skew,
         CBOE put/call, IV rank, fundamentals) and the newest automatic database backup.
+      </p>
+    </div>
+  )
+}
+
+function FearGreedOverviewShot() {
+  return (
+    <HelpScreenshot
+      src="./help-screenshots/macro-dashboard/fear-greed-overview.png"
+      alt="Overview shows 24, Extreme Fear. The previous close was 24, compared with 33 a week ago, 35 a month ago and 43 a year ago."
+      caption="December 11, 2026 example. The displayed score held at 24 since the previous close, but fell nine points over the week, moving from Fear to Extreme Fear."
+    />
+  )
+}
+
+function FearGreedHelp() {
+  const guide = React.useRef(null)
+  React.useEffect(() => { guide.current?.scrollIntoView({ block: 'start' }) }, [])
+  const heading = { color: 'var(--accent)', margin: '1.5rem 0 0.5rem' }
+  const paragraph = { marginBottom: '0.85rem' }
+  return (
+    <div ref={guide} style={{ maxWidth: '88rem', scrollMarginTop: 'calc(var(--app-header-height, 0px) + 1rem)' }}>
+      <h2>Fear &amp; Greed Index</h2>
+      <p style={paragraph}>
+        Open <strong>Analysis → Macro Regime Dashboard → Market internals → Fear &amp; Greed</strong>.
+        The <a href="https://www.cnn.com/markets/fear-and-greed" target="_blank" rel="noreferrer">CNN Business index</a>{' '}
+        combines seven measures of US market activity into a score from 0 to 100. Lower scores suggest investors
+        are seeking safety. Higher scores suggest more willingness to take risks. The same score applies to every portfolio.
+        It describes sentiment and cannot tell you when prices will turn.
+      </p>
+
+      <h3 style={heading}>Overview · How does today compare?</h3>
+      <p style={paragraph}>
+        On the <Link to="/macro-dashboard?tab=fear-greed">Overview</Link>, the needle marks the latest score.
+        The highlighted band names the mood. From left to right the bands are <strong>Extreme Fear</strong>,{' '}
+        <strong>Fear</strong>, <strong>Neutral</strong>, <strong>Greed</strong> and <strong>Extreme Greed</strong>.
+        The four comparison numbers are earlier index levels. Subtract an earlier level from the current one to
+        find the change in index points.
+      </p>
+      <FearGreedOverviewShot />
+
+      <h3 style={heading}>Timeline · How long has sentiment been changing?</h3>
+      <p style={paragraph}>
+        Select <Link to="/macro-dashboard?tab=fear-greed&view=timeline">Timeline</Link> to follow the daily score
+        over the past year. Read dates along the bottom and scores on the right. The lower shaded band marks extreme
+        fear and the upper band marks extreme greed. Compare the latest dip with earlier ones to see how deep it
+        was and how long it lasted.
+      </p>
+      <HelpScreenshot
+        src="./help-screenshots/macro-dashboard/fear-greed-timeline.png"
+        alt="One year of daily scores with a tooltip showing 40.14 on June 15, 2026. The latest reading is 24."
+        caption="Hover over the blue line to see the date and score with decimals. The number at the top right stays on the latest reading, shown in whole points."
+      />
+
+      <h3 style={heading}>What is moving the index?</h3>
+      <p style={paragraph}>
+        Scroll down in either view. Each chart uses its own units and shows the latest values beside the colored dots.
+        The badge gives CNN’s rating for that indicator alone. Ratings can disagree, which helps you see whether a
+        change in sentiment is widespread or concentrated in one part of the market.
+      </p>
+      <HelpScreenshot
+        src="./help-screenshots/macro-dashboard/fear-greed-indicators.png"
+        alt="Market momentum is rated Extreme Fear, with the S&P 500 below its 125-day average. Stock price strength is rated Fear, with net highs at minus 7.14 percent."
+        caption="In this example the S&P 500 (blue) is at 7,066.17, below its 125-day average of 7,560.12 (orange). The negative reading on the second chart means more stocks hit new lows than new highs."
+      />
+      <ol style={{ paddingLeft: '1.5rem', marginBottom: '1rem' }}>
+        <li><strong>Market momentum.</strong> Compare the S&amp;P 500 with its 125-trading-day average. A move below the average signals weaker momentum.</li>
+        <li><strong>Stock price strength.</strong> Compare new 52-week highs with lows on the New York Stock Exchange. A positive reading means highs outnumber lows.</li>
+        <li><strong>Stock price breadth.</strong> The McClellan Volume Summation Index tracks volume in advancing and declining stocks. A falling line suggests sellers are gaining ground.</li>
+        <li><strong>Put and call options.</strong> A rising five-day put/call ratio means more puts are trading relative to calls, often a sign of demand for downside protection.</li>
+        <li><strong>Market volatility.</strong> Compare the VIX with its 50-day average. A spike above the average indicates traders expect unusually large swings in the S&amp;P 500.</li>
+        <li><strong>Safe haven demand.</strong> This subtracts the 20-day return on Treasury bonds from the return on stocks. A negative gap means bonds did better.</li>
+        <li><strong>Junk bond demand.</strong> A widening gap between high-yield and investment-grade bond yields means investors want more compensation for taking credit risk.</li>
+      </ol>
+      <p style={paragraph}>The last two charts use percentage points (pp). For example, if stocks gained 1% and bonds gained 3%, the safe haven chart would show −2 pp.</p>
+
+      <h3 style={heading}>How fresh are the readings?</h3>
+      <p>
+        Check <strong>Updated</strong> for CNN’s publication time in US Eastern time. Individual indicators can update
+        at different times. The app reuses a reading for ten minutes. <strong>Refresh</strong> asks CNN for a new
+        reading immediately. If the request fails, a message flags the last available reading. Use <strong>Retry</strong>{' '}
+        to try again.
       </p>
     </div>
   )
@@ -14932,6 +15024,7 @@ const CONTENT_MAP = {
   'dist-compare': DistCompareHelp,
   consolidation: ConsolidationHelp,
   'macro-dashboard': MacroDashboardHelp,
+  'fear-greed': FearGreedHelp,
   'macro-pulse': MacroPulseHelp,
   'trend-overlay': TrendOverlayHelp,
   'risk-consensus': RiskConsensusHelp,
@@ -14946,7 +15039,10 @@ const CONTENT_MAP = {
 export default function Help() {
   const [params] = useSearchParams()
   const topic = params.get('topic')
-  return <HelpContents key={topic} topic={topic} />
+  // Selecting another help tab leaves the address alone. Following a link
+  // back to that same address must still open the linked topic.
+  const location = useLocation()
+  return <HelpContents key={topic ? location.key : null} topic={topic} />
 }
 
 function HelpContents({ topic }) {
