@@ -66429,120 +66429,6 @@ def _sp500_member_closes(force=False):
 # series and the quadrant data are fetched at the same time.
 
 _macro_pulse_cache = {"data": None, "timestamp": 0, "ttl": 3600, "fred_key_hash": None}
-# ── Trend Overlay ─────────────────────────────────────────────────────────────
-# Market-confirmed growth/inflation regime plus a volatility-adjusted trend
-# state per ETF, combined into a position guide (trend_overlay.py), and the
-# accuracy statistics that compare it with the Regime Quadrants maps and with
-# trend-only / regime-only / buy-and-hold rules. One price download (about 55
-# tickers since 2005) feeds all three endpoints and is kept for an hour.
-
-_trend_overlay_state = {"close": None, "timestamp": 0, "ttl": 3600, "report": None, "model": None, "accuracy": {}}
-_trend_overlay_lock = threading.Lock()
-
-
-def _trend_overlay_data(force=False):
-    """The shared price panel; a fresh download drops every derived result."""
-    import trend_overlay as tov
-
-    st = _trend_overlay_state
-    if force or st["close"] is None or time.time() - st["timestamp"] > st["ttl"]:
-        raw = _chunked_yf_download(tov.ALL_TICKERS, start=tov.HISTORY_START, auto_adjust=True, progress=False)
-        close = raw["Close"].dropna(how="all") if not raw.empty else pd.DataFrame()
-        if close.empty:
-            raise ValueError("Market prices are unavailable right now")
-        st.update(close=close, timestamp=time.time(), report=None, model=None, accuracy={})
-    return st
-
-
-def _trend_overlay_model(st):
-    import trend_overlay as tov
-
-    if st["model"] is None:
-        st["model"] = tov.model(st["close"])
-    return st["model"]
-
-
-@app.route("/api/macro/trend-overlay", methods=["POST"])
-def macro_trend_overlay():
-    import trend_overlay as tov
-
-    body = request.get_json(silent=True) or {}
-    try:
-        with _trend_overlay_lock:
-            st = _trend_overlay_data(force=bool(body.get("force")))
-            if st["report"] is None:
-                started = time.time()
-                report = tov.build_report(st["close"])
-                report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
-                report["compute_seconds"] = round(time.time() - started, 1)
-                st["report"] = report
-            return jsonify(st["report"])
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 422
-    except Exception as e:
-        return jsonify({"error": str(e)}), 502
-
-
-@app.route("/api/macro/trend-overlay/accuracy", methods=["POST"])
-def macro_trend_overlay_accuracy():
-    """Body: {horizon_weeks?: 1|4|13, long_only?: bool, start?: "YYYY-MM-DD"}."""
-    import trend_overlay as tov
-
-    body = request.get_json(silent=True) or {}
-    try:
-        horizon = int(body.get("horizon_weeks") or 4)
-    except (TypeError, ValueError):
-        horizon = 4
-    long_only = bool(body.get("long_only", True))
-    start = body.get("start") or None
-    try:
-        # The Economic Data Map needs the Quadrants tab's FRED history; without
-        # a FRED key the comparison runs on the two market-priced methods.
-        fred_history = None
-        fred_key = fred_provider.active_key()
-        fred_key_hash = fred_provider.token_hash(fred_key) if fred_key else None
-        quadrant = _quadrant_cache.get("data")
-        if fred_key and (not quadrant or _quadrant_cache.get("fred_key_hash") != fred_key_hash):
-            resp = macro_quadrant()
-            quadrant = None if isinstance(resp, tuple) else resp.get_json()
-        if quadrant:
-            fred_history = quadrant.get("fred_history")
-
-        with _trend_overlay_lock:
-            st = _trend_overlay_data()
-            key = (horizon, long_only, start, fred_key_hash if fred_history else None)
-            if key not in st["accuracy"]:
-                m = _trend_overlay_model(st)
-                result = tov.accuracy_report(m, fred_history, horizon, long_only, start)
-                result["econ_available"] = bool(fred_history)
-                result["fred_key_required"] = not bool(fred_key)
-                st["accuracy"][key] = result
-            return jsonify(st["accuracy"][key])
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 422
-    except Exception as e:
-        return jsonify({"error": str(e)}), 502
-
-
-@app.route("/api/macro/trend-overlay/ticker", methods=["POST"])
-def macro_trend_overlay_ticker():
-    """Body: {ticker, long_only?: bool, start?: "YYYY-MM-DD"} - one ETF's backtest."""
-    import trend_overlay as tov
-
-    body = request.get_json(silent=True) or {}
-    ticker = str(body.get("ticker") or "SPY").strip().upper()
-    try:
-        with _trend_overlay_lock:
-            st = _trend_overlay_data()
-            m = _trend_overlay_model(st)
-            return jsonify(tov.ticker_backtest(m["panel"], m["expect"], m["states"], ticker,
-                                               bool(body.get("long_only", True)), body.get("start") or None))
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 422
-    except Exception as e:
-        return jsonify({"error": str(e)}), 502
-
-
 # ── Orca market rules ─────────────────────────────────────────────────────────
 
 _orca_cache = {"data": None, "expires": 0, "fred_key_hash": None}
@@ -70306,6 +70192,19 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Trend Overlay: moved to routes/overlay.py (scripts/split_app_routes.py).
+from routes import overlay as _routes_overlay  # noqa: E402
+_routes_overlay.register_routes(sys.modules[__name__])
+from routes.overlay import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    _trend_overlay_data,
+    _trend_overlay_lock,
+    _trend_overlay_model,
+    _trend_overlay_state,
+    macro_trend_overlay,
+    macro_trend_overlay_accuracy,
+    macro_trend_overlay_ticker,
+)
 
 # Macro Pulse: moved to routes/pulse.py (scripts/split_app_routes.py).
 from routes import pulse as _routes_pulse  # noqa: E402
