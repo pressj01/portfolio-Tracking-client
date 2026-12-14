@@ -31453,12 +31453,6 @@ def download_watchlist_template():
     )
 
 
-# ── Upcoming Dividends ─────────────────────────────────────────────────────────
-
-@app.route("/api/upcoming-dividends", methods=["GET"])
-def upcoming_dividends():
-    """Return near-term events from the canonical dividend calendar pipeline."""
-    return jsonify(_canonical_upcoming_dividends())
 # ── Portfolio Summary Data (grades) ────────────────────────────────────────────
 
 def _ticker_info_from_holding_rows(rows):
@@ -63971,6 +63965,13 @@ register_live_quote_routes(app)
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Upcoming Dividends: moved to routes/upcoming_dividends.py (scripts/split_app_routes.py).
+from routes import upcoming_dividends as _routes_upcoming_dividends  # noqa: E402
+_routes_upcoming_dividends.register_routes(sys.modules[__name__])
+from routes.upcoming_dividends import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    upcoming_dividends,
+)
 
 # Dividend Comparison (Forward vs TTM): moved to routes/dividend_comparison.py (scripts/split_app_routes.py).
 from routes import dividend_comparison as _routes_dividend_comparison  # noqa: E402
