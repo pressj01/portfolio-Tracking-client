@@ -240,5 +240,25 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(data["summary"]["income"]["covered"], 200.0)
 
 
+class ShortHistoryMinimumTests(unittest.TestCase):
+    def test_fund_under_ninety_days_is_not_judged(self):
+        start = TODAY - timedelta(days=60)
+        prices = {start: 10.0, TODAY: 9.0}
+        analysis = _analysis(_monthly([0.3, 0.3]), history_start=start.isoformat(), ttm_yield=None)
+        out = dh.assess_fund("option_income", analysis, prices)
+        self.assertEqual(out["status"], "unknown")
+        self.assertEqual(out["windows"], [])
+        self.assertIn("Only 60 days of prices", out["reasons"][0])
+        self.assertIn(str(dh.MIN_SHORT_WINDOW_DAYS), out["reasons"][0])
+
+    def test_fund_at_the_minimum_is_judged(self):
+        start = TODAY - timedelta(days=dh.MIN_SHORT_WINDOW_DAYS)
+        prices = {start: 10.0, TODAY: 10.0}
+        analysis = _analysis(_monthly([0.1, 0.1, 0.1]), history_start=start.isoformat(), ttm_yield=None)
+        out = dh.assess_fund("option_income", analysis, prices)
+        self.assertNotEqual(out["status"], "unknown")
+        self.assertEqual(out["windows"][0]["days"], dh.MIN_SHORT_WINDOW_DAYS)
+
+
 if __name__ == "__main__":
     unittest.main()

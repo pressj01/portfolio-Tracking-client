@@ -80,19 +80,24 @@ first: 1, 5 and 8.
 
 ### Make the new features more accurate
 
-- [ ] **1. Better crash estimates for young funds in the Stress Test.** Holdings
-  with under a year of prices fall back to "assumed beta 1", which can be a
-  large share of an income portfolio. Many are option-income ETFs on a known underlying, already
-  recorded in `nav_reference_registry.json`: use the underlying's beta or its
-  own crash history, scaled for the covered-call cap, instead of the S&P.
+- [x] **1. Better crash estimates for young funds in the Stress Test.** Done
+  (`beec13a`, then a fix): a holding without its own crash history or beta
+  uses the underlying recorded in `nav_reference_registry.json` (its crash
+  move, else its beta); covered-call references keep 60% of a gain and the
+  full loss. The fix applies the registry to every holding, not only those the
+  name-based classifier already called option income. Assumed beta 1 is left
+  for holdings, or references, too new to measure.
 
-- [ ] **2. Judge young funds on Distribution Health.** Funds under a year old
-  land in "Not enough data". Measure them from their first trading day, with
-  the shorter window clearly labelled, so they get a status.
+- [x] **2. Judge young funds on Distribution Health.** Done (`beec13a`, then a
+  fix): funds under a year old are measured since their first close, labelled
+  with the day count, once they have at least 90 days of prices. The fix also
+  finds option-income funds the name-based classifier missed ("Options
+  Income", "Premium Income", covered-call strategies in the registry), via
+  `_income_fund_kind`, shared with the Stress Test.
 
-- [ ] **3. Include cash in the Stress Test.** Cash balances
-  (`profiles.cash_value`) are left out, so the percentage drop overstates the
-  hit to the whole account.
+- [x] **3. Include cash in the Stress Test.** Done (`beec13a`): account cash
+  is in the totals, read like the Dashboard's (owner rollups included), and
+  money-market holdings count as cash equivalents.
 
 - [ ] **4. Fill the Band check from history.** It needs 8 scored weeks per
   horizon, so it says "Collecting data" for about two months. A one-time walk

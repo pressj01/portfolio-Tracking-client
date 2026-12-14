@@ -251,6 +251,70 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(data["totals"]["value_after"], 500.0)
         self.assertEqual(data["totals"]["value_change_pct"], 0.0)
 
+    def test_registry_reference_applies_whatever_the_name_says(self):
+        # Neither name says "option income", so the name-based classifier
+        # calls both "other". The registry still knows their underlyings, and
+        # it records a covered-call strategy for one of them.
+        with closing(self._conn()) as conn, conn:
+            conn.executemany("""INSERT INTO all_account_info (ticker, profile_id, description, quantity,
+                                current_value, estim_payment_per_year) VALUES (?, 1, ?, 10, 1000, 100)""",
+                             [("TINY", "Made Up Memory Growth ETF"), ("WEE", "Made Up Charting ETF")])
+        closes = _closes().drop(columns=["NEW"]).rename(columns={"OLD": "UNDERLYING"})
+        closes["WEE"] = closes["TINY"]
+        raw = closes.copy()
+        raw.columns = pd.MultiIndex.from_product([["Close"], raw.columns])
+        registry = {
+            "TINY": {"automatic_label": "Underlying", "automatic_legs": [{"symbol": "UNDERLYING", "weight": 1}],
+                     "screen_strategy": {"kind": "covered_call"}},
+            "WEE": {"automatic_label": "Underlying", "automatic_legs": [{"symbol": "UNDERLYING", "weight": 1}]},
+        }
+        with patch.object(self.app, "NAV_REFERENCE_REGISTRY", registry), \
+             patch.object(self.app, "_chunked_yf_download", return_value=raw), \
+             patch.object(self.app, "_cef_row_map", return_value={}), \
+             patch.object(self.app, "_classify_fund_kind", return_value="other"), \
+             patch.object(self.app, "_yahoo_symbol_for_ticker", side_effect=lambda t: t), \
+             patch.object(self.app, "get_profile_filter", return_value=(False, [1])):
+            resp = self.client.post("/api/stress-test", json={"scenario": "gfc"})
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True)[:300])
+        rows = {r["ticker"]: r for r in resp.get_json()["holdings"]}
+        for t in ("TINY", "WEE"):
+            self.assertEqual(rows[t]["source"], "reference_history", t)
+            self.assertEqual(rows[t]["shock_pct"], -30.0, t)
+        # The covered-call registry entry makes TINY an option-income fund
+        # (income follows its price and the premium change); WEE stays "other".
+        self.assertEqual(rows["TINY"]["kind"], "option_income")
+        self.assertEqual(rows["WEE"]["kind"], "other")
+
+
+class IncomeFundKindTests(unittest.TestCase):
+    def setUp(self):
+        import app as app_module
+
+        self.app = app_module
+
+    def kind(self, ticker, name, registry=None):
+        with patch.object(self.app, "NAV_REFERENCE_REGISTRY", registry or {}), \
+             patch.object(self.app, "_classify_fund_kind", return_value="other"):
+            return self.app._income_fund_kind(ticker, name, {})
+
+    def test_names_the_basic_keyword_list_misses(self):
+        self.assertEqual(self.kind("AAAA", "Made Up Charting Options Income ETF"), "option_income")
+        self.assertEqual(self.kind("BBBB", "Made Up Energy Sector Premium Income ETF"), "option_income")
+        self.assertEqual(self.kind("CCCC", "Made Up Space Enhanced Income ETF"), "option_income")
+
+    def test_registry_covered_call_counts_without_a_telling_name(self):
+        registry = {"DDDD": {"screen_strategy": {"kind": "covered_call"}}}
+        self.assertEqual(self.kind("DDDD", "Made Up Memory ETF", registry), "option_income")
+
+    def test_plain_funds_and_bond_funds_stay_out(self):
+        self.assertEqual(self.kind("EEEE", "Made Up Dividend Equity ETF"), "other")
+        self.assertEqual(self.kind("FFFF", "Made Up Corporate Bond High Income Fund"), "other")
+        self.assertEqual(self.kind("GGGG", "Made Up Total Market Index Fund"), "other")
+
+    def test_classifier_answer_wins_when_it_is_cef_or_option_income(self):
+        with patch.object(self.app, "_classify_fund_kind", return_value="cef"):
+            self.assertEqual(self.app._income_fund_kind("HHHH", "Made Up Options Income Fund", {}), "cef")
+
 
 if __name__ == "__main__":
     unittest.main()

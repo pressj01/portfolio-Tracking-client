@@ -36,6 +36,10 @@ VARIABLE_CV = 0.15     # payouts this uneven are "variable", not fixed-and-cut
 SAME_AMOUNT = 0.005    # consecutive payouts within 0.5% count as the same amount
 FIXED_REPEAT_SHARE = 0.5  # a fixed payer repeats its amount at least half the time
 CUT_STEP = -2.0        # a fixed payer's step down of more than 2% counts as a cut
+# A fund younger than a year is judged since its first close, but only once it
+# has about a quarter of prices: over a few weeks, one payout against one
+# price wobble says nothing about whether the payout is earned.
+MIN_SHORT_WINDOW_DAYS = 90
 
 
 def _num(value):
@@ -244,9 +248,12 @@ def assess_fund(kind, analysis, market_prices=None, cef_row=None):
             if r:
                 windows.append(_window(label, "price", r["total_return"], r["distribution_yield"],
                                        r["price_change"]))
+    too_short = None
     if not any(w["coverage"] is not None for w in windows):
         r = price_window_returns(market_prices, events, last_day, None)
-        if r:
+        if r and r["days"] < MIN_SHORT_WINDOW_DAYS:
+            too_short = r["days"]
+        elif r:
             windows.append({
                 **_window("Since first close", "price", r["total_return"], r["distribution_yield"], r["price_change"]),
                 "start": r["start"], "end": r["end"], "days": r["days"],
@@ -291,6 +298,8 @@ def assess_fund(kind, analysis, market_prices=None, cef_row=None):
         level = max(level, 1)
         reasons.append("Negative UNII: paying out more net income than it has earned")
     if primary is None and ttm is None:
+        if too_short is not None:
+            reasons.insert(0, f"Only {too_short} days of prices; coverage needs at least {MIN_SHORT_WINDOW_DAYS}")
         out["reasons"] = reasons or ["Not enough history to judge coverage."]
         return out
     out["status"] = ("covered", "watch", "uncovered")[level]

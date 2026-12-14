@@ -35,7 +35,7 @@ from nav_assessment_service import (
     validate_choice as validate_nav_reference_choice,
     validate_strategy_answer as validate_nav_strategy_answer,
 )
-from nav_auto_guidance import summarize_option_holdings
+from nav_auto_guidance import name_says_option_income, summarize_option_holdings
 from nav_price_screen import reference_price_index
 import neos_nav_source
 import secrets
@@ -65826,10 +65826,7 @@ def distribution_health_report():
         ticker = str(h["ticker"] or "").strip().upper()
         if not ticker:
             continue
-        try:
-            kind = _classify_fund_kind(ticker, {}, h.get("description") or "", cef_universe=cef_map)
-        except Exception:
-            kind = "other"
+        kind = _income_fund_kind(ticker, h.get("description") or "", cef_map)
         if kind in ("cef", "option_income"):
             funds.append({**h, "ticker": ticker, "kind": kind})
 
@@ -65942,13 +65939,13 @@ def stress_test_report():
             kind = "cash" if _is_money_market_holding(h) else "other"
             if kind != "cash":
                 tickers.add(ticker)
-                try:
-                    kind = _classify_fund_kind(ticker, {}, h.get("description") or "", cef_universe=cef_map)
-                except Exception:
-                    pass
+                kind = _income_fund_kind(ticker, h.get("description") or "", cef_map)
             holding = {"ticker": ticker, "name": h.get("description"), "kind": kind,
                        "value": h.get("value") or 0, "annual_income": h.get("annual_income") or 0}
-            registered = NAV_REFERENCE_REGISTRY.get(ticker, {}) if kind == "option_income" else {}
+            # A young holding falls back to its NAV reference (the underlying
+            # the registry names) whatever its fund type; own history and own
+            # beta still come first (stress_scenarios._holding_shock).
+            registered = NAV_REFERENCE_REGISTRY.get(ticker, {}) if kind != "cash" else {}
             legs = registered.get("automatic_legs") or []
             if legs and all(leg["symbol"] != ticker for leg in legs):
                 holding["reference"] = {
@@ -69906,6 +69903,28 @@ def _cef_row_map():
     except Exception:
         pass
     return out
+
+
+def _income_fund_kind(ticker, description, cef_map):
+    """Fund kind for screens that read holdings without Yahoo metadata
+    (Distribution Health, Stress Test).
+
+    _classify_fund_kind with no Yahoo info has only the name to go on, and its
+    keyword list misses names like "Options Income" or "Premium Income". So a
+    holding also counts as option income when the NAV reference registry
+    records a covered-call strategy for it, or when the NAV module's name
+    check (name_says_option_income, which also keeps bond funds out) says so.
+    """
+    try:
+        kind = _classify_fund_kind(ticker, {}, description, cef_universe=cef_map)
+    except Exception:
+        kind = "other"
+    if kind in ("cef", "option_income"):
+        return kind
+    strategy = (NAV_REFERENCE_REGISTRY.get(ticker, {}).get("screen_strategy") or {}).get("kind")
+    if strategy == "covered_call" or name_says_option_income({"description": description}):
+        return "option_income"
+    return kind
 
 
 def _classify_fund_kind(ticker, info, name=None, cef_universe=None):
