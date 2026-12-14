@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app as app_module
+from routes import dist_compare_sim  # the simulation looks the price path up here
 
 
 class DistributionCompareAttributionTest(unittest.TestCase):
@@ -18,7 +19,7 @@ class DistributionCompareAttributionTest(unittest.TestCase):
             return prices, prices[0], ttm_yield, None
 
         with patch.object(
-                app_module, "_dc_simulate_price_path", side_effect=fake_price_path):
+                dist_compare_sim, "_dc_simulate_price_path", side_effect=fake_price_path):
             return app_module._dc_simulate_basket(
                 legs,
                 duration_months=duration_months,
@@ -113,7 +114,7 @@ class DistributionCompareAttributionTest(unittest.TestCase):
             price_path_cache=cache,
         )
         with patch.object(
-                app_module, "_dc_simulate_price_path", side_effect=fake_price_path):
+                dist_compare_sim, "_dc_simulate_price_path", side_effect=fake_price_path):
             app_module._dc_simulate_basket(
                 [{"ticker": "SAME", "amount": 1000}, {"ticker": "LEFT", "amount": 1000}],
                 name="Left",
