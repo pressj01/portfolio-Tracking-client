@@ -321,6 +321,29 @@ def rewrite(src_lines, positions, prefix="_app."):
     return out
 
 
+APP_ALIASES = r"(?:app_module|app_mod|app|A|self\.app)"
+
+
+def external_reads(module):
+    """Names read from the app module outside app.py: as ``_app.<name>`` in the
+    other route modules, or patched on the app module by a test
+    (``patch.object(app_module, "<name>")``, ``monkeypatch.setattr(app, ...)``,
+    ``app_module.<name> = ...``). They stay in app.py, so the moved modules and
+    the test patches keep sharing one copy."""
+    names = set()
+    for path in ROUTES.glob("*.py"):
+        if path.stem != module:
+            names |= set(re.findall(r"\b_app\.(\w+)", path.read_text(encoding="utf-8")))
+    pat = re.compile(
+        rf"(?:patch\.object|monkeypatch\.setattr)\(\s*{APP_ALIASES}\s*,\s*[\"'](\w+)[\"']"
+        rf"|patch\(\s*[\"'](?:backend\.)?app\.(\w+)[\"']"
+        rf"|^\s*{APP_ALIASES}\.(\w+)\s*=[^=]", re.M)
+    for path in BACKEND.glob("test_*.py"):
+        for m in pat.finditer(path.read_text(encoding="utf-8", errors="replace")):
+            names.add(next(g for g in m.groups() if g))
+    return names
+
+
 def plan(start, end, module):
     text = APP.read_text(encoding="utf-8")
     lines = text.splitlines(keepends=True)
@@ -340,6 +363,7 @@ def plan(start, end, module):
     # stays in app.py, so there is one copy, and a patch on the app module
     # reaches both the moved code and app.py's other callers.
     rest_reads = {n.id for n in ast.walk(rest_tree) if isinstance(n, ast.Name)}
+    rest_reads |= external_reads(module)
     spans, keep, move = [], [], []
     prev_end = 0
     for node in sec_tree.body:
@@ -510,7 +534,7 @@ def main():
     print(f"Section lines {p['s'] + 1}-{p['e']} of app.py")
     print(f"Moving {len(p['move'])} statements (~{moved} lines); keeping {len(p['keep'])}:")
     for _, node, names, blocked in p["keep"]:
-        print(f"  keep {sorted(names)} (used by the rest of app.py: {sorted(blocked)})")
+        print(f"  keep {sorted(names)} (used by the rest of app.py, other route modules or test patches: {sorted(blocked)})")
     print(f"Direct imports: {p['imports']}")
     print(f"Read from app.py as _app.<name> ({len(p['host'])}): {', '.join(p['host'])}")
     if args.dry_run:
