@@ -66644,73 +66644,6 @@ def macro_summary_history():
 # FRED (when a key is set) are fetched at the same time; cached for 30 minutes.
 
 _liquidity_cache = {"data": None, "expires": 0, "fred_key_hash": None}
-_liquidity_lock = threading.Lock()
-
-
-@app.route("/api/macro/liquidity", methods=["POST"])
-def macro_liquidity_report():
-    import requests as _req
-    import macro_liquidity as ml
-    from concurrent.futures import ThreadPoolExecutor
-
-    body = request.get_json(silent=True) or {}
-    force = body.get("force") is True
-    fred_key = fred_provider.active_key()
-    key_hash = fred_provider.token_hash(fred_key) if fred_key else None
-    with _liquidity_lock:
-        cache = _liquidity_cache
-        if (not force and cache["data"] and cache["fred_key_hash"] == key_hash
-                and time.monotonic() < cache["expires"]):
-            return jsonify(cache["data"])
-        try:
-            def stable(item):
-                key, _, coin_id = item
-                params = {"stablecoin": coin_id} if coin_id else None
-                resp = _req.get(ml.LLAMA_URL, params=params, timeout=30)
-                resp.raise_for_status()
-                return key, ml.llama_series(resp.json())
-
-            def fred_one(series_id):
-                try:
-                    return series_id, _fetch_fred_series(series_id, fred_key, start="2018-01-01")["value"]
-                except Exception:
-                    return series_id, None
-
-            def btc():
-                raw = _chunked_yf_download([ml.BTC], start="2016-01-01", auto_adjust=True, progress=False)
-                close = raw["Close"] if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
-                if isinstance(close, pd.DataFrame):
-                    close = close[ml.BTC] if ml.BTC in close else close.squeeze()
-                return close.dropna() if close is not None else pd.Series(dtype=float)
-
-            with ThreadPoolExecutor(max_workers=10) as pool:
-                stable_jobs = [pool.submit(stable, s) for s in ml.STABLECOINS]
-                fred_jobs = [pool.submit(fred_one, f) for f in ml.FRED_IDS] if fred_key else []
-                btc_job = pool.submit(btc)
-                stables = {}
-                for job in stable_jobs:
-                    try:
-                        k, s = job.result()
-                        stables[k] = s
-                    except Exception:
-                        app.logger.warning("Liquidity could not load stablecoin supply", exc_info=True)
-                fred = {k: v for k, v in (j.result() for j in fred_jobs) if v is not None}
-                try:
-                    btc_close = btc_job.result()
-                except Exception:
-                    btc_close = pd.Series(dtype=float)
-            report = ml.build_report(stables, btc_close, fred)
-            report["fred_key_required"] = not bool(fred_key)
-            report["generated_at"] = time.strftime("%Y-%m-%d %H:%M")
-            cache.update(data=report, fred_key_hash=key_hash, expires=time.monotonic() + 1800)
-            return jsonify(report)
-        except ValueError as e:
-            return jsonify({"error": str(e)}), 422
-        except Exception as e:
-            app.logger.exception("Liquidity tab failed")
-            return jsonify({"error": str(e)}), 502
-
-
 # ── Fundamentals watchlist ────────────────────────────────────────────────────
 # fundamentals.py does the math. Yahoo always; Tiingo's statements on top when
 # Tiingo is enabled. Each stock is fetched at most once a day and cached in
@@ -69702,6 +69635,14 @@ def market_snapshot():
     return jsonify(payload)
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Liquidity: stablecoin: moved to routes/liquidity.py (scripts/split_app_routes.py).
+from routes import liquidity as _routes_liquidity  # noqa: E402
+_routes_liquidity.register_routes(sys.modules[__name__])
+from routes.liquidity import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    _liquidity_lock,
+    macro_liquidity_report,
+)
 
 # Breadth: participation: moved to routes/breadth.py (scripts/split_app_routes.py).
 from routes import breadth as _routes_breadth  # noqa: E402
