@@ -68000,6 +68000,10 @@ def market_snapshot():
     payload = ms.build_snapshot(quotes, intraday, stale=meta.get("stale"))
     payload["cooling_down"] = bool(meta.get("cooling_down"))
     return jsonify(payload)
+
+
+# ── Route registration: modules split out of app.py (stays here) ──────────
+
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
 
