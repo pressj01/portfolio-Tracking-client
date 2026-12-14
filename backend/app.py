@@ -41655,54 +41655,6 @@ def _get_single_stock_etfs():
         return result
     _single_stock_etf_cache = frozenset(result)
     return result
-# ── Analytics: Yield Trend ────────────────────────────────────────────────────
-
-@app.route("/api/analytics/yield-trend", methods=["POST"])
-def analytics_yield_trend():
-    import yfinance as yf
-    data = request.get_json() or {}
-    req_tickers = [t.upper() for t in data.get("tickers", [])]
-    period = data.get("period", "2y")
-    if not req_tickers:
-        return jsonify({"series": []})
-
-    result_series = []
-    for t in req_tickers:
-        try:
-            tk = _yf_ticker(t)
-            hist = tk.history(period=period)
-            divs = tk.dividends
-            if hist.empty or divs.empty:
-                continue
-
-            # Make both timezone-naive for comparison
-            hist.index = hist.index.tz_localize(None)
-            divs.index = divs.index.tz_localize(None)
-
-            dates_out = []
-            values_out = []
-            close_prices = hist["Close"]
-            # Compute trailing 12-month yield at sampled points
-            step = max(1, len(close_prices) // 100)
-            for i in range(step, len(close_prices), step):
-                date = close_prices.index[i]
-                price = float(close_prices.iloc[i])
-                if price <= 0:
-                    continue
-                start = date - pd.Timedelta(days=365)
-                ttm_divs = divs[(divs.index >= start) & (divs.index <= date)]
-                ttm_yield = float(ttm_divs.sum()) / price * 100
-                dates_out.append(date.strftime("%Y-%m-%d"))
-                values_out.append(round(ttm_yield, 3))
-
-            if dates_out:
-                result_series.append({"ticker": t, "dates": dates_out, "values": values_out})
-        except Exception:
-            continue
-
-    return jsonify({"series": result_series})
-
-
 # ── Analytics: Rolling Metrics ────────────────────────────────────────────────
 
 @app.route("/api/analytics/rolling-metrics", methods=["POST"])
@@ -44177,6 +44129,13 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
+
+# Analytics: Yield Trend: moved to routes/analytics_yield_trend.py (scripts/split_app_routes.py).
+from routes import analytics_yield_trend as _routes_analytics_yield_trend  # noqa: E402
+_routes_analytics_yield_trend.register_routes(sys.modules[__name__])
+from routes.analytics_yield_trend import (  # noqa: E402,F401  re-exported: app.<name> keeps working
+    analytics_yield_trend,
+)
 
 # Analytics: Backtest: moved to routes/analytics_backtest.py (scripts/split_app_routes.py).
 from routes import analytics_backtest as _routes_analytics_backtest  # noqa: E402
