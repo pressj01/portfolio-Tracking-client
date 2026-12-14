@@ -1,5 +1,6 @@
 """Rebalancing tilt suggestions never list penny stocks as tickers to add to or trim."""
 import app as A
+from routes import macro_dashboard as macro_routes  # where macro_rebalance_suggestions looks it up
 
 
 def _exposure(holdings):
@@ -25,7 +26,7 @@ def _holding(ticker, price, tags=("growth_equity", "rate_sensitive_positive"), l
 def test_penny_stocks_left_out_of_suggestions(monkeypatch):
     holdings = [_holding("AAAA", 30.0), _holding("PNNY", 0.0001), _holding("SUBDOLLAR", 0.99),
                 _holding("DOLLAR", 1.0), _holding("NOPRICE", None)]
-    monkeypatch.setattr(A, "macro_exposure", lambda: _exposure(holdings))
+    monkeypatch.setattr(macro_routes, "macro_exposure", lambda: _exposure(holdings))
     with A.app.test_request_context("/api/macro/rebalance-suggestions", method="POST", json={}):
         data = A.macro_rebalance_suggestions().get_json()
 
