@@ -52,4 +52,34 @@
 .positioning .op-wall-help summary { color: var(--accent); }
 .positioning .op-wall-help p { max-width: 92ch; }
 .positioning .op-note { border-left: 3px solid var(--put); padding-left: 10px; }
+.positioning .op-walls { --floor: #5cb85c; --ceiling: #e25c5c; --broke: #f2d024; }
+.positioning .op-walls-legend { font-size: .78rem; }
+.positioning .op-wl-floor { color: var(--floor); font-weight: 600; }
+.positioning .op-wl-ceiling { color: var(--ceiling); font-weight: 600; }
+.positioning .op-wl-broke { color: var(--broke); font-weight: 600; }
+.positioning .op-wall-row { display: grid; grid-template-columns: 130px minmax(260px, 540px) minmax(0, 1fr); gap: 10px 24px; align-items: center; padding: 14px 0 4px; }
+.positioning .op-wall-name { font-weight: 700; font-size: 1.05rem; }
+.positioning .op-wall-track { position: relative; height: 22px; }
+.positioning .op-wall-track::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--grid-line); }
+.positioning .op-wall-track i { position: absolute; top: 50%; }
+.positioning .op-wall-zone { height: 6px; margin-top: -3px; opacity: .65; }
+.positioning .op-wall-zone.floor { background: var(--floor); }
+.positioning .op-wall-zone.ceiling { background: var(--ceiling); }
+.positioning .op-wall-tick { width: 3px; height: 22px; margin: -11px 0 0 -1.5px; border-radius: 1px; }
+.positioning .op-wall-tick.floor { background: var(--floor); }
+.positioning .op-wall-tick.ceiling { background: var(--ceiling); }
+.positioning .op-wall-dot { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #f1f3f5; border: 2px solid var(--p-0e1525, #0e1525); box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.positioning .op-wall-dot.broke { background: var(--broke); }
+.positioning .op-wall-labels { display: flex; justify-content: space-between; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; }
+.positioning .op-wall-action strong { font-size: .95rem; }
+.positioning .op-wall-action.floor strong { color: var(--floor); }
+.positioning .op-wall-action.ceiling strong { color: var(--ceiling); }
+.positioning .op-wall-action.broke strong { color: var(--broke); }
+.positioning .op-wall-action p { margin: 2px 0 0; color: var(--text); font-size: .9rem; }
+.positioning .op-wall-caution { color: var(--text-dim); }
+@media (max-width: 800px) { .positioning .op-wall-row { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 1050px) { .positioning .op-cols { grid-template-columns: minmax(0,1fr); } }
+.positioning .op-wall-sub { margin-top: 2px; color: var(--text-dim); font-size: .72rem; }
+.positioning .op-wall-sub span:first-child { color: var(--floor); }
+.positioning .op-wall-sub span:last-child { color: var(--ceiling); }
+.positioning .op-wall-life { font-size: .78rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--grid-line); color: var(--text); white-space: nowrap; }

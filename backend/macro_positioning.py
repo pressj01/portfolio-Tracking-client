@@ -70,10 +70,30 @@ def analyze(symbol, spot, momentum, books, prior=None):
         raise ValueError("No usable open interest and IV")
     values = exposure(spot, legs)
     strikes = {}
-    for (strike, oi, _, _), value in zip(legs, values):
+    mix = {}  # (strike, field) -> {days to expiry: weight}, to date each wall
+    for (strike, oi, _, days), value in zip(legs, values):
         key = "call" if oi > 0 else "put"
-        bucket = strikes.setdefault(float(strike), dict(strike=float(strike), call=0., put=0.))
-        bucket[key] += abs(float(value))
+        bucket = strikes.setdefault(float(strike), dict(strike=float(strike), call=0., put=0.,
+                                                        call_oi=0., put_oi=0.))
+        for field, weight in ((key, abs(float(value))), (key + "_oi", abs(float(oi)))):
+            bucket[field] += weight
+            spread = mix.setdefault((float(strike), field), {})
+            spread[int(days)] = spread.get(int(days), 0.) + weight
+    expiry_on = {int(days): expiry for expiry, (days, _) in books.items()}
+
+    def horizon(strike, field):
+        """The expiration by which half of the wall's weight is gone.
+
+        After that date most of the contracts behind the wall have expired, so
+        it should be treated as stale even if tomorrow's chain still shows it.
+        """
+        spread = mix[(strike, field)]
+        total, running = sum(spread.values()), 0.
+        for days in sorted(spread):
+            running += spread[days]
+            if running >= total / 2:
+                return dict(good_through=expiry_on.get(days), days=days,
+                            nearest=round(100 * spread[min(spread)] / total, 1))
 
     def wall(side):
         pool = [b for k, b in strikes.items() if (k < spot if side == "put" else k > spot)
@@ -84,7 +104,30 @@ def analyze(symbol, spot, momentum, books, prior=None):
         k = best["strike"]
         return dict(strike=k, share=round(100 * best[side] / sum(b[side] for b in pool), 1),
                     distance=round(100 * (k / spot - 1), 2),
-                    change=round(k - prior[side]["strike"], 2) if prior else None)
+                    change=round(k - prior[side]["strike"], 2) if prior else None,
+                    **horizon(k, side))
+
+    def oi_wall(side):
+        # Same strikes and expirations as the gamma walls, ranked by open contracts alone.
+        field = side + "_oi"
+        pool = [b for k, b in strikes.items() if (k < spot if side == "put" else k > spot)
+                and b[field] > 0]
+        if not pool:
+            raise ValueError(f"No usable {side} open interest")
+        best = max(pool, key=lambda b: b[field])
+        k = best["strike"]
+        before = (prior or {}).get("oi", {}).get(side)
+        return dict(strike=k, contracts=int(best[field]),
+                    share=round(100 * best[field] / sum(b[field] for b in pool), 1),
+                    distance=round(100 * (k / spot - 1), 2),
+                    change=round(k - before["strike"], 2) if before else None,
+                    **horizon(k, field))
+
+    oi = dict(put=oi_wall("put"), call=oi_wall("call"), breach=None)
+    if (prior or {}).get("oi"):
+        oi["breach"] = ("Below prior put" if spot < prior["oi"]["put"]["strike"] else
+                        "Above prior call" if spot > prior["oi"]["call"]["strike"]
+                        else "Inside prior walls")
 
     # Use the expiry nearest a week and near-money IV for a five-session move.
     _, rows = min(books.values(), key=lambda pair: abs(pair[0] - 7))
@@ -96,7 +139,7 @@ def analyze(symbol, spot, momentum, books, prior=None):
         breach = ("Below prior put" if spot < prior["put"]["strike"] else
                   "Above prior call" if spot > prior["call"]["strike"] else "Inside prior walls")
     return dict(symbol=symbol, spot=round(spot, 2), momentum=round(momentum, 2),
-                put=wall("put"), call=wall("call"), breach=breach, expiries=sorted(books),
+                put=wall("put"), call=wall("call"), breach=breach, oi=oi, expiries=sorted(books),
                 gex=round(float(values.sum()), 2), flip=gamma_flip(spot, legs),
                 band=[round(spot - move, 2), round(spot + move, 2)] if move else None,
                 profile=sorted(strikes.values(), key=lambda b: b["strike"]))
@@ -152,3 +195,58 @@ def accuracy(history, closes):
             count += 1
         scores.append(dict(horizon=horizon, hits=hits, count=count, up=up))
     return scores
+
+
+TEST_BAND = .005  # a wall counts as tested when the day's range comes within 0.5% of it
+
+
+def _sessions_after(day, count):
+    days = []
+    while len(days) < count:
+        day += timedelta(days=1)
+        if is_nyse_trading_day(day):
+            days.append(day)
+    return days
+
+
+def wall_accuracy(history, bars):
+    """Paired score of gamma and open-interest walls from the same recorded close.
+
+    bars maps symbol -> {session date: (low, high, close)}. A floor holds when no
+    close in the window ends below it, a ceiling when none ends above it. Tested
+    means the intraday range reached within TEST_BAND of the wall, so a far-away
+    wall cannot look reliable just because price never went near it.
+    """
+    rows = []
+    for horizon in (1, 5):
+        for side, key in (("floor", "put"), ("ceiling", "call")):
+            stats = {kind: dict(count=0, held=0, tested=0, tested_held=0, distance=0., same=0)
+                     for kind in ("gamma", "oi")}
+            for report in history:
+                after = _sessions_after(date.fromisoformat(report["session"]), horizon)
+                for m in report["markets"]:
+                    if not m.get("oi"):
+                        continue
+                    window = [bars.get(m["symbol"], {}).get(d) for d in after]
+                    if None in window:
+                        continue
+                    same = m[key]["strike"] == m["oi"][key]["strike"]
+                    for kind, walls in (("gamma", m), ("oi", m["oi"])):
+                        k = walls[key]["strike"]
+                        if side == "floor":
+                            broke = any(c < k for _, _, c in window)
+                            tested = any(lo <= k * (1 + TEST_BAND) for lo, _, _ in window)
+                        else:
+                            broke = any(c > k for _, _, c in window)
+                            tested = any(hi >= k * (1 - TEST_BAND) for _, hi, _ in window)
+                        s = stats[kind]
+                        s["count"] += 1
+                        s["held"] += int(not broke)
+                        s["tested"] += int(tested)
+                        s["tested_held"] += int(tested and not broke)
+                        s["distance"] += abs(k / m["spot"] - 1) * 100
+                        s["same"] += int(same)
+            for kind, s in stats.items():
+                s["distance"] = round(s["distance"] / s["count"], 2) if s["count"] else None
+                rows.append(dict(horizon=horizon, side=side, kind=kind, **s))
+    return rows

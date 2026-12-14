@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -42,6 +43,42 @@ class WallTests(unittest.TestCase):
         self.assertEqual(scores[0]["count"], 1)
         self.assertEqual(scores[1]["count"], 0)
 
+    def test_open_interest_walls_rank_contracts_not_gamma(self):
+        # 99 is closest to spot so it carries the most gamma; 90 has the most contracts.
+        books = {"a": (7, [(99, -100, .2, 7), (90, -900, .2, 7), (101, 50, .2, 7), (110, 80, .2, 7)])}
+        m = mp.analyze("SPY", 100, 0, books, {"put": {"strike": 99}, "call": {"strike": 101},
+                                             "oi": {"put": {"strike": 95}, "call": {"strike": 99}}})
+        self.assertEqual((m["put"]["strike"], m["oi"]["put"]["strike"]), (99, 90))
+        self.assertEqual((m["call"]["strike"], m["oi"]["call"]["strike"]), (101, 110))
+        self.assertEqual(m["oi"]["put"]["contracts"], 900)
+        self.assertEqual(m["oi"]["put"]["change"], -5)
+        self.assertEqual(m["oi"]["breach"], "Above prior call")
+
+    def test_wall_horizon_is_where_half_the_weight_expires(self):
+        # Put wall at 95: 100 contracts expire in 7 days, 300 in 30 days.
+        books = {"2026-12-08": (7, [(95, -100, .2, 7), (105, 50, .2, 7)]),
+                 "2026-12-31": (30, [(95, -300, .2, 30), (105, 50, .2, 30)])}
+        m = mp.analyze("SPY", 100, 0, books)
+        self.assertEqual((m["oi"]["put"]["good_through"], m["oi"]["put"]["days"]), ("2026-12-31", 30))
+        self.assertEqual(m["oi"]["put"]["nearest"], 25.0)
+        # Gamma weights the near expiry far more, so the gamma wall is a shorter-dated signal.
+        self.assertLessEqual(m["put"]["days"], m["oi"]["put"]["days"])
+        self.assertEqual(m["oi"]["call"]["days"], 7)  # 50/50 split: half is gone after the first
+
+    def test_wall_accuracy_pairs_walls_and_needs_full_window(self):
+        market = dict(symbol="SPY", spot=100, put={"strike": 99}, call={"strike": 103},
+                      oi={"put": {"strike": 95}, "call": {"strike": 103}})
+        old = dict(session="2026-12-24", markets=[market, dict(market, symbol="QQQ", oi=None)])
+        # Next session is 12-28: low 98.8 tests both 99 floors, close 98.9 breaks gamma only.
+        bars = {"SPY": {date(2026, 12, 28): (98.8, 100.5, 98.9)}}
+        rows = {(r["horizon"], r["side"], r["kind"]): r for r in mp.wall_accuracy([old], bars)}
+        gamma, oi = rows[1, "floor", "gamma"], rows[1, "floor", "oi"]
+        self.assertEqual((gamma["count"], gamma["held"], gamma["tested"]), (1, 0, 1))
+        self.assertEqual((oi["count"], oi["held"], oi["tested"], oi["tested_held"]), (1, 1, 0, 0))
+        self.assertEqual((gamma["distance"], oi["distance"]), (1.0, 5.0))
+        self.assertEqual(rows[1, "ceiling", "gamma"]["same"], 1)
+        self.assertEqual(rows[5, "floor", "gamma"]["count"], 0)  # window not complete yet
+
 
 class RouteTests(unittest.TestCase):
     def setUp(self):
@@ -78,6 +115,23 @@ class RouteTests(unittest.TestCase):
         stale = self.client.post(self.url, json={"force": True}).get_json()
         self.assertTrue(stale["stale"])
         self.assertNotIn("profile", stale["markets"][0])
+        self.assertIn("oi", stale["markets"][0])
+
+    def test_open_interest_added_to_close_saved_without_it(self):
+        self.client.post(self.url, json={"collect": True})
+        conn = sqlite3.connect(self.db)
+        report = json.loads(conn.execute("SELECT report FROM option_positioning_daily").fetchone()[0])
+        gamma_put = report["markets"][0]["put"]
+        for m in report["markets"]:
+            m.pop("oi")
+        with conn:
+            conn.execute("UPDATE option_positioning_daily SET report=?", (json.dumps(report),))
+        response = self.client.post(self.url, json={"force": True}).get_json()
+        self.assertIn("wall_accuracy", response)
+        report = json.loads(conn.execute("SELECT report FROM option_positioning_daily").fetchone()[0])
+        conn.close()
+        self.assertTrue(all(m["oi"] for m in report["markets"]))
+        self.assertEqual(report["markets"][0]["put"], gamma_put)
 
     def test_no_capture_outside_close_and_no_fabricated_data(self):
         with patch.object(route, "eastern_now", return_value=datetime(2026, 12, 13, 17)):

@@ -21,12 +21,18 @@ def register_routes(app):
     app.add_url_rule("/api/macro/positioning", view_func=macro_positioning, methods=["POST"])
 
 
-def _prices(ticker, session, period="1mo"):
+def _prices(ticker, session, period="1mo", bars=None):
     frame = yahoo_gateway.call(lambda: ticker.history(
         period=period, auto_adjust=False, actions=False, timeout=10), fail_fast=True)
     prices = closes_by_session(frame["Close"]) if "Close" in frame else {}
     if session not in prices or len(prices) < 6:
         raise ValueError("Waiting for current session prices")
+    if bars is not None:
+        # Daily range for wall scoring; a missing high or low falls back to the close.
+        lows = closes_by_session(frame["Low"]) if "Low" in frame else {}
+        highs = closes_by_session(frame["High"]) if "High" in frame else {}
+        bars.update({day: (lows.get(day, close), highs.get(day, close), close)
+                     for day, close in prices.items()})
     return {day: prices[day] for day in sorted(prices) if day <= session}
 
 
@@ -50,9 +56,10 @@ def _context(conn, session, previous):
     return ctx
 
 
-def _market(symbol, session, prior, closes, warnings):
+def _market(symbol, session, prior, closes, warnings, bars):
     ticker = yf.Ticker(symbol)
-    prices = _prices(ticker, session, "1y" if symbol == "SPY" else "1mo")
+    # A year of sessions so every recorded close can be scored against later prices.
+    prices = _prices(ticker, session, "1y", bars.setdefault(symbol, {}))
     if symbol == "SPY":
         closes.update(prices)
     spot = prices[session]
@@ -78,10 +85,10 @@ def _build(conn, session, previous, now, final, history):
     prior = {m["symbol"]: m for r in history if r["session"] == previous.isoformat()
              for m in r["markets"]}
     ctx = _context(conn, session, previous)
-    markets, warnings, closes = [], [], {}
+    markets, warnings, closes, bars = [], [], {}, {}
     for symbol in mp.SYMBOLS:
         try:
-            markets.append(_market(symbol, session, prior.get(symbol), closes, warnings))
+            markets.append(_market(symbol, session, prior.get(symbol), closes, warnings, bars))
         except Exception as exc:
             current_app.logger.warning("Positioning unavailable for %s", symbol, exc_info=True)
             reason = str(exc) if isinstance(exc, ValueError) else "Yahoo data unavailable"
@@ -101,10 +108,35 @@ def _build(conn, session, previous, now, final, history):
         with conn:
             conn.execute("INSERT OR IGNORE INTO option_positioning_daily VALUES (?, ?)",
                          (result["session"], json.dumps(snapshot, allow_nan=False)))
+        _add_open_interest(conn, result["session"], markets)
     result["accuracy"] = mp.accuracy(history, closes)
+    result["wall_accuracy"] = mp.wall_accuracy(history, bars)
     result["history"] = [dict(session=r["session"], bias=r["bias"], markets=r["markets"])
                          for r in history if r["session"] < result["session"]][:20]
     return result
+
+
+def _add_open_interest(conn, session, markets):
+    """Add open-interest walls to a close saved before they were collected.
+
+    Only the same session's after-close chain is used, and the gamma walls and
+    forecast already saved are left untouched.
+    """
+    row = conn.execute("SELECT report FROM option_positioning_daily WHERE observed_on=?",
+                       (session,)).fetchone()
+    if not row:
+        return
+    saved = json.loads(row[0])
+    current = {m["symbol"]: m.get("oi") for m in markets}
+    changed = False
+    for m in saved["markets"]:
+        if not m.get("oi") and current.get(m["symbol"]):
+            m["oi"] = current[m["symbol"]]
+            changed = True
+    if changed:
+        with conn:
+            conn.execute("UPDATE option_positioning_daily SET report=? WHERE observed_on=?",
+                         (json.dumps(saved, allow_nan=False), session))
 
 
 def macro_positioning():
@@ -131,7 +163,7 @@ def macro_positioning():
                 return jsonify(error="No current option chains. Check Yahoo availability and retry.",
                                warnings=result["warnings"]), 503
             result = dict(history[0], stale=True, warnings=result["warnings"],
-                          history=history[1:21], accuracy=[])
+                          history=history[1:21], accuracy=[], wall_accuracy=[])
         result["recorded"] = bool(conn.execute(
             "SELECT 1 FROM option_positioning_daily WHERE observed_on=?", (result["session"],)
         ).fetchone())

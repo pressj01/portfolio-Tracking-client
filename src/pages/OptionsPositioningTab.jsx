@@ -108,6 +108,168 @@ function GammaChart({ market }) {
   </section>
 }
 
+const NEAR = 0.03
+const money = x => '$' + x.toFixed(x % 1 ? 2 : 0)
+
+function wallAction({ spot, put, call, gex, breach }) {
+  const floor = put?.strike, ceiling = call?.strike
+  const caution = gex < 0 ? 'dealer gamma negative: walls less reliable' : null
+  if (breach === 'Above prior call') return { tone: 'broke', head: 'Broke above the prior ceiling',
+    text: 'Price cleared yesterday’s call wall. Old resistance can turn into support; avoid selling calls into the breakout.', caution }
+  if (breach === 'Below prior put') return { tone: 'broke', head: 'Broke below the prior floor',
+    text: 'Price fell through yesterday’s put wall. Old support can turn into resistance; wait for a new floor before selling puts.', caution }
+  if (floor == null || ceiling == null) return { tone: 'mid', head: 'Walls unavailable', text: '', caution }
+  const toFloor = (spot - floor) / spot, toCeiling = (ceiling - spot) / spot
+  const nearFloor = toFloor <= NEAR, nearCeiling = toCeiling <= NEAR
+  if (nearFloor && (!nearCeiling || toFloor <= toCeiling)) return { tone: 'floor', head: 'Near the floor',
+    text: `Sell puts ≤ ${money(floor)} (${fmt(100 * toFloor, 1)}% below), or add shares near it.`, caution }
+  if (nearCeiling) return { tone: 'ceiling', head: 'Near the ceiling',
+    text: `Sell calls ≥ ${money(ceiling)} (${fmt(100 * toCeiling, 1)}% above), or trim near it.`, caution }
+  return { tone: 'mid', head: 'Between the walls',
+    text: `No edge from the walls. Floor is ${fmt(100 * toFloor, 1)}% below and ceiling ${fmt(100 * toCeiling, 1)}% above.`, caution }
+}
+
+const compact = n => n >= 1e6 ? fmt(n / 1e6, 1) + 'M' : n >= 1e3 ? fmt(n / 1e3, 1) + 'k' : String(n)
+
+// When half of a wall's weight has expired; counted from today so a saved report stays honest.
+function wallLife(wall) {
+  if (!wall?.good_through) return null
+  const [y, m, d] = wall.good_through.split('-').map(Number)
+  const end = new Date(y, m - 1, d), today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return { left: Math.round((end - today) / 864e5), date: end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }
+}
+const lifeText = life => life.left <= 0 ? 'expires today' : `${life.left} day${life.left === 1 ? '' : 's'} · to ${life.date}`
+
+const WALL_KINDS = {
+  gamma: {
+    title: 'Options walls: what to do',
+    floor: 'put wall, the strike below price with the most put gamma (support)',
+    ceiling: 'call wall, the strike above price with the most call gamma (resistance)',
+  },
+  oi: {
+    title: 'Open-interest walls: what to do',
+    floor: 'the strike below price with the most open put contracts (support)',
+    ceiling: 'the strike above price with the most open call contracts (resistance)',
+  },
+}
+
+function WallChart({ market, kind = 'gamma' }) {
+  const { symbol, spot, gex } = market
+  const walls = kind === 'oi' ? market.oi : market
+  const copy = WALL_KINDS[kind]
+  if (kind === 'oi' && !walls) return <section className="op-walls">
+    <h3>{symbol} · {copy.title}</h3>
+    <p>Open-interest walls appear after the backend restarts and the option chains reload.</p>
+  </section>
+  const { put, call, breach } = walls || {}
+  if (put?.strike == null || call?.strike == null) return null
+  const floor = put.strike, ceiling = call.strike
+  const lo = Math.min(floor, spot), hi = Math.max(ceiling, spot)
+  const pad = (hi - lo) * 0.06 || spot * 0.01
+  const min = lo - pad, max = hi + pad
+  const pos = x => Math.min(100, Math.max(0, 100 * (x - min) / (max - min)))
+  const action = wallAction({ spot, put, call, gex, breach })
+  const broke = action.tone === 'broke'
+  const agree = kind === 'oi' && market.put?.strike === floor && market.call?.strike === ceiling ? 'Both walls match the gamma walls.'
+    : kind === 'oi' && market.put?.strike === floor ? 'Floor matches the gamma floor.'
+      : kind === 'oi' && market.call?.strike === ceiling ? 'Ceiling matches the gamma ceiling.' : null
+  const floorLife = wallLife(put), ceilingLife = wallLife(call)
+  const lives = [floorLife, ceilingLife].filter(Boolean)
+  const soonest = lives.length ? lives.reduce((a, b) => (b.left < a.left ? b : a)) : null
+  return <section className="op-walls">
+    <div className="op-head">
+      <h3>{symbol} · {copy.title}</h3>
+      {soonest && <span className="op-wall-life" title="Half of the contracts behind the sooner-dated wall expire by this date. Walls are recalculated after each close.">
+        Good for {soonest.left <= 0 ? 'today only' : `~${soonest.left} day${soonest.left === 1 ? '' : 's'}`} · through {soonest.date}
+      </span>}
+    </div>
+    <p className="op-walls-legend">
+      <span className="op-wl-floor">▮ floor</span> = {copy.floor} ·{' '}
+      <span className="op-wl-ceiling">▮ ceiling</span> = {copy.ceiling} ·{' '}
+      ● = price now (<span className="op-wl-broke">yellow</span> = broke through a prior wall) · shaded = within 3% of a wall
+    </p>
+    <div className="op-wall-row">
+      <span className="op-wall-name">{names[symbol] || symbol}<small>{symbol}</small></span>
+      <div className="op-wall-gauge">
+        <div className="op-wall-track" role="img"
+          aria-label={`${symbol} floor ${money(floor)}, now ${fmt(spot)}, ceiling ${money(ceiling)}`}>
+          <i className="op-wall-zone floor" style={{ left: pos(floor) + '%', width: (pos(Math.min(floor * (1 + NEAR), ceiling)) - pos(floor)) + '%' }} />
+          <i className="op-wall-zone ceiling" style={{ left: pos(Math.max(ceiling * (1 - NEAR), floor)) + '%', width: (pos(ceiling) - pos(Math.max(ceiling * (1 - NEAR), floor))) + '%' }} />
+          <i className="op-wall-tick floor" style={{ left: pos(floor) + '%' }} />
+          <i className="op-wall-tick ceiling" style={{ left: pos(ceiling) + '%' }} />
+          <i className={'op-wall-dot' + (broke ? ' broke' : '')} style={{ left: pos(spot) + '%' }} />
+        </div>
+        <div className="op-wall-labels">
+          <span className="op-wl-floor">floor {money(floor)}</span>
+          <span>now {money(spot)}</span>
+          <span className="op-wl-ceiling">ceiling {money(ceiling)}</span>
+        </div>
+        {lives.length > 0 && <div className="op-wall-labels op-wall-sub">
+          <span>{floorLife ? 'good for ' + lifeText(floorLife) : ''}</span>
+          <span>{ceilingLife ? 'good for ' + lifeText(ceilingLife) : ''}</span>
+        </div>}
+        {kind === 'oi' && <div className="op-wall-labels op-wall-sub">
+          <span>{compact(put.contracts)} puts · {put.share}%</span>
+          <span>{compact(call.contracts)} calls · {call.share}%</span>
+        </div>}
+      </div>
+      <div className={'op-wall-action ' + action.tone}>
+        <strong>{action.tone === 'ceiling' ? '←' : action.tone === 'broke' ? '!' : action.tone === 'mid' ? '↔' : '→'} {action.head}</strong>
+        {action.caution && <span className="op-wall-caution"> ({action.caution})</span>}
+        {action.text && <p>{action.text}</p>}
+        {agree && <small>{agree}</small>}
+      </div>
+    </div>
+    <small>“Good for” is the date by which half of the {kind === 'oi' ? 'open contracts' : 'gamma'} behind each wall expires; after that the wall is mostly gone. {kind === 'oi' ? 'Open interest counts every sampled expiration equally, so these walls usually last longer.' : 'Gamma is largest in the nearest expirations, so these walls are short-dated.'} Both are recalculated after each close.</small>
+    {kind === 'oi' && <small>Contracts are summed over the same sampled expirations and ±20% strike range as the gamma walls. Share is that strike’s portion of open contracts on its side of price.</small>}
+  </section>
+}
+
+const pct = (a, b) => b ? fmt(100 * a / b, 0) + '%' : '—'
+
+function WallAccuracy({ rows }) {
+  if (!rows?.length) return null
+  const pick = (horizon, side, kind) => rows.find(r => r.horizon === horizon && r.side === side && r.kind === kind)
+  const scored = Math.max(...rows.map(r => r.count))
+  const cell = r => <>
+    <td>{pct(r.held, r.count)}<small>{r.held} of {r.count}</small></td>
+    <td>{pct(r.tested_held, r.tested)}<small>{r.tested_held} of {r.tested}</small></td>
+    <td>{r.distance == null ? '—' : fmt(r.distance) + '%'}</td>
+  </>
+  const winner = (h, side) => {
+    const g = pick(h, side, 'gamma'), o = pick(h, side, 'oi')
+    if (!g?.tested || !o?.tested) return '—'
+    const a = g.tested_held / g.tested, b = o.tested_held / o.tested
+    return a === b ? 'Tie' : a > b ? 'Gamma' : 'Open interest'
+  }
+  return <section>
+    <div className="op-head"><h3>Which walls hold better · gamma vs open interest</h3>
+      <small>All four ETFs · {scored} wall readings scored</small></div>
+    {!scored ? <p>Scoring starts once a recorded close has a later session to check against. The open-interest walls are saved with each close, so the first results appear after the next trading session closes.</p>
+      : <div className="op-scroll"><table>
+        <thead><tr>
+          <th rowSpan={2}>Window</th><th rowSpan={2}>Wall</th>
+          <th colSpan={3} style={{ textAlign: 'center' }}>Gamma wall</th>
+          <th colSpan={3} style={{ textAlign: 'center' }}>Open-interest wall</th>
+          <th rowSpan={2}>Same strike</th><th rowSpan={2}>Held better when tested</th>
+        </tr><tr>
+          <th>Held</th><th>Held when tested</th><th>Avg distance</th>
+          <th>Held</th><th>Held when tested</th><th>Avg distance</th>
+        </tr></thead>
+        <tbody>{[1, 5].flatMap(h => ['floor', 'ceiling'].map(side => {
+          const g = pick(h, side, 'gamma'), o = pick(h, side, 'oi')
+          if (!g || !o) return null
+          return <tr key={h + side}>
+            <td>{h} session{h > 1 ? 's' : ''}</td><td>{side}</td>{cell(g)}{cell(o)}
+            <td>{pct(g.same, g.count)}</td><td>{winner(h, side)}</td>
+          </tr>
+        }))}</tbody>
+      </table></div>}
+    <small>Held: no close beyond the wall during the window. Tested: the day’s low (floor) or high (ceiling) came within 0.5% of the wall. “Held when tested” is the fairer comparison, because a wall far from price holds just by being far away. Treat results under about 30 tested readings as noise.</small>
+  </section>
+}
+
 function History({ market, history }) {
   const rows = history.map(r => ({ ...r, m: r.markets.find(m => m.symbol === market.symbol) })).filter(r => r.m)
   return <section>
@@ -178,6 +340,9 @@ function Report({ data }) {
       <GammaChart market={market} />
       <History market={market} history={history} />
     </div>
+    <WallChart market={market} />
+    <WallChart market={market} kind="oi" />
+    <WallAccuracy rows={data.wall_accuracy} />
     {!!data.accuracy.length && <section>
       <h3>SPY forecast accuracy</h3>
       {data.accuracy.map(s => <p key={s.horizon}><strong>{s.horizon} session{s.horizon > 1 ? 's' : ''} · </strong>
