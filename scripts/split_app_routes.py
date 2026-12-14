@@ -445,6 +445,10 @@ def plan(start, end, module):
         host.add(name)
         if any(t for _, t in loads[name]):
             problems.append(f"moved code reads app-owned {name!r} at import time")
+    if any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("globals", "locals", "vars")
+           and not n.args for n in ast.walk(moved_tree)):
+        problems.append("moved code calls globals()/vars(): after the move that is the route module, "
+                        "not app.py; read from the app module (vars(_app)) by hand first")
     rebinds = declared_globals & set(bindings) - moved_names
     if rebinds:
         problems.append(f"moved code rebinds app globals: {sorted(rebinds)}")
