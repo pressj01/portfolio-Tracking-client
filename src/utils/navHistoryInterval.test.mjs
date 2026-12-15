@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { navHistoryCallouts, navHistoryForWindow, resampleNavHistory, totalReturnGapLines, withLiveNavPoint } from './navHistoryInterval.js'
+import {
+  availableNavChartRanges,
+  effectiveNavChartRange,
+  navChartRangeWindow,
+  navHistoryCallouts,
+  navHistoryForWindow,
+  resampleNavHistory,
+  totalReturnGapLines,
+  withLiveNavPoint,
+} from './navHistoryInterval.js'
 
 const point = (date, value) => ({ date, value })
 const dates = points => points.map(item => item.date)
@@ -247,4 +256,37 @@ test('a custom range that ends in the past drops later points and renames Curren
     navHistoryCallouts(ranged, { latestName: 'End' }).map(callout => callout.label),
     ['High', 'End is the low'],
   )
+})
+
+test('chart ranges end today and start the same day months back', () => {
+  assert.deepEqual(navChartRangeWindow('ytd', '2026-12-15'), { start: '2026-01-01', end: '2026-12-15' })
+  assert.deepEqual(navChartRangeWindow('6m', '2026-12-15'), { start: '2026-06-15', end: '2026-12-15' })
+  assert.deepEqual(navChartRangeWindow('4y', '2026-12-15'), { start: '2022-12-15', end: '2026-12-15' })
+  assert.deepEqual(navChartRangeWindow('max', '2026-12-15'), { start: '2006-12-15', end: '2026-12-15' })
+  // A shorter month clamps to its last day.
+  assert.deepEqual(navChartRangeWindow('6m', '2026-08-31'), { start: '2026-02-28', end: '2026-08-31' })
+  assert.equal(navChartRangeWindow('7y', '2026-12-15'), null)
+})
+
+test('only ranges the recorded history reaches back to are offered', () => {
+  // Values from May 29: 6M (from June 15) is covered, YTD and 1Y are not.
+  assert.deepEqual(
+    availableNavChartRanges([point('2026-05-29', 1), point('2026-12-15', 2)], '2026-12-15'),
+    ['6m', 'max'],
+  )
+  // A first close a few days after the start still covers it.
+  assert.deepEqual(
+    availableNavChartRanges([point('2025-12-19', 1), point('2026-12-15', 2)], '2026-12-15'),
+    ['ytd', '6m', '1y', 'max'],
+  )
+  assert.deepEqual(
+    availableNavChartRanges([point('2021-03-01', 1)], '2026-12-15'),
+    ['ytd', '6m', '1y', '2y', '3y', '4y', '5y', 'max'],
+  )
+  assert.deepEqual(availableNavChartRanges([], '2026-12-15'), ['max'])
+})
+
+test('a picked range the history does not cover falls back to Max', () => {
+  assert.equal(effectiveNavChartRange('1y', ['6m', 'max']), 'max')
+  assert.equal(effectiveNavChartRange('6m', ['6m', 'max']), '6m')
 })

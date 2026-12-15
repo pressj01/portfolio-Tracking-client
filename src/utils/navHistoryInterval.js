@@ -170,6 +170,72 @@ export const navHistoryForWindow = (points = [], window = null) => {
   return [...(keepBaseline ? [baseline] : []), ...inside].map(item => item.point)
 }
 
+// The Portfolio Value chart's own range buttons. Each one is offered only when
+// the recorded history reaches back to its start, so a portfolio with seven
+// months of values sees YTD (in July) and 6M but not 1Y. Max is always offered
+// and shows every recorded value, up to 20 years.
+export const NAV_CHART_RANGES = [
+  { value: 'ytd', label: 'YTD', title: 'Values since January 1 of this year' },
+  { value: '6m', label: '6M', months: 6, title: 'Values from the last 6 months' },
+  { value: '1y', label: '1Y', months: 12, title: 'Values from the last year' },
+  { value: '2y', label: '2Y', months: 24, title: 'Values from the last 2 years' },
+  { value: '3y', label: '3Y', months: 36, title: 'Values from the last 3 years' },
+  { value: '4y', label: '4Y', months: 48, title: 'Values from the last 4 years' },
+  { value: '5y', label: '5Y', months: 60, title: 'Values from the last 5 years' },
+  { value: 'max', label: 'Max', months: 240, title: 'Every recorded value, up to 20 years' },
+]
+
+export const DEFAULT_NAV_CHART_RANGE = '1y'
+export const isNavChartRange = value => NAV_CHART_RANGES.some(range => range.value === value)
+
+// A range still counts as covered when the first value lands a few days after
+// its start: a YTD chart whose first close is January 2, or a 1Y chart whose
+// start fell on a weekend.
+const RANGE_START_GRACE_DAYS = 7
+
+const shiftMonths = (date, months) => {
+  const year = date.getUTCFullYear()
+  const month = date.getUTCMonth() - months
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(year, month, Math.min(date.getUTCDate(), lastDay)))
+}
+
+// { start, end } (ISO dates) for a chart range ending on `today` (YYYY-MM-DD).
+// The same day N months back, clamped to the end of a shorter month.
+export const navChartRangeWindow = (range, today) => {
+  const end = isoDateParts(today)
+  const option = NAV_CHART_RANGES.find(item => item.value === range)
+  if (!end || !option) return null
+  if (range === 'ytd') return { start: `${end.iso.slice(0, 4)}-01-01`, end: end.iso }
+  return { start: shiftMonths(end.date, option.months).toISOString().slice(0, 10), end: end.iso }
+}
+
+// The ranges the recorded history covers, in button order. Max is always
+// included; nothing else is without at least one recorded value.
+export const availableNavChartRanges = (points = [], today) => {
+  const first = points
+    .map(point => isoDateParts(point?.date)?.iso)
+    .filter(Boolean)
+    .sort()[0]
+  return NAV_CHART_RANGES
+    .filter((range) => {
+      if (range.value === 'max') return true
+      if (!first) return false
+      const window = navChartRangeWindow(range.value, today)
+      const latestStart = isoDateParts(window?.start)?.date
+      if (!latestStart) return false
+      latestStart.setUTCDate(latestStart.getUTCDate() + RANGE_START_GRACE_DAYS)
+      return first <= latestStart.toISOString().slice(0, 10)
+    })
+    .map(range => range.value)
+}
+
+// The range to draw: the one picked when the history covers it, otherwise
+// Max, which shows everything recorded so far.
+export const effectiveNavChartRange = (picked, available = []) => (
+  available.includes(picked) ? picked : 'max'
+)
+
 // The latest session's chart point shows the Dashboard account value, so the
 // chart's "Current" always matches Portfolio Value. That holds even over a
 // recorded close, which can differ when the card includes after-hours trades:

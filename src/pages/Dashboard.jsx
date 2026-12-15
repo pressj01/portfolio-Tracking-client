@@ -51,7 +51,6 @@ import {
   isCoverageMaterial,
   formatPerformanceDate,
   formatPerformanceRange,
-  performancePeriodWindow,
   readSharedPerformanceRange,
   todayInputValue,
 } from '../utils/performancePeriods'
@@ -68,8 +67,14 @@ import GradeBreakdownModal, { GradeButton } from '../components/GradeBreakdownMo
 import { CommonInfoPanel } from './CommonInfo'
 import { useTickerResearch } from '../context/TickerResearchContext'
 import {
+  DEFAULT_NAV_CHART_RANGE,
+  NAV_CHART_RANGES,
   NAV_HISTORY_INTERVALS,
+  availableNavChartRanges,
+  effectiveNavChartRange,
+  isNavChartRange,
   isNavHistoryInterval,
+  navChartRangeWindow,
   navHistoryCallouts,
   navHistoryForWindow,
   resampleNavHistory,
@@ -87,6 +92,7 @@ const SHORT_WINDOW_MIN_TRADING_DAYS = 15
 const OVERVIEW_RETURN_MODE_KEY = 'dashboard_overview_return_mode_v1'
 const NAV_RETURN_MODE_KEY = 'dashboard_nav_return_mode_v1'
 const NAV_HISTORY_INTERVAL_KEY = 'dashboard_nav_history_interval_v1'
+const NAV_CHART_RANGE_KEY = 'dashboard_nav_chart_range_v1'
 const NAV_TOTAL_RETURN_WARNING_HIDDEN_KEY = 'dashboard_nav_total_return_warning_hidden_v1'
 const IRR_EXCLUSIONS_KEY_PREFIX = 'dashboard_irr_exclusions_v1_'
 const validSp500 = value => value?.price != null && Number.isFinite(Number(value.price))
@@ -169,6 +175,23 @@ const persistTotalReturnWarningHidden = (hidden) => {
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(NAV_TOTAL_RETURN_WARNING_HIDDEN_KEY, hidden ? '1' : '0')
+  } catch {}
+}
+
+const readNavChartRange = () => {
+  if (typeof window === 'undefined') return DEFAULT_NAV_CHART_RANGE
+  try {
+    const range = window.localStorage.getItem(NAV_CHART_RANGE_KEY)
+    return isNavChartRange(range) ? range : DEFAULT_NAV_CHART_RANGE
+  } catch {
+    return DEFAULT_NAV_CHART_RANGE
+  }
+}
+
+const persistNavChartRange = (range) => {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(NAV_CHART_RANGE_KEY, range)
   } catch {}
 }
 
@@ -255,7 +278,7 @@ const isAtClosureRisk = (info) => ['watch', 'elevated', 'high'].includes(info?.t
 // current situation (e.g. the set of at-risk tickers or stale accounts). Most
 // warnings open until dismissed; especially verbose warnings can opt into a
 // compact initial state with `initiallyCollapsed`.
-function DismissibleBanner({ storageKey, signature, collapsedContent, initiallyCollapsed = false, children }) {
+function DismissibleBanner({ storageKey, signature, collapsedContent, initiallyCollapsed = false, expandToken = 0, children }) {
   const [dismissedSig, setDismissedSig] = useState(() => {
     if (typeof window === 'undefined') return initiallyCollapsed ? signature : null
     try {
@@ -270,6 +293,14 @@ function DismissibleBanner({ storageKey, signature, collapsedContent, initiallyC
     try { window.localStorage.setItem(storageKey, signature) } catch {}
     setDismissedSig(signature)
   }
+  // A caller asking to see the details (Needs attention) opens the banner.
+  const seenExpandToken = useRef(expandToken)
+  useEffect(() => {
+    if (!expandToken || expandToken === seenExpandToken.current) return
+    seenExpandToken.current = expandToken
+    try { window.localStorage.removeItem(storageKey) } catch {}
+    setDismissedSig(null)
+  }, [expandToken, storageKey])
   const show = () => {
     try { window.localStorage.removeItem(storageKey) } catch {}
     setDismissedSig(null)
@@ -671,7 +702,14 @@ function Glance({ label, value, tone }) {
 
 // Top of the Action Center, beside the chart. Hovering an item shows its full
 // detail; the link opens the page that fixes it.
-function AttentionPanel({ items, totalCount, loading }) {
+// Action Center items whose details are on this page rather than another one.
+const ATTENTION_IN_PAGE = {
+  'etf-closure-risk': { target: 'closure', label: 'Show closure details' },
+  'nav-erosion-high': { target: 'nav', label: 'Review NAV assessment' },
+}
+
+function AttentionPanel({ items, totalCount, loading, onShowInPage }) {
+  const [openId, setOpenId] = useState(null)
   return (
     <div className="card dash-attention">
       <div className="dash-side-head">
@@ -689,13 +727,37 @@ function AttentionPanel({ items, totalCount, loading }) {
           {items.map(item => {
             const title = convertMoneyText(item.title || '')
             const detail = convertMoneyText(item.detail || '')
+            const expanded = openId === item.id
+            const inPage = ATTENTION_IN_PAGE[item.id]
+            const route = item.route && item.route !== '/' ? item.route : null
             return (
-              <li key={item.id} className={`dash-attention-item is-${item.priority || 'info'}`}>
-                <NavLink to={item.route || '/action-center'} title={detail ? `${title}\n\n${detail}` : title}>
+              <li
+                key={item.id}
+                className={`dash-attention-item is-${item.priority || 'info'}${expanded ? ' is-open' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="dash-attention-toggle"
+                  aria-expanded={expanded}
+                  onClick={() => setOpenId(expanded ? null : item.id)}
+                >
                   <span className="dash-attention-dot" aria-hidden="true" />
                   <span className="dash-attention-title">{title}</span>
                   {detail && <span className="dash-attention-detail">{detail}</span>}
-                </NavLink>
+                </button>
+                {expanded && (inPage || route) && (
+                  <div className="dash-attention-actions">
+                    {inPage ? (
+                      <button type="button" className="btn btn-sm" onClick={() => onShowInPage(inPage.target)}>
+                        {inPage.label} ↓
+                      </button>
+                    ) : (
+                      <NavLink className="btn btn-sm" to={route}>
+                        {item.cta || 'Open'} →
+                      </NavLink>
+                    )}
+                  </div>
+                )}
               </li>
             )
           })}
@@ -1565,6 +1627,9 @@ export default function Dashboard() {
   const [lastPricesAt, setLastPricesAt] = useState(null)
   // Last 12 complete months of dividends against the 12 before.
   const [incomeTrend, setIncomeTrend] = useState(null)
+  // Bumped by Needs attention to open the closure-risk details below.
+  const [closureExpandToken, setClosureExpandToken] = useState(0)
+  const dashboardPageRef = useRef(null)
   // The toggle that flipped this was removed along with the old holdings table;
   // fixed at 'cur' is the behavior that toggle was already stuck at.
   const rvyMode = 'cur'
@@ -1581,6 +1646,7 @@ export default function Dashboard() {
   const [navReturnMode, setNavReturnMode] = useState(readNavReturnMode)
   const [totalReturnWarningHidden, setTotalReturnWarningHidden] = useState(readTotalReturnWarningHidden)
   const [navHistoryInterval, setNavHistoryInterval] = useState(readNavHistoryInterval)
+  const [navChartRange, setNavChartRange] = useState(readNavChartRange)
   const [navSnapping, setNavSnapping] = useState(false)
   const [navBackfilling, setNavBackfilling] = useState(false)
   const [navRepairing, setNavRepairing] = useState(false)
@@ -2521,17 +2587,30 @@ export default function Dashboard() {
   const liveNavDate = portfolioValue?.live_nav_date || null
   const liveAccountValue = portfolioValue?.account_value ?? null
   const totalReturnGaps = useMemo(() => totalReturnGapLines(navHistory), [navHistory])
-  // The chart follows the Shared Performance Date Range above it. All Market
-  // and Open G/L have no fixed start, so they show every recorded value.
+  // The chart has its own range buttons (YTD through 5Y, and Max up to 20
+  // years), separate from the Shared Performance Date Range. Only ranges the
+  // recorded history reaches back to are offered; a remembered pick the
+  // history does not cover (another account, say) shows Max instead.
+  const navHistoryWithLive = useMemo(
+    () => withLiveNavPoint(navHistory, { date: liveNavDate, value: liveAccountValue }),
+    [navHistory, liveNavDate, liveAccountValue],
+  )
+  const navChartToday = todayInputValue()
+  const navChartRanges = useMemo(
+    () => availableNavChartRanges(navHistoryWithLive, navChartToday),
+    [navHistoryWithLive, navChartToday],
+  )
+  const activeNavChartRange = effectiveNavChartRange(navChartRange, navChartRanges)
+  const navChartRangeLabel = NAV_CHART_RANGES.find(range => range.value === activeNavChartRange)?.label || ''
   const navChartWindow = useMemo(
-    () => performancePeriodWindow(gradePeriod, { start: gradeCustomStart, end: gradeCustomEnd }),
-    [gradePeriod, gradeCustomStart, gradeCustomEnd],
+    () => navChartRangeWindow(activeNavChartRange, navChartToday),
+    [activeNavChartRange, navChartToday],
   )
   const navChartPoints = useMemo(() => {
     const isTotalReturn = navReturnMode === 'total'
     const history = navHistoryForWindow(
-      withLiveNavPoint(navHistory, { date: liveNavDate, value: liveAccountValue }),
-      navChartWindow,
+      navHistoryWithLive,
+      navChartWindow && { ...navChartWindow, anchored: false },
     )
     return resampleNavHistory(history
       .map(r => ({
@@ -2542,8 +2621,8 @@ export default function Dashboard() {
         liveNote: navLiveNote(r),
       }))
       .filter(r => r.date && Number.isFinite(r.value)), navHistoryInterval)
-  }, [navHistory, liveNavDate, liveAccountValue, navReturnMode, navHistoryInterval, navChartWindow])
-  const navChartPeriodLabel = PERFORMANCE_PERIODS.find(option => option.key === gradePeriod)?.label || ''
+  }, [navHistoryWithLive, navReturnMode, navHistoryInterval, navChartWindow])
+  const sharedPeriodLabel = PERFORMANCE_PERIODS.find(option => option.key === gradePeriod)?.label || ''
 
   useEffect(() => {
     const el = navChartRef.current
@@ -2558,8 +2637,10 @@ export default function Dashboard() {
       .filter(Number.isFinite)
     const minDate = Math.min(...dateTimes)
     const maxDate = Math.max(...dateTimes)
+    // Just enough room at each end for the first and last markers, so the
+    // recorded values fill the width.
     const datePadding = dateTimes.length > 1
-      ? Math.max(24 * 60 * 60 * 1000, (maxDate - minDate) * 0.15)
+      ? Math.max(24 * 60 * 60 * 1000, (maxDate - minDate) * 0.02)
       : 24 * 60 * 60 * 1000
     const xRange = Number.isFinite(minDate) && Number.isFinite(maxDate)
       ? [
@@ -2607,11 +2688,7 @@ export default function Dashboard() {
       if (callout.role === 'current') return isDark ? '#7ecfff' : '#0369a1'
       return ct.title
     }
-    // A custom range that ends before today ends on its own last value, not on
-    // the current one.
-    const latestName = gradePeriod === 'custom' && navChartWindow && navChartWindow.end < todayInputValue()
-      ? 'End'
-      : 'Current'
+    const latestName = 'Current'
     const extremaAnnotations = (range = xRange, plotWidth = Math.max(160, chartWidth - 110)) => {
       const start = range ? dateTime(range[0]) : -Infinity
       const end = range ? dateTime(range[1]) : Infinity
@@ -2644,17 +2721,12 @@ export default function Dashboard() {
       xaxis.dtick = tickStepDays * oneDayMs
     }
     if (xRange) xaxis.range = xRange
-    // Name the shared range, and say so when the recorded history starts well
-    // after it: a 1Y view of five months of snapshots must not read as a year.
+    // Name the range. Only covered ranges are offered, so a 1Y view always
+    // spans a year; Max says it is everything recorded.
     const recordedRange = `${formatPerformanceDate(dates[0])} to ${formatPerformanceDate(dates[dates.length - 1])}`
-    const historyStartsLate = navChartWindow
-      && dateTime(dates[0]) - dateTime(navChartWindow.start) > 7 * oneDayMs
-    let chartRange = `${navChartPeriodLabel} · From ${recordedRange}`
-    if (isLifetimePerformancePeriod(gradePeriod)) {
-      chartRange = `Open G/L has no date range · All recorded values, from ${recordedRange}`
-    } else if (historyStartsLate) {
-      chartRange = `${navChartPeriodLabel} range starts ${formatPerformanceDate(navChartWindow.start)} · Recorded values from ${recordedRange}`
-    }
+    const chartRange = activeNavChartRange === 'max'
+      ? `All recorded values · ${recordedRange}`
+      : `${navChartRangeLabel} · ${recordedRange}`
     const layout = {
       template: ct.template,
       paper_bgcolor: ct.paper, plot_bgcolor: ct.plot,
@@ -2717,7 +2789,22 @@ export default function Dashboard() {
         // Plot cleanup should not affect dashboard rendering.
       }
     }
-  }, [navChartPoints, navChartWindow, navChartPeriodLabel, gradePeriod, navReturnMode, isDark])
+  }, [navChartPoints, activeNavChartRange, navChartRangeLabel, navReturnMode, isDark])
+
+  // Needs attention items whose details live in the Risk and grade section:
+  // open that section, expand the detail, and scroll to it.
+  // Looked up inside this page: Split View can mount the Dashboard twice.
+  const showInPage = useCallback((target) => {
+    const page = dashboardPageRef.current
+    const section = page?.querySelector('#dash-risk')
+    if (section && !section.open) section.open = true
+    if (target === 'closure') setClosureExpandToken(token => token + 1)
+    const id = target === 'closure' ? '#dash-closure-risk' : '#dash-nav-assessment'
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      const el = page?.querySelector(id) || section
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }))
+  }, [])
 
   const secondaryPeriodActive = !PRIMARY_PERIOD_KEYS.includes(gradePeriod)
   const pricesUpdatedLabel = lastPricesAt
@@ -2840,7 +2927,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="page dashboard">
+    <div className="page dashboard" ref={dashboardPageRef}>
       <TickerTape />
       <div className="dash-header">
         <div className="dash-header-title">
@@ -3020,7 +3107,7 @@ export default function Dashboard() {
         />
         <SummaryCard
           className="dashboard-headline-card"
-          label={isLifetimePerformancePeriod(gradePeriod) ? 'Lifetime Total G/L' : `Total Return · ${navChartPeriodLabel}`}
+          label={isLifetimePerformancePeriod(gradePeriod) ? 'Lifetime Total G/L' : `Total Return · ${sharedPeriodLabel}`}
           value={trackerPerformanceLoading ? 'Loading...' : trackerTotalReturnValue}
           color={gradeColor(fullTrackerTotalReturn)}
           sub={trackerPerformanceLoading
@@ -3062,8 +3149,35 @@ export default function Dashboard() {
             <h3 style={{ color: 'var(--accent-2)', margin: 0, fontSize: '1rem' }}>Portfolio Value Over Time</h3>
             <div
               role="group"
-              aria-label="Portfolio value chart interval"
+              aria-label="Portfolio value chart range"
+              className="dash-chart-ranges"
               style={{ display: 'flex', marginLeft: 'auto' }}
+            >
+              {NAV_CHART_RANGES.filter(option => navChartRanges.includes(option.value)).map((option, index, options) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`btn btn-sm${activeNavChartRange === option.value ? ' btn-active' : ''}`}
+                  style={{
+                    borderRadius: options.length === 1
+                      ? 4
+                      : index === 0 ? '4px 0 0 4px' : index === options.length - 1 ? '0 4px 4px 0' : 0,
+                  }}
+                  aria-pressed={activeNavChartRange === option.value}
+                  title={option.title}
+                  onClick={() => {
+                    setNavChartRange(option.value)
+                    persistNavChartRange(option.value)
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <div
+              role="group"
+              aria-label="Portfolio value chart interval"
+              style={{ display: 'flex' }}
             >
               {NAV_HISTORY_INTERVALS.map((option, index, options) => (
                 <button
@@ -3164,9 +3278,9 @@ export default function Dashboard() {
           )}
           {navHistory.length >= 1 && navChartPoints.length >= 1 ? <div ref={navChartRef} /> : navHistory.length >= 1 ? (
             <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '1rem 0' }}>
-              No values were recorded in the selected {navChartPeriodLabel} range
+              No values were recorded in the {navChartRangeLabel} range
               {navChartWindow ? ` (${formatPerformanceRange(navChartWindow.start, navChartWindow.end)})` : ''}.
-              Pick a different Shared Performance Date Range above to see the chart.
+              Pick a longer range above the chart.
             </p>
           ) : (
             <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '1rem 0' }}>
@@ -3280,6 +3394,7 @@ export default function Dashboard() {
         </div>
         <aside className="dash-side" aria-label="Needs attention, this week, and markets">
           <AttentionPanel
+            onShowInPage={showInPage}
             items={attentionItems}
             totalCount={actionCenter?.summary?.item_count || 0}
             loading={actionCenter == null}
@@ -3596,9 +3711,11 @@ export default function Dashboard() {
           const serious = atRisk.filter(h => h._closure.tier === 'high' || h._closure.tier === 'elevated')
           const watch = atRisk.filter(h => h._closure.tier === 'watch')
           return (
+            <div id="dash-closure-risk">
             <DismissibleBanner
               key={sig}
               storageKey={CLOSURE_DISMISS_KEY}
+              expandToken={closureExpandToken}
               signature={sig}
               initiallyCollapsed
               collapsedContent={
@@ -3650,9 +3767,12 @@ export default function Dashboard() {
                 not investment advice.
               </p>
             </DismissibleBanner>
+            </div>
           )
         })()}
-        <NavAssessmentPanel period={gradePeriod} start={gradeCustomStart} end={gradeCustomEnd} />
+        <div id="dash-nav-assessment">
+          <NavAssessmentPanel period={gradePeriod} start={gradeCustomStart} end={gradeCustomEnd} />
+        </div>
         {/* Grade Thresholds (collapsible) */}
         <details className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem' }}>
           <summary style={{ cursor: 'pointer', color: 'var(--accent-2)', fontWeight: 500 }}>Grade & Exposure Guide</summary>
