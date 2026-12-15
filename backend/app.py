@@ -11072,7 +11072,7 @@ def _fetch_refresh_dividend_snapshot(yf_ticker, preferred_freq=None):
 
     if not official_pay_date:
         try:
-            cal = yf_ticker.calendar
+            cal = yahoo_gateway.call(lambda: yf_ticker.calendar, fail_fast=True)
             pay_date = None
             if isinstance(cal, dict):
                 pay_date = cal.get("Dividend Date") or cal.get("Payment Date")
@@ -16194,7 +16194,7 @@ def _yf_div_pay_date(ticker):
     """Fetch next dividend pay date from yfinance. Returns date or None."""
     try:
         import yfinance as yf
-        cal = _yf_ticker(ticker).calendar
+        cal = yahoo_gateway.call(lambda: _yf_ticker(ticker).calendar, fail_fast=True)
         if not cal or not isinstance(cal, dict):
             return None
         d = cal.get("Dividend Date")

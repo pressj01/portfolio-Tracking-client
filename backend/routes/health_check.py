@@ -293,6 +293,7 @@ def data_health_api():
 
     markets = _market_sources(now_et) if full else []
     return jsonify(dict(headline=dh.headline(portfolio + markets + rows + (records if full else []), connections),
+                        yahoo_activity=_app.yahoo_gateway.feature_activity() if full else None,
                         portfolio=portfolio, markets=markets, sources=rows, connections=connections,
                         records=records, backup=backup, checked_at=time.strftime("%Y-%m-%d %H:%M")))
 

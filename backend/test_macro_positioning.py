@@ -106,6 +106,12 @@ class RouteTests(unittest.TestCase):
         frame = pd.DataFrame(dict(strike=[99, 101], impliedVolatility=[.2, .2], openInterest=[10, 20]))
         self.ticker.option_chain.return_value = SimpleNamespace(calls=frame, puts=frame)
 
+    def test_failed_automatic_close_waits_without_blocking_manual_refresh(self):
+        self.ticker.options = []
+        self.assertEqual(self.client.post(self.url, json={"collect": True}).status_code, 503)
+        self.assertTrue(self.client.post(self.url, json={"collect": True}).get_json()["skipped"])
+        self.assertEqual(self.client.post(self.url, json={"force": True}).status_code, 503)
+
     def test_close_recorded_once_and_offline_fallback(self):
         response = self.client.post(self.url, json={"collect": True}).get_json()
         self.assertTrue(response["recorded"])

@@ -8,6 +8,7 @@ import {
   readTickerTapeShown,
 } from '../utils/tickerTapePreference'
 import './TickerTape.css'
+import { marketPolling } from '../utils/marketPolling'
 
 // Prices refresh every two minutes while the window is visible. The scroll
 // keeps running: only the numbers inside it change.
@@ -79,8 +80,8 @@ function TickerTapeBanner() {
 
   useEffect(() => {
     const first = setTimeout(load, 0)
-    const timer = setInterval(() => { if (!document.hidden) load() }, REFRESH_MS)
-    return () => { clearTimeout(first); clearInterval(timer) }
+    const stop = marketPolling(load, REFRESH_MS)
+    return () => { clearTimeout(first); stop() }
   }, [load])
 
   // Group headings go wherever the group changes; tickers without a price are left off.

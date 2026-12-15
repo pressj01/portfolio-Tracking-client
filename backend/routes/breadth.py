@@ -300,6 +300,9 @@ def macro_breadth_holdings(fund):
     return jsonify(data)
 
 
+_final_attempt = {}
+
+
 @_route("/api/macro/breadth/collect", methods=["POST"])
 def macro_breadth_collect():
     """Daily collector for the backtest logs, polled by the app every 10 minutes.
@@ -340,8 +343,11 @@ def macro_breadth_collect():
         except Exception:
             _app.app.logger.warning("Breadth collector could not fetch put/call", exc_info=True)
 
-    if latest and not have_final and _breadth_lock.acquire(blocking=False):
+    retry_due = _final_attempt.get("session") != latest or time.monotonic() >= _final_attempt.get("retry_at", 0)
+    if (latest and not have_final and retry_due and not _app.yahoo_gateway.is_cooling_down()
+            and _breadth_lock.acquire(blocking=False)):
         try:
+            _final_attempt.update(session=latest, retry_at=time.monotonic() + 3600)
             etf, members, sectors, hy, cot_rows = _breadth_inputs(force=True)
             if etf["SPY"].dropna().index[-1].date() >= latest:
                 etf, members_t = etf.loc[:pd.Timestamp(latest)], members

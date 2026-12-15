@@ -49,6 +49,20 @@ class DataHealthApiTest(harness._Base):
         self.assertEqual(row["status"], "amber")
         self.assertIn("Behind", row["notes"])
 
+    def test_banner_request_is_visible_in_health_without_triggering_another_fetch(self):
+        import live_quote
+        import yahoo_gateway
+
+        with patch.dict(yahoo_gateway._activity, clear=True), \
+                patch.object(yahoo_gateway, "recall", return_value=None), \
+                patch.object(live_quote, "_yahoo_request", return_value={}) as fetch:
+            self.client.get("/api/ticker-tape?tickers=ABC,XYZ")
+            rows = self.report()["yahoo_activity"]["rows"]
+            fetch.assert_called_once()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["feature"], "Dashboard ticker banner")
+        self.assertEqual(rows[0]["attempts"], 1)
+
     def test_missing_quotes_and_failed_first_loads_are_visible(self):
         with patch.object(snapshot, "_quote_status", {"at": 100, "missing": ["ABC"]}), \
                 patch.object(fear_greed, "_cache", {"failed": True}), \

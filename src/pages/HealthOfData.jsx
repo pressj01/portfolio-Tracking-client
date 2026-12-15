@@ -77,6 +77,42 @@ function FeedTable({ rows, portfolio = false, macro = false }) {
   )
 }
 
+function YahooActivity({ activity }) {
+  if (!activity) return (
+    <section>
+      <h2>Yahoo requests by feature</h2>
+      <p>Restart the backend to start counting Yahoo requests.</p>
+    </section>
+  )
+  const total = activity.rows.reduce((sum, row) => sum + row.attempts, 0)
+  return (
+    <section>
+      <h2>Yahoo requests by feature · {total.toLocaleString()} attempts</h2>
+      <p>Since the backend started on {new Date(activity.since * 1000).toLocaleString()}.
+        Counts cover calls through the Yahoo gateway and Yahoo news feeds. Each batch counts once and retries count separately.
+        Cache hits and calls held during cooldown are excluded from attempts.</p>
+      {activity.rows.length > 0 && <div className="health-table yahoo-activity">
+        <table>
+          <thead><tr>
+            <th>Feature</th><th>Attempts</th><th>Rate limited</th><th>Held back</th><th>Last attempt</th>
+          </tr></thead>
+          <tbody>
+            {activity.rows.map(row => (
+              <tr key={row.feature}>
+                <th scope="row">{row.feature}</th>
+                <td>{row.attempts.toLocaleString()}</td>
+                <td className={row.throttled ? 'health-amber' : ''}>{row.throttled.toLocaleString()}</td>
+                <td>{row.blocked.toLocaleString()}</td>
+                <td>{row.last_attempt ? new Date(row.last_attempt * 1000).toLocaleString() : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>}
+    </section>
+  )
+}
+
 function HealthReport({ data, refresh, refreshing }) {
   const { currentProfileName } = useProfile()
   const [issuesOnly, setIssuesOnly] = useState(false)
@@ -129,6 +165,8 @@ function HealthReport({ data, refresh, refreshing }) {
           ))}
         </div>
       </section>}
+
+      {!issuesOnly && <YahooActivity activity={data.yahoo_activity} />}
 
       {shown(markets).length > 0 && <section>
         <h2>Markets &amp; news</h2>

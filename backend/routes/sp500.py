@@ -33,7 +33,12 @@ def sp500_performance():
         spy = _app._yf_ticker("^GSPC")
         today = datetime.now()
         year_start = datetime(today.year, 1, 1)
-        hist = spy.history(start=year_start - timedelta(days=5), end=today + timedelta(days=1))
+        def history():
+            return spy.history(start=year_start - timedelta(days=5), end=today + timedelta(days=1))
+
+        # HybridTicker only enters the gateway on its actual Yahoo fallback.
+        hist = (history() if isinstance(spy, _app.market_data_provider.HybridTicker)
+                else _app.yahoo_gateway.call(history, fail_fast=True))
         if hist.empty:
             return jsonify({"error": "No S&P 500 data available"}), 502
 

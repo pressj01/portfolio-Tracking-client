@@ -1033,6 +1033,12 @@ def api_iv_rank_collect():
 
     now_et = eastern_now()
     market_date = now_et.date()
+    # The automatic sweep can cover hundreds of tickers. Check each batch
+    # so a sweep started shortly before the close also stops at the bell.
+    if data.get("background") and (not _app._spx_market_open(now_et)
+                                   or _app.yahoo_gateway.is_cooling_down()):
+        return jsonify(skipped=True, done=True, remaining=[], collected=[], failed=[],
+                       observed_on=market_date.isoformat())
     if not is_nyse_trading_day(market_date):
         pending = (
             _app.pending_iv_collector_tickers(observed_on=market_date)
@@ -1063,9 +1069,8 @@ def _live_nav_date():
     return latest_session.isoformat()
 
 
-# The 10-minute poll suits the evening of the close, while Yahoo is still posting
-# bars. A catch-up can poll for a whole weekend, and one fund Yahoo has no bar for
-# would keep it re-running the full refresh that entire time.
+# A missing quote shouldn't trigger another full portfolio refresh on every
+# 10-minute poll, whether it is the evening of the close or a later catch-up.
 _CLOSE_CATCH_UP_RETRY_SEC = 60 * 60
 _close_catch_up_tried = {}
 
@@ -1104,10 +1109,10 @@ def api_nav_auto_capture():
     # table, and the page-load refresh that starts alongside this poll would put
     # after-hours prices there if it landed in between.
     with _app._market_refresh_lock:
-        return _capture_session_close(profile_id, market_date_str, catching_up)
+        return _capture_session_close(profile_id, market_date_str)
 
 
-def _capture_session_close(profile_id, market_date_str, catching_up):
+def _capture_session_close(profile_id, market_date_str):
     """Refresh to the regular close and stamp it. The caller holds the refresh lock."""
     conn = _app.get_connection()
     try:
@@ -1130,14 +1135,15 @@ def _capture_session_close(profile_id, market_date_str, catching_up):
 
     attempt_key = (profile_id, market_date_str)
     tried_at = _close_catch_up_tried.get(attempt_key)
-    if catching_up and tried_at is not None and time.monotonic() - tried_at < _CLOSE_CATCH_UP_RETRY_SEC:
+    if _app.yahoo_gateway.is_cooling_down():
+        return jsonify(captured=False, skipped=True, reason="Yahoo is cooling down.", nav_date=market_date_str)
+    if tried_at is not None and time.monotonic() - tried_at < _CLOSE_CATCH_UP_RETRY_SEC:
         return jsonify({
             "captured": False,
             "skipped": True,
             "reason": f"The {market_date_str} close was just tried; retrying within the hour.",
             "nav_date": market_date_str,
         })
-    _close_catch_up_tried[attempt_key] = time.monotonic()
 
     # Pull the settled closing prices before snapshotting, so 'close' matches
     # "refresh, then Record NAV" exactly rather than reusing a stale intraday
@@ -1149,6 +1155,7 @@ def _capture_session_close(profile_id, market_date_str, catching_up):
     try:
         refresh_response = _app.refresh_market_data()
     except Exception as exc:  # noqa: BLE001 - never let a refresh hiccup 500 the poll
+        _close_catch_up_tried[attempt_key] = time.monotonic()
         return jsonify({
             "captured": False,
             "skipped": True,
@@ -1164,6 +1171,7 @@ def _capture_session_close(profile_id, market_date_str, catching_up):
         except Exception:
             refresh_payload = {}
     if status_code >= 400:
+        _close_catch_up_tried[attempt_key] = time.monotonic()
         detail = (refresh_payload or {}).get("error") or f"HTTP {status_code}"
         return jsonify({
             "captured": False,
@@ -1172,6 +1180,7 @@ def _capture_session_close(profile_id, market_date_str, catching_up):
             "nav_date": market_date_str,
         })
     if not _refresh_payload_complete_for_close(refresh_payload):
+        _close_catch_up_tried[attempt_key] = time.monotonic()
         failures = list(refresh_payload.get("price_failures") or [])
         failures += sorted(refresh_payload.get("price_stale") or {})
         shown = ", ".join(failures[:8])

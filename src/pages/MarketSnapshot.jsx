@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { marketPolling } from '../utils/marketPolling'
 import { NavLink } from 'react-router-dom'
 import { useProfileFetch } from '../context/ProfileContext'
 import FullChartModal from '../components/FullChartModal'
@@ -160,7 +161,6 @@ export default function MarketSnapshot() {
   const [loading, setLoading] = useState(false)
   const [updated, setUpdated] = useState(null)
   const [chart, setChart] = useState(null)
-  const timer = useRef(null)
 
   const load = useCallback(async (force = false) => {
     setLoading(true)
@@ -180,12 +180,10 @@ export default function MarketSnapshot() {
 
   useEffect(() => { load() }, [load])
 
-  // Refresh every minute while the market is open, every five minutes otherwise; not while the window is hidden.
+  // Respect the provider's holiday and early-close state as well as the local clock.
   useEffect(() => {
     const every = data?.market_open ? OPEN_REFRESH_MS : CLOSED_REFRESH_MS
-    clearInterval(timer.current)
-    timer.current = setInterval(() => { if (!document.hidden) load() }, every)
-    return () => clearInterval(timer.current)
+    return marketPolling(load, every)
   }, [data?.market_open, load])
 
   const groups = data?.groups || []

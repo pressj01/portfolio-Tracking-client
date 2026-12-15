@@ -151,6 +151,12 @@ def macro_positioning():
                              (session.isoformat(),)).fetchone()
         if collect and (not final or saved):
             return jsonify(skipped=True)
+        if collect:
+            if yahoo_gateway.is_cooling_down():
+                return jsonify(skipped=True)
+            if _cache.get("attempt_session") == session and time.monotonic() < _cache["retry_at"]:
+                return jsonify(skipped=True)
+            _cache.update(attempt_session=session, retry_at=time.monotonic() + 3600)
         key = (session, final, now.date())
         if (_cache.get("key") == key and _cache["until"] > time.monotonic()
                 and body.get("force") is not True):

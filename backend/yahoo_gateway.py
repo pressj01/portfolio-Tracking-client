@@ -366,6 +366,50 @@ def _sleep_backoff(attempt, retry_after, budget_left):
     return delay
 
 
+_FEATURES = {
+    "/api/ticker-tape": "Dashboard ticker banner",
+    "/api/sp500-performance": "Dashboard S&P 500",
+    "/api/nav/auto-capture": "Closing NAV capture",
+    "/api/refresh": "Prices and dividends",
+    "/api/iv-rank/collect": "IV Rank collector",
+    "/api/macro/breadth/collect": "Breadth collector",
+    "/api/macro/positioning": "Options positioning",
+    "/api/portfolio-summary/data": "Portfolio grades",
+    "/api/market-snapshot": "Market Snapshot",
+}
+_activity_lock = threading.Lock()
+_activity = {}
+_activity_since = time.time()
+
+
+def _feature():
+    from flask import has_request_context, request
+    if not has_request_context() or not request.url_rule:
+        return "Background and other workers"
+    # Use registered paths only. Never store query strings or ticker values.
+    route = request.url_rule.rule
+    if route == "/api/market-snapshot" and request.args.get("source") == "news":
+        return "Financial News quotes"
+    if route == "/api/refresh" and request.args.get("source") == "dashboard":
+        return "Dashboard price refresh"
+    return _FEATURES.get(route) or request.endpoint.replace("_", " ").capitalize()
+
+
+def count_activity(feature, event):
+    with _activity_lock:
+        row = _activity.setdefault(feature, dict(feature=feature, attempts=0, throttled=0, blocked=0))
+        row[event] += 1
+        if event == "attempts":
+            row["last_attempt"] = time.time()
+
+
+def feature_activity():
+    """Session totals survive a manual breaker reset. Return a detached snapshot."""
+    with _activity_lock:
+        rows = [row.copy() for row in _activity.values()]
+    return dict(since=_activity_since, rows=sorted(rows, key=lambda r: (-r["attempts"], r["feature"])))
+
+
 def call(fn, *, lock=None, attempts=None, fail_fast=False):
     """Run one Yahoo-touching callable under the breaker and backoff policy.
 
@@ -377,8 +421,10 @@ def call(fn, *, lock=None, attempts=None, fail_fast=False):
     re-raised once retries are exhausted, so existing ``except Exception``
     handlers keep behaving as they do today.
     """
+    feature = _feature()
     allowed, retry_after = _admit()
     if not allowed:
+        count_activity(feature, "blocked")
         raise YahooCooldown(retry_after)
 
     limit = 1 if fail_fast else max(1, int(attempts if attempts is not None else MAX_ATTEMPTS))
@@ -387,6 +433,7 @@ def call(fn, *, lock=None, attempts=None, fail_fast=False):
 
     for attempt in range(limit):
         try:
+            count_activity(feature, "attempts")
             if lock is not None:
                 with lock:
                     result = fn()
@@ -398,6 +445,7 @@ def call(fn, *, lock=None, attempts=None, fail_fast=False):
             last_exc = exc
             hinted = None
             if is_rate_limited(exc):
+                count_activity(feature, "throttled")
                 hinted = retry_after_seconds(exc)
                 cooldown = note_rate_limit(hinted)
                 if cooldown:

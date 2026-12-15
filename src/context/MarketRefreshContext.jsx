@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useProfile, useProfileFetch } from './ProfileContext'
 import { clearAllDashboardCache } from '../utils/dashboardCache'
+import { regularHours } from '../utils/marketPolling'
 
 const MarketRefreshContext = createContext(null)
 
@@ -36,7 +37,8 @@ export default function MarketRefreshProvider({ children }) {
     }
 
     const request = options.profileFetch ?? pf
-    const promise = request('/api/refresh', { method: 'POST' })
+    const path = options.source === 'dashboard' ? '/api/refresh?source=dashboard' : '/api/refresh'
+    const promise = request(path, { method: 'POST' })
       .then(parseJsonResponse)
       .then(data => {
         setLastResult(data)
@@ -118,15 +120,15 @@ export default function MarketRefreshProvider({ children }) {
     let running = false
     const controller = new AbortController()
     const collect = async () => {
-      if (cancelled || running) return
+      if (cancelled || running || !regularHours()) return
       running = true
       let remaining = null
       try {
-        while (!cancelled) {
-          const options = { method: 'POST', signal: controller.signal }
-          if (remaining) {
-            options.headers = { 'Content-Type': 'application/json' }
-            options.body = JSON.stringify({ tickers: remaining })
+        while (!cancelled && regularHours()) {
+          const options = {
+            method: 'POST', signal: controller.signal,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tickers: remaining, background: true }),
           }
           const res = await pf('/api/iv-rank/collect', options)
           const data = res.ok ? await res.json() : null

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { API_BASE } from '../config'
+import { marketPolling } from '../utils/marketPolling'
 import { NavLink } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useMarketRefresh } from '../context/MarketRefreshContext'
@@ -1359,8 +1360,7 @@ export default function Dashboard() {
         })
         .catch(() => {})
     fetchSp500()
-    const interval = setInterval(fetchSp500, 60000)
-    return () => clearInterval(interval)
+    return marketPolling(fetchSp500, 60000)
   }, [])
 
   useEffect(() => {
@@ -1573,7 +1573,7 @@ export default function Dashboard() {
           // the 1Y request was still running and both came back holding 1Y
           // prices, so the cards never recalculated for the period you clicked.
           setRefreshStatus('Updating prices & dividends...')
-          runMarketRefresh({ statusMessage: 'Updating prices & dividends...' })
+          runMarketRefresh({ source: 'dashboard', statusMessage: 'Updating prices & dividends...' })
             .then(r => {
               if (stale) return
               setRefreshStatus(r.message)

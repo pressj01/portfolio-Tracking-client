@@ -85,6 +85,9 @@
   padding: .7rem .9rem;
   align-items: baseline;
 }
+.yahoo-activity table { table-layout: auto; min-width: 40rem; font-variant-numeric: tabular-nums; }
+.yahoo-activity table th { width: auto; }
+.yahoo-activity :is(td, th):not(:first-child) { text-align: right; }
 @container (max-width: 65rem) {
   .health-table table, .health-table tbody { display: block; }
   .health-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -104,6 +107,12 @@
   .health-page section:first-of-type .health-table td:nth-child(5)::before { content: 'Last check · '; }
   .health-table td:nth-child(5) small { display: inline; margin-left: .5rem; }
   .health-summary label { margin-left: 0; }
+  .yahoo-activity table { min-width: 0; }
+  .yahoo-activity td::before { color: var(--text-muted); }
+  .yahoo-activity tbody tr td:nth-child(2)::before { content: 'Attempts · '; }
+  .yahoo-activity tbody tr td:nth-child(3)::before { content: 'Rate limited · '; }
+  .yahoo-activity tbody tr td:nth-child(4)::before { content: 'Held back · '; }
+  .yahoo-activity tbody tr td:nth-child(5)::before { content: 'Last attempt · '; }
 }
 @container (max-width: 23rem) {
   .health-table tbody tr, .health-list > div { grid-template-columns: 1fr; }

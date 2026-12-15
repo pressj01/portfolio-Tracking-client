@@ -32,6 +32,7 @@ import requests
 from flask import jsonify, request
 
 from config import get_connection
+import yahoo_gateway
 
 # (id, short code shown in the feed, full name, url, topic)
 GENERAL_FEEDS = [
@@ -262,7 +263,11 @@ def fetch_feed(source, ttl, force=False):
         if age < ttl and not (force and age >= MIN_FORCE_GAP_SEC):
             return entry["items"], {"ok": True, "stale": False, "fetched_at": entry["at"]}
     try:
+        if source.get("ticker"):
+            yahoo_gateway.count_activity("Financial News headlines", "attempts")
         resp = requests.get(source["url"], headers=_HEADERS, timeout=FETCH_TIMEOUT_SEC)
+        if source.get("ticker") and resp.status_code == 429:
+            yahoo_gateway.count_activity("Financial News headlines", "throttled")
         resp.raise_for_status()
         items = parse_feed(resp.content, source)
     except Exception as exc:  # network, HTTP or XML errors all mean "no fresh items"

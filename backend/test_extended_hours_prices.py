@@ -459,6 +459,12 @@ class RefreshWithExtendedHoursTest(_Base):
 
 
 class OfficialCloseProtectionTest(_Base):
+    def setUp(self):
+        super().setUp()
+        patcher = patch.dict(app_module._close_catch_up_tried, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _add_nav(self, source):
         today = datetime.date.today().isoformat()
         conn = self._get_connection()

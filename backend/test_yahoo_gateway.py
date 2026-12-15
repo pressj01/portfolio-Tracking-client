@@ -73,6 +73,31 @@ class RateLimitDetectionTest(unittest.TestCase):
 
 
 class BackoffTest(unittest.TestCase):
+    def test_activity_by_route_counts_retries_but_not_cache_hits_or_blocked_calls(self):
+        from flask import Flask
+        app = Flask(__name__)
+        app.add_url_rule("/api/ticker-tape", "tape", lambda: "")
+        app.add_url_rule("/api/iv-rank/collect", "iv", lambda: "")
+        with patch.dict(gw._activity, clear=True), patch.object(gw, "_sleep_backoff", return_value=0):
+            with app.test_request_context("/api/ticker-tape?tickers=PRIVATE"):
+                with patch.object(gw, "recall", return_value={"price": 1}):
+                    gw.fetch("quote", "ABC", lambda: None, ttl=60)
+                with patch.object(gw, "BREAKER_THRESHOLD", 3):
+                    calls = iter([False, True])
+
+                    def fetch():
+                        if not next(calls):
+                            raise _Throttled()
+                        return 1
+
+                    gw.call(fetch, attempts=2)
+            with app.test_request_context("/api/iv-rank/collect"), patch.object(gw, "_admit", return_value=(False, 60)):
+                with self.assertRaises(gw.YahooCooldown):
+                    gw.call(lambda: None)
+            tape, iv = gw.feature_activity()["rows"]
+            self.assertEqual((tape["feature"], tape["attempts"], tape["throttled"]), ("Dashboard ticker banner", 2, 1))
+            self.assertEqual((iv["feature"], iv["attempts"], iv["blocked"]), ("IV Rank collector", 0, 1))
+
     def setUp(self):
         gw.reset_breaker()
         self.addCleanup(gw.reset_breaker)

@@ -119,6 +119,11 @@ class SnapshotSourceTest(unittest.TestCase):
 
 
 class PartialRefreshCloseGateTest(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.dict(app_module._close_catch_up_tried, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_payload_with_failures_is_not_complete(self):
         self.assertFalse(app_module._refresh_payload_complete_for_close({
             "price_failures": ["DRMY"],
@@ -284,10 +289,12 @@ class MissedCloseCatchUpTest(unittest.TestCase):
         _, refresh, _ = self._capture(saturday, monotonic=1001.0, profile_id=6)
         refresh.assert_called_once()
 
-    def test_the_evening_of_the_close_keeps_its_ten_minute_retries(self):
+    def test_incomplete_evening_capture_also_waits_an_hour(self):
         evening = datetime(2026, 10, 30, 16, 30, tzinfo=self.EDT)
         self._capture(evening, self.INCOMPLETE, monotonic=1000.0)
         _, refresh, _ = self._capture(evening, self.INCOMPLETE, monotonic=1000.0 + 600)
+        refresh.assert_not_called()
+        _, refresh, _ = self._capture(evening, monotonic=1000.0 + 3600)
         refresh.assert_called_once()
 
 

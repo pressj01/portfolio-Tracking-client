@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import { useProfileFetch } from '../context/ProfileContext'
 import FullChartModal from '../components/FullChartModal'
 import './FinancialNews.css'
+import { marketPolling } from '../utils/marketPolling'
 
 // Your Financial News: a dense, keyboard-driven headline terminal.
 // Headlines come from /api/financial-news (backend/financial_news.py), which
@@ -204,7 +205,7 @@ export default function FinancialNews() {
 
   const loadTape = useCallback(async () => {
     try {
-      const res = await pf('/api/market-snapshot')
+      const res = await pf('/api/market-snapshot?source=news')
       const body = await res.json()
       if (res.ok && !body.error) setSnapshot(body)
     } catch {
@@ -215,14 +216,8 @@ export default function FinancialNews() {
   useEffect(() => { load() }, [load])
   useEffect(() => { loadTape() }, [loadTape])
 
-  useEffect(() => {
-    const t = setInterval(() => { if (!document.hidden) load() }, NEWS_REFRESH_MS)
-    return () => clearInterval(t)
-  }, [load])
-  useEffect(() => {
-    const t = setInterval(() => { if (!document.hidden) loadTape() }, TAPE_REFRESH_MS)
-    return () => clearInterval(t)
-  }, [loadTape])
+  useEffect(() => marketPolling(load, NEWS_REFRESH_MS), [load])
+  useEffect(() => marketPolling(loadTape, TAPE_REFRESH_MS), [loadTape])
   // Keeps "12 min ago" and today/yesterday stamps current between refreshes.
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30 * 1000)
@@ -463,7 +458,7 @@ export default function FinancialNews() {
               </ul>
               <p className="fn-footnote">
                 Headlines link to each publisher&apos;s own site; summaries are the feed&apos;s own. Your 25 largest holdings and first 15
-                watchlist tickers each get a Yahoo Finance feed. New headlines flash when they arrive; the page checks every 2 minutes.
+                watchlist tickers each get a Yahoo Finance feed. New headlines flash when they arrive. Checks slow from every 2 minutes to every 16 minutes outside regular hours.
                 {data?.generated_at && ` Updated ${ago(Date.parse(data.generated_at) / 1000, now)}.`} Not financial advice.
               </p>
             </section>

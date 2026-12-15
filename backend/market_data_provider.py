@@ -765,7 +765,8 @@ class HybridTicker:
             allowed = dict(_kwargs)
             for key in ("group_by", "progress", "threads"):
                 allowed.pop(key, None)
-            return self._yahoo.history(**allowed)
+            import yahoo_gateway
+            return yahoo_gateway.call(lambda: self._yahoo.history(**allowed), fail_fast=True)
 
         return download([self.ticker], yahoo_fetch=yahoo_fetch, **kwargs)
 
