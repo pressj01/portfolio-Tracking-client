@@ -82,6 +82,7 @@ import { AccountAlphaCard, BenchmarkBetaCard, SummaryCard } from './dashboard/Su
 import UpcomingDividends, { loadDashboardWeek } from './dashboard/UpcomingDividends'
 import { DashSection, Glance } from './dashboard/DashSection'
 import IncomeTrendCard from './dashboard/IncomeTrendCard'
+import { expenseCoverage as expenseCoverageFor } from './dashboard/expenseCoverage'
 import { AttentionPanel, MarketGlance, WeekGlance } from './dashboard/SidePanels'
 import PortfolioOverview, {
   OVERVIEW_SUB_ALL,
@@ -1426,10 +1427,7 @@ export default function Dashboard() {
 
   // Income against spending, when a Cash Flow plan has expenses. Both sides are
   // monthly and before tax, so the line reads the same as the card above it.
-  const averageMonthlyExpenses = Number(cashFlowSummary?.normalized_monthly_expenses)
-  const expenseCoverage = Number.isFinite(averageMonthlyExpenses) && averageMonthlyExpenses > 0 && totals.monthlyIncome > 0
-    ? { expenses: averageMonthlyExpenses, pct: (totals.monthlyIncome / averageMonthlyExpenses) * 100 }
-    : null
+  const expenseCoverage = expenseCoverageFor(cashFlowSummary, totals.monthlyIncome)
 
   const concentration = useMemo(() => {
     const total = enrichedHoldings.reduce((sum, h) => sum + (Number(h.current_value) || 0), 0)
