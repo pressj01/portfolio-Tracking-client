@@ -24,6 +24,17 @@ def _route(rule, **options):
 
 # ── Income Summary ────────────────────────────────────────────────────────────
 
+@_route("/api/income-trend", methods=["GET"])
+def income_trend():
+    """Last 12 complete months of dividends against the 12 before, by month."""
+    is_agg, pids = _app.get_profile_filter()
+    conn = _app.get_connection()
+    try:
+        return jsonify(_app._income_trend(conn, is_agg, pids))
+    finally:
+        conn.close()
+
+
 @_route("/api/income-summary", methods=["GET"])
 def income_summary():
     """Compute current month and YTD income from payout tables + estimates."""

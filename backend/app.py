@@ -15308,6 +15308,151 @@ def _ttm_dividend_income_by_held_ticker(conn, is_aggregate, profile_ids, today=N
     }
 
 
+INCOME_TREND_COVERAGE_GRACE_DAYS = 45
+
+
+def _month_start(value):
+    return datetime.date(value.year, value.month, 1)
+
+
+def _add_months(value, months):
+    index = value.year * 12 + (value.month - 1) + months
+    return datetime.date(index // 12, index % 12 + 1, 1)
+
+
+def _income_trend(conn, is_aggregate, profile_ids, today=None):
+    """Dividends received in the last 12 complete months against the 12 before.
+
+    Months are whole calendar months ending with last month, so each month is
+    compared with the same month a year earlier and a part-month never counts.
+
+    Only accounts whose imported history reaches back to the start of the
+    earlier year are compared. An account imported part-way through would
+    otherwise read as income growth. Those accounts are listed in
+    ``excluded_accounts`` with the date their history starts.
+
+    Recorded broker cash is used up to the end of each account's imported
+    history. After it, the refresh estimates the app writes for payments past
+    their pay date fill the gap until the next import, and are reported
+    separately as ``estimated``. Owner reads its linked accounts and an
+    aggregate its members (_income_payment_profile_ids).
+    """
+    today = today or datetime.date.today()
+    current_end_month = _add_months(_month_start(today), -1)
+    current_start = _add_months(current_end_month, -11)
+    prior_start = _add_months(current_start, -12)
+    window_end = _add_months(current_end_month, 1) - datetime.timedelta(days=1)
+    month_keys = [_add_months(prior_start, i).strftime("%Y-%m") for i in range(24)]
+    first_key = prior_start.isoformat()
+    last_key = window_end.isoformat()
+    grace_until = prior_start + datetime.timedelta(days=INCOME_TREND_COVERAGE_GRACE_DAYS)
+
+    recorded = {key: 0.0 for key in month_keys}
+    estimated = {key: 0.0 for key in month_keys}
+    compared = []
+    excluded = []
+    for account_id in _income_payment_profile_ids(conn, is_aggregate, profile_ids):
+        has_rows = conn.execute(
+            """SELECT 1 FROM dividend_payments
+               WHERE profile_id = ?
+                 AND SUBSTR(payment_date, 1, 10) BETWEEN ? AND ?
+               LIMIT 1""",
+            (account_id, first_key, last_key),
+        ).fetchone()
+        if not has_rows:
+            continue
+        name_row = conn.execute("SELECT name FROM profiles WHERE id = ?", (account_id,)).fetchone()
+        name = (name_row["name"] if name_row else None) or f"Account {account_id}"
+        reach = conn.execute(
+            """SELECT MIN(SUBSTR(COALESCE(coverage_start_date, payment_date), 1, 10)) AS first_covered,
+                      MAX(SUBSTR(COALESCE(coverage_end_date, payment_date), 1, 10)) AS last_covered
+               FROM dividend_payments
+               WHERE profile_id = ?
+                 AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'
+                 AND LOWER(COALESCE(source, '')) != 'projection'""",
+            (account_id,),
+        ).fetchone()
+        first_covered = _date_from_value(reach["first_covered"]) if reach else None
+        last_covered = _date_from_value(reach["last_covered"]) if reach else None
+        if first_covered is None or first_covered > grace_until:
+            excluded.append({
+                "profile_id": account_id,
+                "name": name,
+                "history_starts": first_covered.isoformat() if first_covered else None,
+            })
+            continue
+        compared.append(account_id)
+        for row in conn.execute(
+            """SELECT SUBSTR(payment_date, 1, 7) AS month, SUM(amount) AS amount
+               FROM dividend_payments
+               WHERE profile_id = ?
+                 AND SUBSTR(payment_date, 1, 10) BETWEEN ? AND ?
+                 AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'
+                 AND LOWER(COALESCE(source, '')) != 'projection'
+               GROUP BY SUBSTR(payment_date, 1, 7)""",
+            (account_id, first_key, last_key),
+        ).fetchall():
+            if row["month"] in recorded:
+                recorded[row["month"]] += _num_or_zero(row["amount"])
+        # Payments after the last import, until the broker file catches up.
+        gap_from = (last_covered or first_covered).isoformat()
+        for row in conn.execute(
+            """SELECT SUBSTR(payment_date, 1, 7) AS month, SUM(amount) AS amount
+               FROM dividend_payments
+               WHERE profile_id = ?
+                 AND LOWER(COALESCE(source, '')) = 'refresh_estimate'
+                 AND SUBSTR(payment_date, 1, 10) > ?
+                 AND SUBSTR(payment_date, 1, 10) BETWEEN ? AND ?
+               GROUP BY SUBSTR(payment_date, 1, 7)""",
+            (account_id, gap_from, first_key, last_key),
+        ).fetchall():
+            if row["month"] in estimated:
+                estimated[row["month"]] += _num_or_zero(row["amount"])
+
+    months = []
+    for i in range(12):
+        prior_key, current_key = month_keys[i], month_keys[i + 12]
+        months.append({
+            "month": current_key,
+            "prior_month": prior_key,
+            "current": round(recorded[current_key] + estimated[current_key], 2),
+            "current_estimated": round(estimated[current_key], 2),
+            "prior": round(recorded[prior_key] + estimated[prior_key], 2),
+            "prior_estimated": round(estimated[prior_key], 2),
+        })
+    current_total = round(sum(m["current"] for m in months), 2)
+    prior_total = round(sum(m["prior"] for m in months), 2)
+    estimated_total = round(sum(m["current_estimated"] + m["prior_estimated"] for m in months), 2)
+    reason = None
+    if not compared:
+        reason = (
+            "No account has imported dividend history reaching back to "
+            f"{prior_start.isoformat()}, so there is no full prior year to compare."
+            if excluded else
+            "No dividend payments are recorded for these 24 months."
+        )
+    elif prior_total <= 0:
+        reason = "No dividends are recorded for the earlier 12 months."
+    available = reason is None
+    change = round(current_total - prior_total, 2) if available else None
+    return {
+        "available": available,
+        "reason": reason,
+        "current_start": current_start.isoformat(),
+        "current_end": window_end.isoformat(),
+        "prior_start": prior_start.isoformat(),
+        "prior_end": (current_start - datetime.timedelta(days=1)).isoformat(),
+        "current_total": current_total,
+        "prior_total": prior_total,
+        "change": change,
+        "change_pct": round(change / prior_total, 6) if available else None,
+        "estimated_total": estimated_total,
+        "accounts_compared": len(compared),
+        "excluded_accounts": excluded,
+        "months": months,
+    }
+
+
 def _portfolio_ytd_dividend_income(conn, is_aggregate, profile_ids, today=None):
     """Year-to-date dividend cash for the Dashboard and Dividend Analysis.
 
