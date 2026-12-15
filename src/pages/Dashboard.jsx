@@ -8,7 +8,7 @@ import { useTheme } from '../context/ThemeContext'
 import { chartTheme } from '../utils/chartTheme'
 import { prorateAnnualYield, returnVsYield } from '../utils/returnVsYield'
 import { readDashboardCache, writeDashboardCache, dashboardCacheKey as buildDashboardCacheKey } from '../utils/dashboardCache'
-import { formatMoney } from '../utils/money'
+import { convertMoneyText, formatMoney } from '../utils/money'
 import { distributionsSinceImportLine, distributionsSinceImportTitle } from '../utils/distributionsSinceImport'
 import { currentMonthCalendarTotals, forwardIncomeTotals } from '../utils/forwardIncome'
 import {
@@ -23,6 +23,7 @@ import {
   writeStoredJson,
 } from '../utils/categoryHierarchy'
 import {
+  calendarPaymentIncome,
   isoDate,
   monthKeysForWeek,
   buildWeekCells,
@@ -87,7 +88,6 @@ const OVERVIEW_RETURN_MODE_KEY = 'dashboard_overview_return_mode_v1'
 const NAV_RETURN_MODE_KEY = 'dashboard_nav_return_mode_v1'
 const NAV_HISTORY_INTERVAL_KEY = 'dashboard_nav_history_interval_v1'
 const NAV_TOTAL_RETURN_WARNING_HIDDEN_KEY = 'dashboard_nav_total_return_warning_hidden_v1'
-const IMPORT_DISMISS_KEY = 'dashboard_import_warning_dismissed_v1'
 const IRR_EXCLUSIONS_KEY_PREFIX = 'dashboard_irr_exclusions_v1_'
 const validSp500 = value => value?.price != null && Number.isFinite(Number(value.price))
 
@@ -484,6 +484,188 @@ function UpcomingDividends({ payments, today, loading }) {
           )}
         </>
       )}
+    </div>
+  )
+}
+
+// The first screen offers the ranges people check most as buttons; the rest
+// (1D, 7D, the multi-year spans, Open G/L, Custom) sit in a "More" menu.
+const PRIMARY_PERIOD_KEYS = ['1m', '3m', 'ytd', '1y', 'all']
+const PRIMARY_PERIODS = PERFORMANCE_PERIODS.filter(option => PRIMARY_PERIOD_KEYS.includes(option.key))
+const SECONDARY_PERIODS = PERFORMANCE_PERIODS.filter(option => !PRIMARY_PERIOD_KEYS.includes(option.key))
+
+// Below-the-fold sections open and close from their header, which carries a
+// one-line summary so a closed section still shows its key numbers. Each
+// section remembers its state. Closed sections stay mounted (a <details> body
+// is only hidden), so tables keep their sorting and filters; a chart drawn
+// while hidden is resized when its section opens.
+const SECTION_OPEN_KEY_PREFIX = 'dashboard_section_open_v1_'
+
+const readSectionOpen = (id, fallback) => {
+  if (typeof window === 'undefined') return fallback
+  try {
+    const saved = window.localStorage.getItem(`${SECTION_OPEN_KEY_PREFIX}${id}`)
+    return saved == null ? fallback : saved === '1'
+  } catch {
+    return fallback
+  }
+}
+
+function DashSection({ id, title, summary, defaultOpen = false, children }) {
+  const [open, setOpen] = useState(() => readSectionOpen(id, defaultOpen))
+  const onToggle = (event) => {
+    const next = event.currentTarget.open
+    if (next === open) return
+    setOpen(next)
+    try {
+      window.localStorage.setItem(`${SECTION_OPEN_KEY_PREFIX}${id}`, next ? '1' : '0')
+    } catch {
+      // Keep the choice for this visit when storage is blocked.
+    }
+    if (next) window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+  }
+  return (
+    <details className="dash-section" id={`dash-${id}`} open={open} onToggle={onToggle}>
+      <summary className="dash-section-summary">
+        <span className="dash-section-chevron" aria-hidden="true">▸</span>
+        <h2 className="dash-section-title">{title}</h2>
+        {summary && <span className="dash-section-glance">{summary}</span>}
+      </summary>
+      <div className="dash-section-body">{children}</div>
+    </details>
+  )
+}
+
+// One fact in a section header; tone colors the value.
+function Glance({ label, value, tone }) {
+  if (value == null || value === '') return null
+  return (
+    <span className="dash-glance-item">
+      {label && <span className="dash-glance-label">{label}</span>}
+      <span className={tone ? `dash-glance-value is-${tone}` : 'dash-glance-value'}>{value}</span>
+    </span>
+  )
+}
+
+// Top of the Action Center, beside the chart. Hovering an item shows its full
+// detail; the link opens the page that fixes it.
+function AttentionPanel({ items, totalCount, loading }) {
+  return (
+    <div className="card dash-attention">
+      <div className="dash-side-head">
+        <h3>Needs attention</h3>
+        {totalCount > 0 && (
+          <NavLink to="/action-center">All {totalCount} →</NavLink>
+        )}
+      </div>
+      {loading ? (
+        <p className="dash-side-empty">Checking the Action Center…</p>
+      ) : items.length === 0 ? (
+        <p className="dash-side-empty">Nothing is flagged right now.</p>
+      ) : (
+        <ul className="dash-attention-list">
+          {items.map(item => {
+            const title = convertMoneyText(item.title || '')
+            const detail = convertMoneyText(item.detail || '')
+            return (
+              <li key={item.id} className={`dash-attention-item is-${item.priority || 'info'}`}>
+                <NavLink to={item.route || '/action-center'} title={detail ? `${title}\n\n${detail}` : title}>
+                  <span className="dash-attention-dot" aria-hidden="true" />
+                  <span className="dash-attention-title">{title}</span>
+                  {detail && <span className="dash-attention-detail">{detail}</span>}
+                </NavLink>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// This week's expected payments at a glance; the day-by-day grid is in the
+// Income section below.
+function WeekGlance({ payments, today, loading }) {
+  const rows = useMemo(() => buildWeekCells(today || isoDate(new Date()), payments)
+    .flatMap(cell => cell.payments.map(ev => ({
+      date: cell.date,
+      ticker: ev.ticker || '?',
+      amount: calendarPaymentIncome(ev),
+    }))), [today, payments])
+  const total = rows.reduce((sum, row) => sum + row.amount, 0)
+  const largest = [...rows].sort((a, b) => b.amount - a.amount).slice(0, 3)
+  return (
+    <div className="card dash-week-glance">
+      <div className="dash-side-head">
+        <h3>This week</h3>
+        <NavLink to="/div-calendar">Calendar →</NavLink>
+      </div>
+      {loading && rows.length === 0 ? (
+        <p className="dash-side-empty">Loading this week&apos;s payments…</p>
+      ) : rows.length === 0 ? (
+        <p className="dash-side-empty">No dividend payments expected this week.</p>
+      ) : (
+        <>
+          <div className="dash-week-glance-total">
+            {fmt(total)}
+            <span>expected from {rows.length} payment{rows.length === 1 ? '' : 's'}</span>
+          </div>
+          <ul className="dash-week-glance-list" aria-label="Largest payments this week">
+            {largest.map((row, index) => (
+              <li key={`${row.ticker}-${index}`}>
+                <span className="day">{row.date.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+                <strong>{row.ticker}</strong>
+                <span className="amt">{fmt(row.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+const signedQuotePct = (value) => {
+  const n = value == null ? NaN : Number(value)
+  return Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${n.toFixed(2)}%` : 'Unavailable'
+}
+const quotePctColor = (value) => {
+  const n = value == null ? NaN : Number(value)
+  if (!Number.isFinite(n)) return 'var(--text-dim)'
+  return n >= 0 ? 'var(--pos)' : 'var(--neg)'
+}
+
+function MarketGlance({ sp500 }) {
+  const price = sp500?.price != null && Number.isFinite(Number(sp500.price))
+    ? Number(sp500.price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : null
+  return (
+    <div className="card dash-market-glance">
+      <div className="dash-side-head">
+        <h3>Markets</h3>
+      </div>
+      {price && (
+        <p className="dash-market-quote" title="S&P 500 index level. Day and YTD are price change only, without dividends.">
+          <strong>S&amp;P 500</strong> {price}{' '}
+          <span style={{ color: quotePctColor(sp500.day_pct) }}>Day {signedQuotePct(sp500.day_pct)}</span>
+          {' · '}
+          <span style={{ color: quotePctColor(sp500.ytd_pct) }}>YTD {signedQuotePct(sp500.ytd_pct)}</span>
+        </p>
+      )}
+      <div className="dash-market-links">
+        <NavLink to="/market-snapshot" className="btn" title="Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance">
+          Market Snapshot
+        </NavLink>
+        <NavLink to="/financial-news" className="btn" title="Live headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged">
+          News
+        </NavLink>
+        <NavLink to="/macro-dashboard?tab=consensus" className="btn" title="Risk-on, neutral, and risk-off votes from six market readings, combined into one consensus">
+          Risk Consensus
+        </NavLink>
+        <NavLink to="/options-positioning" className="btn" title="Options Positioning for SPY, QQQ, IWM and DIA: gamma and open-interest walls, how many days each is good for, and the market outlook">
+          Index Options Walls
+        </NavLink>
+      </div>
     </div>
   )
 }
@@ -1255,7 +1437,10 @@ export default function Dashboard() {
   const [irrExclusionDraft, setIrrExclusionDraft] = useState([])
   const [irrExclusionOpen, setIrrExclusionOpen] = useState(false)
   const [irrExclusionLoading, setIrrExclusionLoading] = useState(false)
-  const [brokerImportStatus, setBrokerImportStatus] = useState(null)
+  // Average monthly expenses from Cash Flow & Sustainability, for the income
+  // card's coverage line. Null (no plan, or the read failed) hides that line.
+  const [cashFlowSummary, setCashFlowSummary] = useState(null)
+  const [lastPricesAt, setLastPricesAt] = useState(null)
   // The toggle that flipped this was removed along with the old holdings table;
   // fixed at 'cur' is the behavior that toggle was already stuck at.
   const rvyMode = 'cur'
@@ -1450,6 +1635,9 @@ export default function Dashboard() {
     }
     setRefreshStatus(null)
     setGradeStatus(null)
+    setActionCenter(null)
+    setCashFlowSummary(null)
+    setLastPricesAt(null)
     // The income cards read the Month calendar's next twelve months. A failed
     // read keeps whatever is showing; with nothing, the cards fall back to the
     // holdings' annual estimate / 12.
@@ -1490,20 +1678,20 @@ export default function Dashboard() {
             .then(safeJson)
             .then(d => { if (!stale) setPortfolioValue(d) })
             .catch(() => {})
-          // Fetched fresh (never cached) so it hides as soon as a re-import
-          // updates the account's import date.
-          pf('/api/broker-import-status')
+          // Stale broker imports are reported by the Action Center (Needs
+          // attention), which also names each account and its age.
+          pf('/api/cash-flow/summary')
             .then(safeJson)
-            .then(d => { if (!stale) setBrokerImportStatus(d) })
-            .catch(() => { if (!stale) setBrokerImportStatus(null) })
+            .then(d => { if (!stale) setCashFlowSummary(d && !d.error ? d : null) })
+            .catch(() => { if (!stale) setCashFlowSummary(null) })
           pf('/api/nav/history')
             .then(safeJson)
             .then(d => { if (!stale && Array.isArray(d)) setNavHistory(d) })
             .catch(() => {})
           pf('/api/action-center?limit=4')
             .then(safeJson)
-            .then(d => { if (!stale) setActionCenter(d) })
-            .catch(() => {})
+            .then(d => { if (!stale) setActionCenter(d && Array.isArray(d.items) ? d : { items: [], summary: null }) })
+            .catch(() => { if (!stale) setActionCenter({ items: [], summary: null }) })
           // Build portfolio overview groups from categories or classification_type.
           // TTM income feeds the Income column; if it fails the column shows a
           // dash and the rest of the overview is unaffected.
@@ -1578,6 +1766,7 @@ export default function Dashboard() {
               if (stale) return
               setRefreshStatus(r.message)
               setDailyChange(r.daily_change || null)
+              setLastPricesAt(new Date())
               return Promise.all([
                 pf('/api/holdings').then(safeJson),
                 pf('/api/income-summary').then(safeJson).catch(() => null),
@@ -1946,7 +2135,7 @@ export default function Dashboard() {
       : Number(portfolioValue.account_value)
 
     const lifetimeIncome = incomeSummary?.lifetime_income ?? totalDivs
-    return { lifetimeIncome, ytdDivs, incomeFromCalendar, monthlyIncome,monthlyReinvested, monthlyNotReinvested, reinvestPct, annualIncome, dividendPaid, withdraw8Annual, withdraw8Monthly, cashNotReinvested, totalCashReinvested, sharesBoughtFromDividend, sharesBoughtInYear, sharesInMonth, dripSharesMonthly, dripSharesYearly, currentValue, cashValue, distributionsSinceImport, accountValue, avgYoc, currentYield, priceReturn, totalReturn, purchaseValue, gainLoss, currentMonthIncome, currentMonthIncomeDelta, currentMonthReinvested, currentMonthNotReinvested, currentMonthReinvestPct, currentMonthFromCalendar, currentMonthRecorded, currentMonthScheduled }
+    return { totalDivs, lifetimeIncome, ytdDivs, incomeFromCalendar, monthlyIncome,monthlyReinvested, monthlyNotReinvested, reinvestPct, annualIncome, dividendPaid, withdraw8Annual, withdraw8Monthly, cashNotReinvested, totalCashReinvested, sharesBoughtFromDividend, sharesBoughtInYear, sharesInMonth, dripSharesMonthly, dripSharesYearly, currentValue, cashValue, distributionsSinceImport, accountValue, avgYoc, currentYield, priceReturn, totalReturn, purchaseValue, gainLoss, currentMonthIncome, currentMonthIncomeDelta, currentMonthReinvested, currentMonthNotReinvested, currentMonthReinvestPct, currentMonthFromCalendar, currentMonthRecorded, currentMonthScheduled }
   }, [holdings, incomeSummary, portfolioValue, forwardIncome])
 
   const marketExposure = useMemo(() => {
@@ -2396,6 +2585,104 @@ export default function Dashboard() {
     }
   }, [navChartPoints, navChartWindow, navChartPeriodLabel, gradePeriod, navReturnMode, isDark])
 
+  const secondaryPeriodActive = !PRIMARY_PERIOD_KEYS.includes(gradePeriod)
+  const pricesUpdatedLabel = lastPricesAt
+    ? `Prices updated ${lastPricesAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
+    : null
+
+  // Income against spending, when a Cash Flow plan has expenses. Both sides are
+  // monthly and before tax, so the line reads the same as the card above it.
+  const averageMonthlyExpenses = Number(cashFlowSummary?.normalized_monthly_expenses)
+  const expenseCoverage = Number.isFinite(averageMonthlyExpenses) && averageMonthlyExpenses > 0 && totals.monthlyIncome > 0
+    ? { expenses: averageMonthlyExpenses, pct: (totals.monthlyIncome / averageMonthlyExpenses) * 100 }
+    : null
+
+  const concentration = useMemo(() => {
+    const total = enrichedHoldings.reduce((sum, h) => sum + (Number(h.current_value) || 0), 0)
+    if (!(total > 0) || enrichedHoldings.length < 6) return null
+    const top5 = [...enrichedHoldings]
+      .sort((a, b) => (Number(b.current_value) || 0) - (Number(a.current_value) || 0))
+      .slice(0, 5)
+      .map(h => ({ ticker: h.ticker, share: (Number(h.current_value) || 0) / total }))
+    return { top5, top5Share: top5.reduce((sum, row) => sum + row.share, 0) }
+  }, [enrichedHoldings])
+
+  // Needs attention: the Action Center's highest-priority items, plus a note
+  // when open positions sit well below what was paid for them. The all-clear
+  // item only shows when nothing else does.
+  const attentionItems = useMemo(() => {
+    const items = (actionCenter?.items || []).filter(item => !item.completed)
+    const flagged = items.filter(item => item.priority !== 'success')
+    const purchaseValue = Number(totals.purchaseValue) || 0
+    const gainLoss = Number(totals.gainLoss) || 0
+    const belowCost = purchaseValue > 0 ? gainLoss / purchaseValue : 0
+    const belowCostItem = belowCost <= -0.05 ? {
+      id: 'dashboard-below-cost',
+      priority: 'info',
+      title: `Open positions are ${pct(-belowCost)} below cost`,
+      detail: `Unrealized ${fmt(gainLoss)} on ${fmt(purchaseValue)} invested, at the selected cost basis. `
+        + `Distributions received to date: ${fmt(totals.totalDivs)}.`,
+      route: '/gains-losses',
+    } : null
+    if (!flagged.length && !belowCostItem) return items.slice(0, 4)
+    return [...flagged.slice(0, belowCostItem ? 3 : 4), belowCostItem].filter(Boolean)
+  }, [actionCenter, totals.purchaseValue, totals.gainLoss, totals.totalDivs])
+
+  // Header summaries for the collapsible sections: the few numbers that say
+  // whether a section is worth opening today.
+  const signTone = value => (value == null || !Number.isFinite(Number(value)) ? undefined : Number(value) >= 0 ? 'pos' : 'neg')
+  const gradeLetter = activePortfolioGrade.overall || null
+  const gradeTone = !gradeLetter ? undefined : /^[AB]/.test(gradeLetter) ? 'pos' : /^C/.test(gradeLetter) ? undefined : 'neg'
+  const closureFlagCount = enrichedHoldings.filter(h => isAtClosureRisk(h._closure)).length
+  const largestGroup = (overviewGroups || []).reduce((best, group) => (!best || group.value > best.value ? group : best), null)
+  const incomeGlance = (
+    <>
+      <Glance label="Lifetime" value={fmt(totals.lifetimeIncome, 0)} tone="pos" />
+      <Glance label="YTD" value={fmt(totals.ytdDivs, 0)} tone="pos" />
+      <Glance label="Reinvested" value={pct(totals.reinvestPct)} />
+      <Glance label="Yield on cost" value={pct(totals.avgYoc)} />
+    </>
+  )
+  const performanceGlance = isLifetimePerformancePeriod(gradePeriod) ? (
+    <Glance label="Lifetime price" value={trackerPerformanceLoading ? 'Loading…' : trackerPriceReturnValue} tone={signTone(fullTrackerPriceReturn)} />
+  ) : (
+    <>
+      <Glance label="Open lots total" value={trackerPerformanceLoading ? 'Loading…' : pct(fullOpenLotTotalReturn)} tone={signTone(fullOpenLotTotalReturn)} />
+      <Glance label="Open lots price" value={trackerPerformanceLoading ? 'Loading…' : pct(fullOpenLotPriceReturn)} tone={signTone(fullOpenLotPriceReturn)} />
+      <Glance
+        label={appliedIrrExclusions.length ? 'Filtered IRR' : 'IRR'}
+        value={hasPortfolioIrr ? pct(portfolioIrr) : 'Unavailable'}
+        tone={hasPortfolioIrr ? signTone(portfolioIrr) : undefined}
+      />
+    </>
+  )
+  const riskGlance = (
+    <>
+      <Glance
+        label="Grade"
+        value={gradeLetter || (isLifetimePerformancePeriod(gradePeriod) ? 'n/a for Open G/L' : tickerRiskLoading ? 'Loading…' : '—')}
+        tone={gradeTone}
+      />
+      <Glance label="Beta" value={Number.isFinite(marketExposure.beta) ? `${marketExposure.beta.toFixed(2)}x` : null} />
+      <Glance label="Sharpe" value={activePortfolioGrade.sharpe != null ? fmtRatio(activePortfolioGrade.sharpe) : null} />
+      <Glance label="Top 5" value={concentration ? pct(concentration.top5Share) : null} />
+      {closureFlagCount > 0 && (
+        <Glance value={`${closureFlagCount} closure risk`} tone="warn" />
+      )}
+    </>
+  )
+  const holdingsGlance = (
+    <>
+      <Glance value={`${enrichedHoldings.length} holding${enrichedHoldings.length === 1 ? '' : 's'}`} />
+      {overviewGroups?.length > 0 && (
+        <Glance value={`${overviewGroups.length} ${overviewCategories ? 'categories' : 'types'}`} />
+      )}
+      {largestGroup && totals.currentValue > 0 && (
+        <Glance label="Largest" value={`${largestGroup.name} ${pct(largestGroup.value / totals.currentValue)}`} />
+      )}
+    </>
+  )
+
   if (loading) {
     return <div className="page" style={{ textAlign: 'center', padding: '3rem' }}><span className="spinner" /></div>
   }
@@ -2418,42 +2705,112 @@ export default function Dashboard() {
   return (
     <div className="page dashboard">
       <TickerTape />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-        <div style={{ flex: '0 0 auto' }}>
-          <h1 style={{ marginBottom: 0, whiteSpace: 'nowrap' }}>Portfolio Dashboard</h1>
-          <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '0.25rem 0 0' }}>
+      <div className="dash-header">
+        <div className="dash-header-title">
+          <h1>Portfolio Dashboard</h1>
+          <p className="dash-header-meta">
             {currentProfileName} — {enrichedHoldings.length} holding{enrichedHoldings.length !== 1 ? 's' : ''}
+            {pricesUpdatedLabel ? ` · ${pricesUpdatedLabel}` : ''}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', flex: '1 1 20rem' }}>
-          <NavLink to="/market-snapshot" className="btn" title="Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance">
-            Market Snapshot
-          </NavLink>
-          <NavLink to="/financial-news" className="btn" title="Live headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged">
-            News
-          </NavLink>
-          <NavLink to="/macro-dashboard?tab=consensus" className="btn" title="Risk-on, neutral, and risk-off votes from six market readings, combined into one consensus">
-            Risk Consensus
-          </NavLink>
-          <NavLink to="/options-positioning" className="btn" title="Options Positioning for SPY, QQQ, IWM and DIA: gamma and open-interest walls, how many days each is good for, and the market outlook">
-            Index Options Walls
-          </NavLink>
-          {refreshStatus && (
-            <span className="alert alert-info" style={{ margin: 0, padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>
-              {refreshStatus}
-            </span>
-          )}
-          {gradeStatus && (
-            <span
-              className={`alert ${gradeStatus === 'Loading risk grades...' || gradeStatus === 'Grades loaded.' ? 'alert-info' : 'alert-error'}`}
-              style={{ margin: 0, padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}
+        <div className="dash-header-controls">
+          <div className="dash-period-picker" role="group" aria-label="Shared performance date range">
+            {PRIMARY_PERIODS.map(option => (
+              <button
+                key={option.key}
+                type="button"
+                className={`tab${gradePeriod === option.key ? ' active' : ''}`}
+                onClick={() => setGradePeriod(option.key)}
+                disabled={Boolean(periodUnavailable(option.key))}
+                title={periodUnavailable(option.key) || option.hint}
+                aria-pressed={gradePeriod === option.key}
+              >
+                {option.label}
+              </button>
+            ))}
+            <select
+              className={`dash-period-more${secondaryPeriodActive ? ' active' : ''}`}
+              aria-label="More date ranges"
+              value={secondaryPeriodActive ? gradePeriod : ''}
+              onChange={event => { if (event.target.value) setGradePeriod(event.target.value) }}
             >
-              {gradeStatus === 'Loading risk grades...' && <span className="spinner" style={{ width: 14, height: 14, marginRight: 6 }} />}
-              {gradeStatus}
+              <option value="">More…</option>
+              {SECONDARY_PERIODS.map(option => (
+                <option
+                  key={option.key}
+                  value={option.key}
+                  disabled={Boolean(periodUnavailable(option.key))}
+                  title={periodUnavailable(option.key) || option.hint}
+                >
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <span
+              className="dash-period-help"
+              tabIndex={0}
+              role="img"
+              aria-label={`About date ranges. ${PERFORMANCE_RANGE_NOTE} ${GRADE_WINDOW_NOTE}`}
+              title={`${PERFORMANCE_RANGE_NOTE}\n\n${GRADE_WINDOW_NOTE}`}
+            >
+              ⓘ
             </span>
-          )}
+          </div>
+        {refreshStatus && (
+          <span className="alert alert-info" style={{ margin: 0, padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}>
+            {refreshStatus}
+          </span>
+        )}
+        {gradeStatus && (
+          <span
+            className={`alert ${gradeStatus === 'Loading risk grades...' || gradeStatus === 'Grades loaded.' ? 'alert-info' : 'alert-error'}`}
+            style={{ margin: 0, padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}
+          >
+            {gradeStatus === 'Loading risk grades...' && <span className="spinner" style={{ width: 14, height: 14, marginRight: 6 }} />}
+            {gradeStatus}
+          </span>
+        )}
         </div>
       </div>
+      {(gradePeriod === 'custom' || isLifetimePerformancePeriod(gradePeriod)) && (
+        <div className="dash-period-extra">
+          {gradePeriod === 'custom' && (
+            <div className="g2-custom-range" role="group" aria-label="Custom grade date range">
+              <label>
+                <span>Start date</span>
+                <input
+                  type="date"
+                  value={gradeCustomStart}
+                  min={MIN_PERFORMANCE_DATE}
+                  max={gradeCustomEnd || todayInputValue()}
+                  onChange={event => setGradeCustomStart(event.target.value)}
+                />
+              </label>
+              <label>
+                <span>End date</span>
+                <input
+                  type="date"
+                  value={gradeCustomEnd}
+                  min={gradeCustomStart || MIN_PERFORMANCE_DATE}
+                  max={todayInputValue()}
+                  onChange={event => setGradeCustomEnd(event.target.value)}
+                />
+              </label>
+            </div>
+          )}
+        {isLifetimePerformancePeriod(gradePeriod) && (
+          <div className="alert alert-info" style={{ marginTop: '0.65rem' }}>
+            <strong>Open G/L reconciliation:</strong> {HOLDINGS_LIFETIME_MATCH_NOTE}
+          </div>
+        )}
+        </div>
+      )}
+      {gradeRangeError && <div className="alert alert-error">{gradeRangeError}</div>}
+      {trackerPerformanceError && (
+        <div className="alert alert-error">
+          Shared-period Total Return could not be loaded: {trackerPerformanceError}
+        </div>
+      )}
 
       {feedThrottle && (
         <div className="alert alert-warning" style={{ marginBottom: '1rem' }} role="alert">
@@ -2472,269 +2829,64 @@ export default function Dashboard() {
           </div>
         </div>
       )}
-
       <div className="dashboard-headline-grid" aria-label="Portfolio headline metrics">
         <SummaryCard
           className="dashboard-headline-card"
           label="Portfolio Value"
           value={fmt(totals.accountValue)}
           color="var(--accent-bright)"
-          sub={totals.cashValue > 0 ? `Includes ${fmt(totals.cashValue)} cash` : 'No cash balance'}
-          note={distributionsSinceImportLine(totals.distributionsSinceImport, fmt) || 'Full account: open holdings + cash'}
+          sub={<span style={{ color: dailyChangeColor }}>Day: {dailyChangeValue}</span>}
+          note={[
+            totals.cashValue > 0 ? `Includes ${fmt(totals.cashValue)} cash` : 'No cash balance',
+            distributionsSinceImportLine(totals.distributionsSinceImport, fmt),
+          ].filter(Boolean).join(' · ')}
           title={[
             'Full account value: open holdings plus idle cash. The Holdings overview Value card is holdings only and excludes cash.',
             distributionsSinceImportTitle(totals.distributionsSinceImport, fmt),
+            `Day: ${dailyChangeTitle}`,
+            dailyChangeSub ? `Compares ${dailyChangeSub}.` : null,
+            dailyChangeNote ? `${dailyChangeNote}.` : null,
           ].filter(Boolean).join(' ')}
         />
         <SummaryCard
-          className="dashboard-headline-card daily-change-card"
-          label="Account Change"
-          value={dailyChangeValue}
-          color={dailyChangeColor}
-          sub={dailyChangeSub}
-          note={dailyChangeNote}
-          title={dailyChangeTitle}
+          className="dashboard-headline-card"
+          label="Est. Annual Income"
+          value={fmt(totals.annualIncome)}
+          color="var(--pos)"
+          sub={`${fmt(totals.monthlyIncome)}/mo · ${pct(totals.currentYield)} current yield`}
+          note={expenseCoverage
+            ? `Covers ${expenseCoverage.pct.toFixed(0)}% of ${fmt(expenseCoverage.expenses, 0)}/mo expenses`
+            : `Yield on cost ${pct(totals.avgYoc)}`}
+          title={[
+            totals.incomeFromCalendar ? FORWARD_INCOME_TITLE : 'Annual estimate from each holding.',
+            expenseCoverage
+              ? 'Expense coverage compares estimated monthly income, before tax, with average monthly expenses from Cash Flow & Sustainability.'
+              : null,
+          ].filter(Boolean).join(' ')}
         />
-        <SummaryCard
-          className="dashboard-headline-card price-gl-card"
-          label={isLifetimePerformancePeriod(gradePeriod) ? 'Life Price and Percent' : 'Tracker Price Return %'}
-          value={trackerPerformanceLoading ? 'Loading...' : trackerPriceReturnValue}
-          color={gradeColor(fullTrackerPriceReturn)}
-          sub={[trackerPerformance?.period_label || 'Selected Period', trackerPerformanceRange].filter(Boolean).join(' · ')}
-          note={isLifetimePerformancePeriod(gradePeriod) ? undefined : 'Includes positions fully closed during this range'}
-          title={isLifetimePerformancePeriod(gradePeriod) ? COST_BASIS_SCOPE_NOTE : TRACKER_SCOPE_NOTE}
-        />
-        {!isLifetimePerformancePeriod(gradePeriod) && (
-          <SummaryCard
-            className="dashboard-headline-card"
-            label="Open Lots Price Return %"
-            value={trackerPerformanceLoading ? 'Loading...' : pct(fullOpenLotPriceReturn)}
-            color={gradeColor(fullOpenLotPriceReturn)}
-            sub={[trackerPerformance?.period_label || 'Selected Period', trackerPerformanceRange].filter(Boolean).join(' · ')}
-            note="Fully closed positions excluded"
-            title={OPEN_LOT_SCOPE_NOTE}
-          />
-        )}
-        {!isLifetimePerformancePeriod(gradePeriod) && (
-          <SummaryCard
-            className="dashboard-headline-card"
-            label="Open Lots Total Return %"
-            value={trackerPerformanceLoading ? 'Loading...' : pct(fullOpenLotTotalReturn)}
-            color={gradeColor(fullOpenLotTotalReturn)}
-            sub={[trackerPerformance?.period_label || 'Selected Period', trackerPerformanceRange].filter(Boolean).join(' · ')}
-            note="Fully closed positions excluded · Matches the open-holdings table footer"
-            title={OPEN_LOT_SCOPE_NOTE}
-          />
-        )}
         <SummaryCard
           className="dashboard-headline-card"
-          label={isLifetimePerformancePeriod(gradePeriod) ? 'Lifetime Total G/L' : 'Tracker Total Return %'}
+          label={isLifetimePerformancePeriod(gradePeriod) ? 'Lifetime Total G/L' : `Total Return · ${navChartPeriodLabel}`}
           value={trackerPerformanceLoading ? 'Loading...' : trackerTotalReturnValue}
           color={gradeColor(fullTrackerTotalReturn)}
-          sub={[trackerPerformance?.period_label || 'Selected Period', trackerPerformanceRange].filter(Boolean).join(' · ')}
-          note={isLifetimePerformancePeriod(gradePeriod)
-            ? 'Price gain/loss plus lifetime distributions paid'
-            : 'Includes positions fully closed during this range'}
+          sub={trackerPerformanceLoading
+            ? null
+            : `Price only: ${isLifetimePerformancePeriod(gradePeriod) ? trackerPriceReturnValue : pct(fullTrackerPriceReturn)}`}
+          note={trackerPerformanceRange || null}
           title={isLifetimePerformancePeriod(gradePeriod)
-            ? 'Cost-basis total return in dollars and percent, including lifetime distributions paid.'
-            : 'The same transaction-aware Total Return shown on the Total Return, Growth, and Gains & Losses pages. Includes positions fully closed during this range.'}
+            ? 'Cost-basis total return in dollars and percent, including lifetime distributions paid. Price only leaves distributions out.'
+            : 'The transaction-aware Total Return (price change plus distributions) shown on the Total Return, Growth, and Gains & Losses pages. Includes positions fully closed during this range. Price only leaves distributions out. Open-lot versions are under Performance details.'}
+        />
+        <SummaryCard
+          className="dashboard-headline-card"
+          label={`${currentMonth} Income`}
+          value={fmt(totals.currentMonthIncome)}
+          color="var(--pos)"
+          sub={currentMonthSub}
+          note={totals.currentMonthReinvestPct != null ? `${pct(totals.currentMonthReinvestPct)} reinvested` : null}
+          title={totals.currentMonthFromCalendar ? CURRENT_MONTH_CALENDAR_TITLE : undefined}
         />
       </div>
-
-      {brokerImportStatus?.stale_accounts?.length > 0 && (() => {
-        const accts = brokerImportStatus.stale_accounts
-        const single = accts.length === 1
-        const sig = accts.map(a => a.profile_id ?? a.name).sort().join(',')
-        return (
-          <DismissibleBanner
-            storageKey={IMPORT_DISMISS_KEY}
-            signature={sig}
-            collapsedContent={
-              <>
-                <span style={{ color: 'var(--warning-money)' }}>⚠</span>
-                <span>
-                  {accts.length} broker account{accts.length !== 1 ? 's' : ''} out of date — re-import needed. Warning hidden.
-                </span>
-              </>
-            }
-          >
-            <strong style={{ display: 'block' }}>Broker positions are out of date — tracked share counts are drifting.</strong>
-            {single ? (
-              <p style={{ margin: '0.4rem 0 0' }}>
-                <strong>{accts[0].name}</strong> hasn't been imported in {accts[0].days_since_import} days. It is a
-                broker-managed account with dividend reinvestment (DRIP) on, so shares reinvested since the last
-                import aren't captured — the tracked quantities are falling below your broker's actual holdings,
-                which understates share counts and value.
-              </p>
-            ) : (
-              <>
-                <p style={{ margin: '0.4rem 0 0' }}>
-                  These broker-managed accounts have dividend reinvestment (DRIP) on but haven't been imported in
-                  over a month, so shares reinvested since the last import aren't captured — their tracked quantities
-                  are falling below your broker's actual holdings, which understates share counts and value. The
-                  following need a re-import:
-                </p>
-                <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.4rem' }}>
-                  {accts.map(a => (
-                    <li key={a.profile_id}>
-                      <strong>{a.name}</strong> — last imported {a.days_since_import} days ago
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <p style={{ margin: '0.4rem 0 0' }}>
-              To resync, re-import {single ? 'this account' : 'each account'}'s <strong>positions (holdings) file</strong> —
-              the share-count snapshot. A <strong>transactions-only import will not fix the quantities</strong>; only a
-              positions import resets them. Import transactions too if you also want reinvestment history and cost basis
-              kept current. <NavLink to="/import" style={{ fontWeight: 600 }}>Go to Import →</NavLink>
-            </p>
-          </DismissibleBanner>
-        )
-      })()}
-
-      {(() => {
-        const atRisk = enrichedHoldings
-          .filter(h => isAtClosureRisk(h._closure))
-          .sort((a, b) => (b._closure_sort || 0) - (a._closure_sort || 0) || (a._closure.aum || 0) - (b._closure.aum || 0))
-        if (!atRisk.length) return null
-        const sig = atRisk.map(h => h.ticker).sort().join(',')
-        const highCount = atRisk.filter(h => h._closure.tier === 'high').length
-        // Serious cases get full detail. Watch is a fund at least a year old that
-        // is under the asset or fee line, collapsed to a ticker list.
-        const serious = atRisk.filter(h => h._closure.tier === 'high' || h._closure.tier === 'elevated')
-        const watch = atRisk.filter(h => h._closure.tier === 'watch')
-        return (
-          <DismissibleBanner
-            key={sig}
-            storageKey={CLOSURE_DISMISS_KEY}
-            signature={sig}
-            initiallyCollapsed
-            collapsedContent={
-              <>
-                <span style={{ color: highCount ? 'var(--neg)' : 'var(--warning-money)' }}>⚠</span>
-                <span>
-                  {atRisk.length} ETF{atRisk.length !== 1 ? 's' : ''} flagged for possible closure
-                  {highCount ? ` (${highCount} high risk)` : ''}.
-                </span>
-              </>
-            }
-          >
-            <strong style={{ display: 'block' }}>
-              {atRisk.length} ETF{atRisk.length !== 1 ? 's' : ''} in this portfolio {atRisk.length !== 1 ? 'are' : 'is'} small
-              enough to carry closure risk{highCount ? ` — ${highCount} at high risk` : ''}.
-            </strong>
-            <p style={{ margin: '0.4rem 0 0.35rem' }}>
-              ETF issuers earn roughly <em>assets × expense ratio</em> per year, so a fund that stays too
-              small to cover its running costs is a candidate for liquidation — which would force a sale
-              (a possible taxable event) and reinvestment.
-            </p>
-            {serious.length > 0 && (
-              <ul style={{ margin: '0 0 0.35rem', paddingLeft: '1.4rem' }}>
-                {serious.map(h => {
-                  const tier = CLOSURE_TIER[h._closure.tier] || CLOSURE_TIER.unknown
-                  return (
-                    <li key={h.ticker} style={{ marginBottom: '0.2rem' }}>
-                      <strong>{h.ticker}</strong>{' '}
-                      <span style={{ color: tier.color, fontWeight: 700 }}>{tier.label}</span>
-                      {' — '}
-                      <span style={{ color: 'var(--text-dim)' }}>{h._closure.reason}</span>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-            {watch.length > 0 && (
-              <p style={{ margin: '0 0 0.15rem' }}>
-                <span style={{ color: CLOSURE_TIER.watch.color, fontWeight: 700 }}>Watch</span>{' '}
-                <span style={{ color: 'var(--text-dim)' }}>
-                  (small — under $50M, or under about $500k a year in fees):{' '}
-                  {watch.map(h => h.ticker).join(', ')}
-                </span>
-              </p>
-            )}
-            <p style={{ margin: '0.45rem 0 0', color: 'var(--text-dim)', fontSize: '0.8rem' }}>
-              Estimated from fund size and fees, not a closure announcement — confirm on the issuer's
-              site. See the <strong>Close?</strong> column for a per-holding rating. Informational only,
-              not investment advice.
-            </p>
-          </DismissibleBanner>
-        )
-      })()}
-
-      {actionCenter?.items?.length > 0 && (() => {
-        const flaggedCount = actionCenter.summary?.item_count || actionCenter.items.length
-        return (
-          <NavLink
-            className="dashboard-flagged-warning"
-            to="/action-center"
-            aria-label={`Review ${flaggedCount} flagged Action Center ${flaggedCount === 1 ? 'item' : 'items'}`}
-          >
-            <span className="dashboard-flagged-icon" aria-hidden="true">⚑</span>
-            <span className="dashboard-flagged-copy">
-              <strong>Flagged:</strong> {flaggedCount} {flaggedCount === 1 ? 'item needs' : 'items need'} review
-            </span>
-            <span className="dashboard-flagged-review" aria-hidden="true">Review →</span>
-          </NavLink>
-        )
-      })()}
-
-      <div className="growth-filters" style={{ marginBottom: '0.5rem' }}>
-        <div className="growth-filter-group">
-          <label>Shared Performance Date Range</label>
-          <div className="tabs" style={{ marginBottom: 0, borderBottom: 'none', flexWrap: 'wrap' }}>
-            {PERFORMANCE_PERIODS.map(option => (
-              <button
-                key={option.key}
-                className={`tab${gradePeriod === option.key ? ' active' : ''}`}
-                onClick={() => setGradePeriod(option.key)}
-                style={{ padding: '0.3rem 0.8rem', fontSize: '0.85rem' }}
-                disabled={Boolean(periodUnavailable(option.key))}
-                title={periodUnavailable(option.key) || option.hint}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <p className="tr-note perf-range-note">{PERFORMANCE_RANGE_NOTE}</p>
-          {isLifetimePerformancePeriod(gradePeriod) && (
-            <div className="alert alert-info" style={{ marginTop: '0.65rem' }}>
-              <strong>Open G/L reconciliation:</strong> {HOLDINGS_LIFETIME_MATCH_NOTE}
-            </div>
-          )}
-          <p className="tr-note" style={{ marginTop: '0.45rem' }}>{GRADE_WINDOW_NOTE}</p>
-        </div>
-        {gradePeriod === 'custom' && (
-          <div className="g2-custom-range" role="group" aria-label="Custom grade date range">
-            <label>
-              <span>Start date</span>
-              <input
-                type="date"
-                value={gradeCustomStart}
-                min={MIN_PERFORMANCE_DATE}
-                max={gradeCustomEnd || todayInputValue()}
-                onChange={event => setGradeCustomStart(event.target.value)}
-              />
-            </label>
-            <label>
-              <span>End date</span>
-              <input
-                type="date"
-                value={gradeCustomEnd}
-                min={gradeCustomStart || MIN_PERFORMANCE_DATE}
-                max={todayInputValue()}
-                onChange={event => setGradeCustomEnd(event.target.value)}
-              />
-            </label>
-          </div>
-        )}
-      </div>
-      {gradeRangeError && <div className="alert alert-error">{gradeRangeError}</div>}
-      {trackerPerformanceError && (
-        <div className="alert alert-error">
-          Shared-period Total Return could not be loaded: {trackerPerformanceError}
-        </div>
-      )}
       {/* Ahead of the accounting note: the ticker list explains which positions
           were dropped, but only the weight says whether the portfolio and
           account-change boxes below are still describing this account. */}
@@ -2748,205 +2900,239 @@ export default function Dashboard() {
           comparing anything here with your broker.
         </div>
       )}
-      {trackerAccountingCoverage && !trackerPerformanceLoading && (
-        <p className="tr-note" style={{ marginTop: 0 }}>
-          <strong>Tracker accounting:</strong> {trackerAccountingCoverage}
-        </p>
-      )}
-
-      <NavAssessmentPanel period={gradePeriod} start={gradeCustomStart} end={gradeCustomEnd} />
-
-      {isLifetimePerformancePeriod(gradePeriod) ? (
-        <div className="alert alert-info" style={{ marginTop: 0 }}>
-          <strong>Grade cannot be computed for the Lifetime setting.</strong>{' '}
-          Open G/L is cost-basis G/L, not a daily price series, so Portfolio Grade, beta, Sharpe,
-          Sortino, Calmar, Omega, Ulcer, Diversification Ratio, and Capture Ratio stay blank. Pick YTD, 1M, 1Y, 5Y, All, or Custom
-          to grade that market window.
-        </div>
-      ) : (
-      <p className="tr-note" style={{ marginTop: 0 }}>
-        <strong>{activePortfolioGrade.period_label || 'Grade period'}:</strong>{' '}
-        {formatPerformanceRange(
-          activePortfolioGrade.actual_start_date,
-          activePortfolioGrade.actual_end_date,
-        ) || (tickerRiskLoading ? 'Loading dates...' : 'Dates unavailable')}
-        {activePortfolioGrade.requested_start_date
-          && activePortfolioGrade.actual_start_date !== activePortfolioGrade.requested_start_date
-          ? ` (requested from ${formatPerformanceRange(
-            activePortfolioGrade.requested_start_date,
-            activePortfolioGrade.requested_end_date,
-          )})`
-          : ''}
-        . These dates apply to the Portfolio Grade, beta, and risk-ratio cards below.
-        {/* A window this short can't carry the ratios — say so, rather than
-            leaving a strip of dashes that reads like a failed load. */}
-        {activePortfolioGrade.window_too_short && (
-          <>
-            {' '}
-            <strong style={{ color: 'var(--warning-money)' }}>
-              Only {activePortfolioGrade.window_observations ?? 0} trading{' '}
-              {activePortfolioGrade.window_observations === 1 ? 'day' : 'days'} in this window.
-            </strong>{' '}
-            The risk ratios annualize daily returns, so they need at least{' '}
-            {SHORT_WINDOW_MIN_TRADING_DAYS} trading days before they mean anything — pick a
-            longer period to grade this portfolio.
-          </>
-        )}
-      </p>
-      )}
-
-      <NotFinancialAdviceNotice />
-      {/* Summary Cards Strip */}
-      <div className="summary-strip">
-        <SummaryCard
-          className="summary-card-grade"
-          label="Portfolio Grade"
-          value={activePortfolioGrade.overall
-            ? (
-              <GradeButton
-                grade={activePortfolioGrade.overall}
-                large
-                onClick={() => setShowPortfolioGradeBreakdown(true)}
-                title="Show how the Portfolio Grade is calculated"
-              />
-            )
-            : '—'}
-          sub={
-            isLifetimePerformancePeriod(gradePeriod)
-              ? GRADE_LIFETIME_CARD_NOTE
-              : (activePortfolioGrade.score != null ? `Score: ${activePortfolioGrade.score}` : null)
-          }
-        />
-        <BenchmarkBetaCard
-          benchmark={betaBenchmark}
-          onBenchmarkChange={setBetaBenchmark}
-          beta={marketExposure.beta}
-          exposure={marketExposure.betaAdjustedExposure}
-        />
-        {accountAlphaShown && <AccountAlphaCard data={accountAlpha} />}
-        <SummaryCard label="Ulcer Index" value={fmtRatio(activePortfolioGrade.ulcer_index)} />
-        <SummaryCard label="Calmar Ratio" value={fmtRatio(activePortfolioGrade.calmar)} />
-        <SummaryCard label="Omega Ratio" value={fmtRatio(activePortfolioGrade.omega)} />
-        <SummaryCard label="Sortino Ratio" value={fmtRatio(activePortfolioGrade.sortino)} />
-        <SummaryCard label="Sharpe Ratio" value={fmtRatio(activePortfolioGrade.sharpe)} />
-        <SummaryCard
-          label="Diversification Ratio"
-          value={fmtRatio(activePortfolioGrade.diversification_ratio)}
-          sub={activePortfolioGrade.effective_n != null ? `Effective holdings: ${activePortfolioGrade.effective_n}` : null}
-          title="Weighted average holding volatility ÷ portfolio volatility. 1.00 means the holdings move together and spreading money across them removed no risk; higher means they offset one another."
-        />
-        <SummaryCard
-          label="Capture Ratio"
-          value={fmtRatio(activePortfolioGrade.capture_ratio)}
-          sub={activePortfolioGrade.up_capture != null && activePortfolioGrade.down_capture != null
-            ? `Up ${activePortfolioGrade.up_capture}% · Down ${activePortfolioGrade.down_capture}%`
-            : null}
-          title="Upside capture ÷ downside capture versus the S&P 500 (SPY). Above 1.00 the portfolio kept more of the market's gains than of its losses."
-        />
-        <SummaryCard
-          label="Lifetime Income"
-          value={fmt(totals.lifetimeIncome)}
-          color="var(--pos)"
-          title="Recorded dividend payments, plus [DRIP] share purchases that have no matching payment row. Those purchases are real distributions from before an account's payment history was imported."
-        />
-        <SummaryCard label="YTD Dividends" value={fmt(totals.ytdDivs)} color="var(--pos)" />
-        <SummaryCard
-          label={`${currentMonth} Income`}
-          value={fmt(totals.currentMonthIncome)}
-          color="var(--pos)"
-          sub={currentMonthSub}
-          title={totals.currentMonthFromCalendar ? CURRENT_MONTH_CALENDAR_TITLE : undefined}
-        />
-        <SummaryCard
-          label="Est. Monthly Income"
-          value={fmt(totals.monthlyIncome)}
-          color="var(--pos)"
-          sub={totals.incomeFromCalendar ? 'Next 12 months on the calendar / 12' : 'Annual estimate / 12'}
-          title={totals.incomeFromCalendar ? FORWARD_INCOME_TITLE : undefined}
-        />
-        <SummaryCard label="Est. Mo$ Reinvested" value={fmt(totals.monthlyReinvested)} color="var(--accent-bright)" sub={forwardIncomeSub} />
-        <SummaryCard label="Est. Mo$ Not Reinvested" value={fmt(totals.monthlyNotReinvested)} color="var(--warning-money)" sub={forwardIncomeSub} />
-        <SummaryCard label="Est. % Reinvested" value={pct(totals.reinvestPct)} color="var(--pos-muted)" sub={forwardIncomeSub} />
-        <SummaryCard
-          label={`${currentMonth} Reinvested`}
-          value={fmt(totals.currentMonthReinvested)}
-          color="var(--accent-bright)"
-          sub={currentMonthSub}
-          title={totals.currentMonthFromCalendar
-            ? 'Payments already received this month that were matched to [DRIP] share purchases, plus scheduled payments from holdings set to DRIP. Changing a DRIP checkbox today does not reclassify payments already received.'
-            : 'Payments this month matched to the [DRIP] share purchases that reinvested them. Changing a DRIP checkbox today does not reclassify payments already received.'}
-        />
-        <SummaryCard
-          label={`${currentMonth} Not Reinvested`}
-          value={fmt(totals.currentMonthNotReinvested)}
-          color="var(--warning-money)"
-          sub={currentMonthSub}
-          title={totals.currentMonthFromCalendar
-            ? 'Payments already received this month with no matching [DRIP] purchase, plus scheduled payments from holdings not set to DRIP. These are taken as cash.'
-            : 'Payments this month with no matching [DRIP] purchase. These were taken as cash.'}
-        />
-        <SummaryCard
-          label={`${currentMonth} % Reinvested`}
-          value={totals.currentMonthReinvestPct != null ? pct(totals.currentMonthReinvestPct) : '—'}
-          color="var(--pos-muted)"
-          sub={currentMonthSub}
-          title={totals.currentMonthFromCalendar
-            ? 'Share of this month\'s calendar income that is reinvested: received payments by their actual [DRIP] purchases, scheduled payments by each holding\'s DRIP setting.'
-            : 'Share of this month\'s recorded payments that were actually reinvested, from the DRIP purchases, not from the current DRIP checkboxes.'}
-        />
-        <SummaryCard
-          label="Est. Annual Income"
-          value={fmt(totals.annualIncome)}
-          color="var(--pos)"
-          sub={totals.incomeFromCalendar ? 'Next 12 months on the calendar' : null}
-          title={totals.incomeFromCalendar ? FORWARD_INCOME_TITLE : undefined}
-        />
-        <SummaryCard
-          label={appliedIrrExclusions.length ? 'Filtered IRR' : 'Portfolio IRR'}
-          value={irrExclusionLoading ? 'Updating…' : hasPortfolioIrr ? pct(portfolioIrr) : 'Unavailable'}
-          color={hasPortfolioIrr ? gradeColor(portfolioIrr) : undefined}
-          sub={irrSub}
-          title={irrTitle}
-          action={(irrExclusionOptions.length > 0 || appliedIrrExclusions.length > 0) ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}
-              disabled={irrExclusionLoading}
-              onClick={() => {
-                setIrrExclusionDraft(appliedIrrExclusions)
-                setIrrExclusionOpen(true)
+      <div className="dash-main-grid">
+        <div className="dash-main-chart">
+        {/* Portfolio Equity Curve */}
+        <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '0.5rem' }}>
+            <h3 style={{ color: 'var(--accent-2)', margin: 0, fontSize: '1rem' }}>Portfolio Value Over Time</h3>
+            <div
+              role="group"
+              aria-label="Portfolio value chart interval"
+              style={{ display: 'flex', marginLeft: 'auto' }}
+            >
+              {NAV_HISTORY_INTERVALS.map((option, index, options) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`btn btn-sm${navHistoryInterval === option.value ? ' btn-active' : ''}`}
+                  style={{
+                    borderRadius: index === 0 ? '4px 0 0 4px' : index === options.length - 1 ? '0 4px 4px 0' : 0,
+                  }}
+                  aria-pressed={navHistoryInterval === option.value}
+                  title={option.title}
+                  onClick={() => {
+                    setNavHistoryInterval(option.value)
+                    persistNavHistoryInterval(option.value)
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <div
+              role="group"
+              aria-label="Portfolio value chart return type"
+              style={{ display: 'flex' }}
+            >
+              {[
+                { value: 'price', label: 'Price Return', title: 'Show recorded portfolio value without adding dividend payments' },
+                { value: 'total', label: 'Total Return', title: 'Ends at today\'s value; earlier points are shifted by money withdrawn or deposited after them, so the rise to today is investment gain including dividends' },
+              ].map((option, index, options) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`btn btn-sm${navReturnMode === option.value ? ' btn-active' : ''}`}
+                  style={{
+                    borderRadius: index === 0 ? '4px 0 0 4px' : index === options.length - 1 ? '0 4px 4px 0' : 0,
+                  }}
+                  aria-pressed={navReturnMode === option.value}
+                  title={option.title}
+                  onClick={() => {
+                    setNavReturnMode(option.value)
+                    persistNavReturnMode(option.value)
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {navReturnMode === 'total' && totalReturnGaps.length > 0 && (
+              <button
+                type="button"
+                className={`btn btn-sm${totalReturnWarningHidden ? '' : ' btn-active'}`}
+                aria-pressed={!totalReturnWarningHidden}
+                title={totalReturnWarningHidden
+                  ? 'Show the note about missing deposit and withdrawal history'
+                  : 'Hide the note about missing deposit and withdrawal history'}
+                onClick={() => {
+                  const hidden = !totalReturnWarningHidden
+                  setTotalReturnWarningHidden(hidden)
+                  persistTotalReturnWarningHidden(hidden)
+                }}
+              >
+                Data warning: {totalReturnWarningHidden ? 'Off' : 'On'}
+              </button>
+            )}
+          </div>
+          {navReturnMode === 'total' && totalReturnGaps.length > 0 && !totalReturnWarningHidden && navHistory.length >= 1 && (
+            <div
+              role="note"
+              style={{
+                margin: '0 0 0.5rem', padding: '0.5rem 0.75rem', fontSize: '0.82rem', lineHeight: 1.45,
+                color: 'var(--warning-text)', background: 'rgba(249, 168, 37, 0.08)',
+                border: '1px solid var(--warning)', borderRadius: 4,
               }}
             >
-              Manage exclusions
-            </button>
-          ) : null}
-        />
-        <SummaryCard label="Avg Yield on Cost" value={pct(totals.avgYoc)} />
-        <SummaryCard label="Current Yield" value={pct(totals.currentYield)} />
-        {sp500 && (
-          <SummaryCard
-            label="S&P 500"
-            value={sp500.price != null && Number.isFinite(Number(sp500.price))
-              ? Number(sp500.price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-              : 'Unavailable'}
-            sub={
-              <span>
-                <span style={{ color: sp500.day_pct == null ? 'var(--text-dim)' : sp500.day_pct >= 0 ? 'var(--pos)' : 'var(--neg)' }}>
-                  Day: {sp500.day_pct != null && Number.isFinite(Number(sp500.day_pct))
-                    ? `${Number(sp500.day_pct) >= 0 ? '+' : ''}${Number(sp500.day_pct).toFixed(2)}%`
-                    : 'Unavailable'}
+              <strong>Total Return may be overstated.</strong> Where deposit and withdrawal history is
+              missing, money you added shows up as investment gain, so this line can look the same as
+              Price Return.
+              <ul style={{ margin: '0.25rem 0', paddingLeft: '1.25rem' }}>
+                {totalReturnGaps.map(line => <li key={line}>{line}</li>)}
+              </ul>
+              Import the broker's full transaction history, including deposits and withdrawals, to fix it.
+              <div style={{ marginTop: '0.35rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setTotalReturnWarningHidden(true)
+                    persistTotalReturnWarningHidden(true)
+                  }}
+                >
+                  Hide this note
+                </button>
+                <span style={{ marginLeft: '0.5rem', color: 'var(--text-dim)' }}>
+                  Turn "Data warning" back on above the chart to see it again.
                 </span>
-                {' · '}
-                <span style={{ color: sp500.ytd_pct == null ? 'var(--text-dim)' : sp500.ytd_pct >= 0 ? 'var(--pos)' : 'var(--neg)' }}>
-                  YTD: {sp500.ytd_pct != null && Number.isFinite(Number(sp500.ytd_pct))
-                    ? `${Number(sp500.ytd_pct) >= 0 ? '+' : ''}${Number(sp500.ytd_pct).toFixed(2)}%`
-                    : 'Unavailable'}
-                </span>
+              </div>
+            </div>
+          )}
+          {navHistory.length >= 1 && navChartPoints.length >= 1 ? <div ref={navChartRef} /> : navHistory.length >= 1 ? (
+            <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '1rem 0' }}>
+              No values were recorded in the selected {navChartPeriodLabel} range
+              {navChartWindow ? ` (${formatPerformanceRange(navChartWindow.start, navChartWindow.end)})` : ''}.
+              Pick a different Shared Performance Date Range above to see the chart.
+            </p>
+          ) : (
+            <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '1rem 0' }}>
+              No NAV snapshots yet. Click "Record NAV" or import data to start tracking.
+            </p>
+          )}
+          <div className="dash-chart-tools">
+            <details>
+              <summary>Chart data tools</summary>
+              <div className="dash-chart-tools-body">
+                <button
+                  className="btn btn-secondary"
+                  style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
+                  disabled={navSnapping}
+                  onClick={() => {
+                    setNavSnapping(true)
+                    setRefreshStatus('Updating prices & dividends before recording NAV...')
+                    runMarketRefresh({ statusMessage: 'Updating prices & dividends before recording NAV...' })
+                      .then(r => {
+                        setDailyChange(r.daily_change || null)
+                        return pf('/api/nav/snapshot', { method: 'POST' })
+                      })
+                      .then(safeJson)
+                      .then(d => {
+                        if (d?.skipped) {
+                          setRefreshStatus(d.reason || 'NAV snapshot skipped because the market is closed.')
+                          setTimeout(() => setRefreshStatus(null), 4500)
+                        } else {
+                          setRefreshStatus('NAV snapshot recorded.')
+                          setTimeout(() => setRefreshStatus(null), 3000)
+                        }
+                        return pf('/api/nav/history').then(safeJson).then(history => { if (Array.isArray(history)) setNavHistory(history) })
+                      })
+                      .catch(() => {
+                        setRefreshStatus('Could not record NAV snapshot.')
+                        setTimeout(() => setRefreshStatus(null), 3000)
+                      })
+                      .finally(() => setNavSnapping(false))
+                  }}
+                >
+                  {navSnapping ? 'Recording...' : 'Record NAV'}
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
+                  disabled={navBackfilling}
+                  title={
+                    (isAggregate
+                      ? "Fill any missing days in each member account's chart by replaying its transactions against actual closing prices (recorded days are never changed)."
+                      : 'Fill any missing days in the chart by replaying transactions against actual closing prices (recorded days are never changed).')
+                    + ' ' + NAV_REPLAY_WAIT_NOTE
+                  }
+                  onClick={() => {
+                    setNavBackfilling(true)
+                    showNavActionStatus(`Backfilling history. ${NAV_REPLAY_WAIT_NOTE}`)
+                    pf('/api/nav/backfill', { method: 'POST' })
+                      .then(navActionJson)
+                      .then(d => {
+                        showNavActionStatus(d?.message || `Backfilled ${d?.rows_added || 0} snapshots.`, 12000)
+                        return pf('/api/nav/history').then(safeJson).then(history => { if (Array.isArray(history)) setNavHistory(history) })
+                      })
+                      .catch((e) => {
+                        showNavActionStatus(`NAV backfill failed: ${e.message}`, 12000)
+                      })
+                      .finally(() => setNavBackfilling(false))
+                  }}
+                >
+                  {navBackfilling ? 'Backfilling...' : 'Backfill History'}
+                </button>
+                {navHistory.length > 0 && (
+                  <button
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
+                    disabled={navRepairing || navBackfilling}
+                    title={`Rebuild a distorted chart: regenerate previously backfilled points from actual prices. Your recorded snapshots and today's value are kept, and a database backup is made first. ${NAV_REPLAY_WAIT_NOTE}`}
+                    onClick={() => {
+                      if (!window.confirm(
+                        'Repair the NAV chart?\n\n' +
+                        'This rebuilds previously backfilled points using actual closing prices to remove distortion. ' +
+                        "Your recorded snapshots and today's value are preserved, and a database backup is taken first.\n\n" +
+                        NAV_REPLAY_WAIT_NOTE
+                      )) {
+                        return
+                      }
+                      setNavRepairing(true)
+                      showNavActionStatus(`Repairing the chart. ${NAV_REPLAY_WAIT_NOTE}`)
+                      pf('/api/nav/repair', { method: 'POST' })
+                        .then(navActionJson)
+                        .then(d => {
+                          showNavActionStatus(d?.message || `Repaired chart (${d?.rows_added || 0} points regenerated).`, 12000)
+                          return pf('/api/nav/history').then(safeJson).then(history => { if (Array.isArray(history)) setNavHistory(history) })
+                        })
+                        .catch((e) => {
+                          showNavActionStatus(`NAV repair failed: ${e.message}`, 12000)
+                        })
+                        .finally(() => setNavRepairing(false))
+                    }}
+                  >
+                    {navRepairing ? 'Repairing...' : 'Repair Chart'}
+                  </button>
+                )}
+              </div>
+            </details>
+            {navActionStatus && (
+              <span role="status" style={{ color: 'var(--text-dim-2)', fontSize: '0.75rem', flexBasis: '100%', textAlign: 'right' }}>
+                {navActionStatus}
               </span>
-            }
+            )}
+          </div>
+        </div>
+        </div>
+        <aside className="dash-side" aria-label="Needs attention, this week, and markets">
+          <AttentionPanel
+            items={attentionItems}
+            totalCount={actionCenter?.summary?.item_count || 0}
+            loading={actionCenter == null}
           />
-        )}
+          <WeekGlance payments={weekPayments} today={weekToday} loading={weekLoading} />
+          <MarketGlance sp500={sp500} />
+        </aside>
       </div>
 
       {irrExclusionOpen && (
@@ -3034,400 +3220,459 @@ export default function Dashboard() {
         </div>
       )}
 
-      <HomeWatchlist />
-
-      {/* Portfolio Equity Curve */}
-      <div className="card" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '0.5rem' }}>
-          <h3 style={{ color: 'var(--accent-2)', margin: 0, fontSize: '1rem' }}>Portfolio Value Over Time</h3>
-          <div
-            role="group"
-            aria-label="Portfolio value chart interval"
-            style={{ display: 'flex', marginLeft: 'auto' }}
-          >
-            {NAV_HISTORY_INTERVALS.map((option, index, options) => (
-              <button
-                key={option.value}
-                type="button"
-                className={`btn btn-sm${navHistoryInterval === option.value ? ' btn-active' : ''}`}
-                style={{
-                  borderRadius: index === 0 ? '4px 0 0 4px' : index === options.length - 1 ? '0 4px 4px 0' : 0,
-                }}
-                aria-pressed={navHistoryInterval === option.value}
-                title={option.title}
-                onClick={() => {
-                  setNavHistoryInterval(option.value)
-                  persistNavHistoryInterval(option.value)
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <div
-            role="group"
-            aria-label="Portfolio value chart return type"
-            style={{ display: 'flex' }}
-          >
-            {[
-              { value: 'price', label: 'Price Return', title: 'Show recorded portfolio value without adding dividend payments' },
-              { value: 'total', label: 'Total Return', title: 'Ends at today\'s value; earlier points are shifted by money withdrawn or deposited after them, so the rise to today is investment gain including dividends' },
-            ].map((option, index, options) => (
-              <button
-                key={option.value}
-                type="button"
-                className={`btn btn-sm${navReturnMode === option.value ? ' btn-active' : ''}`}
-                style={{
-                  borderRadius: index === 0 ? '4px 0 0 4px' : index === options.length - 1 ? '0 4px 4px 0' : 0,
-                }}
-                aria-pressed={navReturnMode === option.value}
-                title={option.title}
-                onClick={() => {
-                  setNavReturnMode(option.value)
-                  persistNavReturnMode(option.value)
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          {navReturnMode === 'total' && totalReturnGaps.length > 0 && (
-            <button
-              type="button"
-              className={`btn btn-sm${totalReturnWarningHidden ? '' : ' btn-active'}`}
-              aria-pressed={!totalReturnWarningHidden}
-              title={totalReturnWarningHidden
-                ? 'Show the note about missing deposit and withdrawal history'
-                : 'Hide the note about missing deposit and withdrawal history'}
-              onClick={() => {
-                const hidden = !totalReturnWarningHidden
-                setTotalReturnWarningHidden(hidden)
-                persistTotalReturnWarningHidden(hidden)
-              }}
-            >
-              Data warning: {totalReturnWarningHidden ? 'Off' : 'On'}
-            </button>
-          )}
-          <button
-            className="btn btn-secondary"
-            style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
-            disabled={navSnapping}
-            onClick={() => {
-              setNavSnapping(true)
-              setRefreshStatus('Updating prices & dividends before recording NAV...')
-              runMarketRefresh({ statusMessage: 'Updating prices & dividends before recording NAV...' })
-                .then(r => {
-                  setDailyChange(r.daily_change || null)
-                  return pf('/api/nav/snapshot', { method: 'POST' })
-                })
-                .then(safeJson)
-                .then(d => {
-                  if (d?.skipped) {
-                    setRefreshStatus(d.reason || 'NAV snapshot skipped because the market is closed.')
-                    setTimeout(() => setRefreshStatus(null), 4500)
-                  } else {
-                    setRefreshStatus('NAV snapshot recorded.')
-                    setTimeout(() => setRefreshStatus(null), 3000)
-                  }
-                  return pf('/api/nav/history').then(safeJson).then(history => { if (Array.isArray(history)) setNavHistory(history) })
-                })
-                .catch(() => {
-                  setRefreshStatus('Could not record NAV snapshot.')
-                  setTimeout(() => setRefreshStatus(null), 3000)
-                })
-                .finally(() => setNavSnapping(false))
-            }}
-          >
-            {navSnapping ? 'Recording...' : 'Record NAV'}
-          </button>
-          <button
-            className="btn btn-secondary"
-            style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
-            disabled={navBackfilling}
-            title={
-              (isAggregate
-                ? "Fill any missing days in each member account's chart by replaying its transactions against actual closing prices (recorded days are never changed)."
-                : 'Fill any missing days in the chart by replaying transactions against actual closing prices (recorded days are never changed).')
-              + ' ' + NAV_REPLAY_WAIT_NOTE
-            }
-            onClick={() => {
-              setNavBackfilling(true)
-              showNavActionStatus(`Backfilling history. ${NAV_REPLAY_WAIT_NOTE}`)
-              pf('/api/nav/backfill', { method: 'POST' })
-                .then(navActionJson)
-                .then(d => {
-                  showNavActionStatus(d?.message || `Backfilled ${d?.rows_added || 0} snapshots.`, 12000)
-                  return pf('/api/nav/history').then(safeJson).then(history => { if (Array.isArray(history)) setNavHistory(history) })
-                })
-                .catch((e) => {
-                  showNavActionStatus(`NAV backfill failed: ${e.message}`, 12000)
-                })
-                .finally(() => setNavBackfilling(false))
-            }}
-          >
-            {navBackfilling ? 'Backfilling...' : 'Backfill History'}
-          </button>
-          {navHistory.length > 0 && (
-            <button
-              className="btn btn-secondary"
-              style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
-              disabled={navRepairing || navBackfilling}
-              title={`Rebuild a distorted chart: regenerate previously backfilled points from actual prices. Your recorded snapshots and today's value are kept, and a database backup is made first. ${NAV_REPLAY_WAIT_NOTE}`}
-              onClick={() => {
-                if (!window.confirm(
-                  'Repair the NAV chart?\n\n' +
-                  'This rebuilds previously backfilled points using actual closing prices to remove distortion. ' +
-                  "Your recorded snapshots and today's value are preserved, and a database backup is taken first.\n\n" +
-                  NAV_REPLAY_WAIT_NOTE
-                )) {
-                  return
-                }
-                setNavRepairing(true)
-                showNavActionStatus(`Repairing the chart. ${NAV_REPLAY_WAIT_NOTE}`)
-                pf('/api/nav/repair', { method: 'POST' })
-                  .then(navActionJson)
-                  .then(d => {
-                    showNavActionStatus(d?.message || `Repaired chart (${d?.rows_added || 0} points regenerated).`, 12000)
-                    return pf('/api/nav/history').then(safeJson).then(history => { if (Array.isArray(history)) setNavHistory(history) })
-                  })
-                  .catch((e) => {
-                    showNavActionStatus(`NAV repair failed: ${e.message}`, 12000)
-                  })
-                  .finally(() => setNavRepairing(false))
-              }}
-            >
-              {navRepairing ? 'Repairing...' : 'Repair Chart'}
-            </button>
-          )}
-          {navActionStatus && (
-            <span role="status" style={{ color: 'var(--text-dim-2)', fontSize: '0.75rem', flexBasis: '100%', textAlign: 'right' }}>
-              {navActionStatus}
-            </span>
-          )}
+      <NotFinancialAdviceNotice />
+      <DashSection id="income" title="Income and reinvestment" summary={incomeGlance} defaultOpen>
+        <div className="summary-strip">
+          <SummaryCard
+            label="Lifetime Income"
+            value={fmt(totals.lifetimeIncome)}
+            color="var(--pos)"
+            title="Recorded dividend payments, plus [DRIP] share purchases that have no matching payment row. Those purchases are real distributions from before an account's payment history was imported."
+          />
+          <SummaryCard label="YTD Dividends" value={fmt(totals.ytdDivs)} color="var(--pos)" />
+          <SummaryCard
+            label="Est. Monthly Income"
+            value={fmt(totals.monthlyIncome)}
+            color="var(--pos)"
+            sub={totals.incomeFromCalendar ? 'Next 12 months on the calendar / 12' : 'Annual estimate / 12'}
+            title={totals.incomeFromCalendar ? FORWARD_INCOME_TITLE : undefined}
+          />
+          <SummaryCard label="Avg Yield on Cost" value={pct(totals.avgYoc)} />
+          <SummaryCard label="Current Yield" value={pct(totals.currentYield)} />
+          <SummaryCard label="Est. Mo$ Reinvested" value={fmt(totals.monthlyReinvested)} color="var(--accent-bright)" sub={forwardIncomeSub} />
+          <SummaryCard label="Est. Mo$ Not Reinvested" value={fmt(totals.monthlyNotReinvested)} color="var(--warning-money)" sub={forwardIncomeSub} />
+          <SummaryCard label="Est. % Reinvested" value={pct(totals.reinvestPct)} color="var(--pos-muted)" sub={forwardIncomeSub} />
+          <SummaryCard
+            label={`${currentMonth} Reinvested`}
+            value={fmt(totals.currentMonthReinvested)}
+            color="var(--accent-bright)"
+            sub={currentMonthSub}
+            title={totals.currentMonthFromCalendar
+              ? 'Payments already received this month that were matched to [DRIP] share purchases, plus scheduled payments from holdings set to DRIP. Changing a DRIP checkbox today does not reclassify payments already received.'
+              : 'Payments this month matched to the [DRIP] share purchases that reinvested them. Changing a DRIP checkbox today does not reclassify payments already received.'}
+          />
+          <SummaryCard
+            label={`${currentMonth} Not Reinvested`}
+            value={fmt(totals.currentMonthNotReinvested)}
+            color="var(--warning-money)"
+            sub={currentMonthSub}
+            title={totals.currentMonthFromCalendar
+              ? 'Payments already received this month with no matching [DRIP] purchase, plus scheduled payments from holdings not set to DRIP. These are taken as cash.'
+              : 'Payments this month with no matching [DRIP] purchase. These were taken as cash.'}
+          />
+          <SummaryCard
+            label={`${currentMonth} % Reinvested`}
+            value={totals.currentMonthReinvestPct != null ? pct(totals.currentMonthReinvestPct) : '—'}
+            color="var(--pos-muted)"
+            sub={currentMonthSub}
+            title={totals.currentMonthFromCalendar
+              ? 'Share of this month\'s calendar income that is reinvested: received payments by their actual [DRIP] purchases, scheduled payments by each holding\'s DRIP setting.'
+              : 'Share of this month\'s recorded payments that were actually reinvested, from the DRIP purchases, not from the current DRIP checkboxes.'}
+          />
         </div>
-        {navReturnMode === 'total' && totalReturnGaps.length > 0 && !totalReturnWarningHidden && navHistory.length >= 1 && (
-          <div
-            role="note"
-            style={{
-              margin: '0 0 0.5rem', padding: '0.5rem 0.75rem', fontSize: '0.82rem', lineHeight: 1.45,
-              color: 'var(--warning-text)', background: 'rgba(249, 168, 37, 0.08)',
-              border: '1px solid var(--warning)', borderRadius: 4,
-            }}
-          >
-            <strong>Total Return may be overstated.</strong> Where deposit and withdrawal history is
-            missing, money you added shows up as investment gain, so this line can look the same as
-            Price Return.
-            <ul style={{ margin: '0.25rem 0', paddingLeft: '1.25rem' }}>
-              {totalReturnGaps.map(line => <li key={line}>{line}</li>)}
-            </ul>
-            Import the broker's full transaction history, including deposits and withdrawals, to fix it.
-            <div style={{ marginTop: '0.35rem' }}>
+        {/* Upcoming Dividends This Week */}
+        <UpcomingDividends payments={weekPayments} today={weekToday} loading={weekLoading} />
+      </DashSection>
+
+      <DashSection id="performance" title="Performance details" summary={performanceGlance}>
+        <div className="summary-strip">
+          <SummaryCard
+            className="price-gl-card"
+            label={isLifetimePerformancePeriod(gradePeriod) ? 'Life Price and Percent' : 'Tracker Price Return %'}
+            value={trackerPerformanceLoading ? 'Loading...' : trackerPriceReturnValue}
+            color={gradeColor(fullTrackerPriceReturn)}
+            sub={[trackerPerformance?.period_label || 'Selected Period', trackerPerformanceRange].filter(Boolean).join(' · ')}
+            note={isLifetimePerformancePeriod(gradePeriod) ? undefined : 'Includes positions fully closed during this range'}
+            title={isLifetimePerformancePeriod(gradePeriod) ? COST_BASIS_SCOPE_NOTE : TRACKER_SCOPE_NOTE}
+          />
+          {!isLifetimePerformancePeriod(gradePeriod) && (
+            <SummaryCard
+              label="Open Lots Price Return %"
+              value={trackerPerformanceLoading ? 'Loading...' : pct(fullOpenLotPriceReturn)}
+              color={gradeColor(fullOpenLotPriceReturn)}
+              sub={[trackerPerformance?.period_label || 'Selected Period', trackerPerformanceRange].filter(Boolean).join(' · ')}
+              note="Fully closed positions excluded"
+              title={OPEN_LOT_SCOPE_NOTE}
+            />
+          )}
+          {!isLifetimePerformancePeriod(gradePeriod) && (
+            <SummaryCard
+              label="Open Lots Total Return %"
+              value={trackerPerformanceLoading ? 'Loading...' : pct(fullOpenLotTotalReturn)}
+              color={gradeColor(fullOpenLotTotalReturn)}
+              sub={[trackerPerformance?.period_label || 'Selected Period', trackerPerformanceRange].filter(Boolean).join(' · ')}
+              note="Fully closed positions excluded · Matches the open-holdings table footer"
+              title={OPEN_LOT_SCOPE_NOTE}
+            />
+          )}
+          <SummaryCard
+            label={appliedIrrExclusions.length ? 'Filtered IRR' : 'Portfolio IRR'}
+            value={irrExclusionLoading ? 'Updating…' : hasPortfolioIrr ? pct(portfolioIrr) : 'Unavailable'}
+            color={hasPortfolioIrr ? gradeColor(portfolioIrr) : undefined}
+            sub={irrSub}
+            title={irrTitle}
+            action={(irrExclusionOptions.length > 0 || appliedIrrExclusions.length > 0) ? (
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-secondary"
+                style={{ padding: '0.2rem 0.45rem', fontSize: '0.7rem' }}
+                disabled={irrExclusionLoading}
                 onClick={() => {
-                  setTotalReturnWarningHidden(true)
-                  persistTotalReturnWarningHidden(true)
+                  setIrrExclusionDraft(appliedIrrExclusions)
+                  setIrrExclusionOpen(true)
                 }}
               >
-                Hide this note
+                Manage exclusions
               </button>
-              <span style={{ marginLeft: '0.5rem', color: 'var(--text-dim)' }}>
-                Turn "Data warning" back on above the chart to see it again.
-              </span>
-            </div>
-          </div>
-        )}
-        {navHistory.length >= 1 && navChartPoints.length >= 1 ? <div ref={navChartRef} /> : navHistory.length >= 1 ? (
-          <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '1rem 0' }}>
-            No values were recorded in the selected {navChartPeriodLabel} range
-            {navChartWindow ? ` (${formatPerformanceRange(navChartWindow.start, navChartWindow.end)})` : ''}.
-            Pick a different Shared Performance Date Range above to see the chart.
+            ) : null}
+          />
+        </div>
+        {trackerAccountingCoverage && !trackerPerformanceLoading && (
+          <p className="tr-note" style={{ marginTop: 0 }}>
+            <strong>Tracker accounting:</strong> {trackerAccountingCoverage}
           </p>
+        )}
+      </DashSection>
+
+      <DashSection id="risk" title="Risk and grade" summary={riskGlance}>
+        {isLifetimePerformancePeriod(gradePeriod) ? (
+          <div className="alert alert-info" style={{ marginTop: 0 }}>
+            <strong>Grade cannot be computed for the Lifetime setting.</strong>{' '}
+            Open G/L is cost-basis G/L, not a daily price series, so Portfolio Grade, beta, Sharpe,
+            Sortino, Calmar, Omega, Ulcer, Diversification Ratio, and Capture Ratio stay blank. Pick YTD, 1M, 1Y, 5Y, All, or Custom
+            to grade that market window.
+          </div>
         ) : (
-          <p style={{ color: 'var(--text-dim)', fontSize: '0.85rem', margin: '1rem 0' }}>
-            No NAV snapshots yet. Click "Record NAV" or import data to start tracking.
-          </p>
+        <p className="tr-note" style={{ marginTop: 0 }}>
+          <strong>{activePortfolioGrade.period_label || 'Grade period'}:</strong>{' '}
+          {formatPerformanceRange(
+            activePortfolioGrade.actual_start_date,
+            activePortfolioGrade.actual_end_date,
+          ) || (tickerRiskLoading ? 'Loading dates...' : 'Dates unavailable')}
+          {activePortfolioGrade.requested_start_date
+            && activePortfolioGrade.actual_start_date !== activePortfolioGrade.requested_start_date
+            ? ` (requested from ${formatPerformanceRange(
+              activePortfolioGrade.requested_start_date,
+              activePortfolioGrade.requested_end_date,
+            )})`
+            : ''}
+          . These dates apply to the Portfolio Grade, beta, and risk-ratio cards below.
+          {/* A window this short can't carry the ratios — say so, rather than
+              leaving a strip of dashes that reads like a failed load. */}
+          {activePortfolioGrade.window_too_short && (
+            <>
+              {' '}
+              <strong style={{ color: 'var(--warning-money)' }}>
+                Only {activePortfolioGrade.window_observations ?? 0} trading{' '}
+                {activePortfolioGrade.window_observations === 1 ? 'day' : 'days'} in this window.
+              </strong>{' '}
+              The risk ratios annualize daily returns, so they need at least{' '}
+              {SHORT_WINDOW_MIN_TRADING_DAYS} trading days before they mean anything — pick a
+              longer period to grade this portfolio.
+            </>
+          )}
+        </p>
         )}
-      </div>
-
-      {/* Grade Thresholds (collapsible) */}
-      <details className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem' }}>
-        <summary style={{ cursor: 'pointer', color: 'var(--accent-2)', fontWeight: 500 }}>Grade & Exposure Guide</summary>
-        <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, margin: '0.75rem 0 0' }}>
-          When Open G/L is selected, Portfolio Grade and the risk indexes stay blank. Expand this guide
-          for how long Lifetime is, which filters grade, and why 5Y and All work but Life does not.
-        </p>
-        <GradePeriodHelp variant="dashboard" />
-        <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, margin: '0.75rem 0 0' }}>
-          Portfolio beta is an exposure readout, not an input to the composite grade. It estimates how sensitive the portfolio is to the selected benchmark: 1.00x moves roughly with the benchmark, 0.80x moves about 80% as much, and 1.20x moves about 120% as much. The dollar estimate below beta translates a 1% benchmark move into an approximate portfolio-value move.
-        </p>
-        <div style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, marginTop: '0.5rem' }}>
-          <div>Conservative income: 0.50-0.70 beta</div>
-          <div>Balanced income: 0.70-0.90 beta</div>
-          <div>Aggressive income: 0.90-1.15 beta</div>
-          <div>Very aggressive: &gt;1.15 beta</div>
-        </div>
-        <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, margin: '0.75rem 0 0' }}>
-          <strong style={{ color: 'var(--text-strong)' }}>Diversification Ratio</strong> is the weighted average
-          volatility of your holdings divided by the volatility of the whole portfolio. At 1.00 the holdings move
-          together, so owning many of them removed no risk; higher means they offset one another. It complements
-          <strong> Diversification</strong> (effective holdings), which only counts how evenly money is spread: ten
-          funds writing calls on the same index count as ten holdings but diversify like one. Cash adds nothing
-          to either side, so it earns no credit.
-        </p>
-        <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, margin: '0.5rem 0 0' }}>
-          <strong style={{ color: 'var(--text-strong)' }}>Capture Ratio</strong> is upside capture divided by
-          downside capture against the S&amp;P 500 (SPY). Above 1.00 the portfolio kept more of the market&apos;s
-          gains than of its losses; a fund that simply tracks the market at any beta scores about 1.00. Downside
-          Capture alone rewards funds that cap their upside, as covered-call funds do, so this asks whether that
-          protection was worth what it gave up. It is blank when the portfolio rose on the market&apos;s down days.
-        </p>
-        <div style={{ marginTop: '0.75rem', overflowX: 'auto' }}>
-          <table style={{ fontSize: '0.8rem' }}>
-            <thead>
-              <tr><th>Metric</th><th>What It Measures</th><th>A</th><th>B</th><th>C</th><th>D</th><th>F</th><th>Weight</th></tr>
-            </thead>
-            <tbody>
-              {portfolioGradeGuideRows().map(row => (
-                <tr key={row.metric}>
-                  <td>{row.metric}</td>
-                  <td>{row.measures}</td>
-                  <td>{row.a}</td>
-                  <td>{row.b}</td>
-                  <td>{row.c}</td>
-                  <td>{row.d}</td>
-                  <td>{row.f}</td>
-                  <td>{row.portfolioShare}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p style={{ color: 'var(--text-dim)', fontSize: '0.78rem', lineHeight: 1.45, margin: '0.4rem 0 0' }}>
-          Weight is each metric&apos;s share of the grade when every metric can be measured. One that cannot
-          (NAV Health without NAV-erosion data, or Capture Ratio when downside capture is not positive) drops out and
-          the rest scale up to fill its share. Change weights and bands in Settings.
-        </p>
-      </details>
-
-      {/* Account Alpha guide (collapsible) */}
-      <details className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem' }}>
-        <summary style={{ cursor: 'pointer', color: 'var(--accent-2)', fontWeight: 500 }}>Understanding Account Alpha</summary>
-        <div style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.5, marginTop: '0.75rem' }}>
-          <p style={{ margin: '0 0 0.65rem' }}>
-            <strong style={{ color: 'var(--text-strong)' }}>What it is.</strong> Account Alpha is the yearly
-            return your whole account earned beyond what its market exposure explains. The app rebuilds the
-            account&apos;s day-by-day return from its recorded daily values, takes out your deposits,
-            withdrawals, and transfers (so adding money never counts as a gain), and compares that return with
-            the S&amp;P 500 (SPY) or the Nasdaq-100 (QQQ), whichever the account tracks more closely. Both sides
-            include distributions. It is annualized and measured against a 5% risk-free rate, the same definition
-            as the Alpha column on individual holdings.
-          </p>
-          <p style={{ margin: '0 0 0.35rem' }}>
-            <strong style={{ color: 'var(--text-strong)' }}>How to read it.</strong>
-          </p>
-          <ul style={{ margin: '0 0 0.65rem', paddingLeft: '1.2rem' }}>
-            <li>
-              <strong style={{ color: 'var(--pos)' }}>Positive</strong> — the account did better than its
-              beta alone predicts. +3%/yr means roughly three percentage points a year that market exposure does
-              not explain, coming from what you hold, the income it pays, and when you bought or sold.
-            </li>
-            <li>
-              <strong style={{ color: 'var(--text-strong)' }}>Near zero</strong> — the return is about what the
-              account&apos;s exposure to the market would have produced on its own.
-            </li>
-            <li>
-              <strong style={{ color: 'var(--neg)' }}>Negative</strong> — the account lagged what its exposure
-              predicts. Common causes are capped upside in covered-call funds during rallies, fund expenses,
-              margin interest, cash sitting idle, and poorly timed trades.
-            </li>
-          </ul>
-          <p style={{ margin: '0 0 0.65rem' }}>
-            <strong style={{ color: 'var(--text-strong)' }}>Read it with the beta beside it.</strong> Alpha is
-            measured against that beta. &ldquo;β 0.75 vs Nasdaq-100&rdquo; with +4%/yr alpha means the account
-            moved about 75% as much as the Nasdaq-100 and still earned roughly 4% a year more than that exposure
-            implies. A low-beta income account can show positive alpha in a falling market just by losing less
-            than its beta predicts, so compare the account and benchmark returns on the card as well.
-          </p>
-          <ul style={{ margin: '0 0 0.65rem', paddingLeft: '1.2rem' }}>
-            <li>
-              <strong style={{ color: 'var(--text-strong)' }}>Short windows swing hard.</strong> A daily average
-              is scaled up to a full year, so a few weeks can read ±20%. Trust 6M or longer over 1M or 3M.
-            </li>
-            <li>
-              <strong style={{ color: 'var(--text-strong)' }}>The card shows its own dates.</strong> They can be
-              shorter than the selected period: the measurement starts no earlier than your first imported
-              transaction history and ends at the last one, because a deposit outside an imported history would
-              otherwise be counted as return.
-            </li>
-            <li>
-              <strong style={{ color: 'var(--text-strong)' }}>It is not the holdings&apos; Alpha column.</strong>{' '}
-              That column measures each fund&apos;s own price history. Account Alpha measures what your account
-              actually earned, including your trades, cash, fees, and interest. It is not part of the Portfolio
-              Grade.
-            </li>
-          </ul>
-          <p style={{ margin: '0 0 0.35rem' }}>
-            <strong style={{ color: 'var(--text-strong)' }}>When the card is hidden.</strong> It appears only
-            when there is enough data to calculate it honestly:
-          </p>
-          <ul style={{ margin: 0, paddingLeft: '1.2rem' }}>
-            <li>
-              A broker transaction history that includes deposits and withdrawals has been imported for this
-              account (for Owner or an aggregate, for every member account) and covers the period. Files filtered
-              to only trades or only dividends do not count.
-            </li>
-            <li>At least 16 recorded daily account values fall inside that history.</li>
-            <li>
-              Every transfer of shares in or out can be priced, and no day&apos;s value jumps more than 25%
-              without a recorded deposit or withdrawal to explain it.
-            </li>
-            <li>A market window is selected; Life has no daily series to measure.</li>
-          </ul>
-          {accountAlpha && !accountAlpha.available && accountAlpha.windowKey === selectedGradeDataKey && accountAlpha.message && (
-            <p style={{ margin: '0.65rem 0 0' }}>
-              <strong style={{ color: 'var(--text-strong)' }}>For this portfolio right now:</strong>{' '}
-              {accountAlpha.message}
-            </p>
+        <div className="summary-strip">
+          <SummaryCard
+            className="summary-card-grade"
+            label="Portfolio Grade"
+            value={activePortfolioGrade.overall
+              ? (
+                <GradeButton
+                  grade={activePortfolioGrade.overall}
+                  large
+                  onClick={() => setShowPortfolioGradeBreakdown(true)}
+                  title="Show how the Portfolio Grade is calculated"
+                />
+              )
+              : '—'}
+            sub={
+              isLifetimePerformancePeriod(gradePeriod)
+                ? GRADE_LIFETIME_CARD_NOTE
+                : (activePortfolioGrade.score != null ? `Score: ${activePortfolioGrade.score}` : null)
+            }
+          />
+          <BenchmarkBetaCard
+            benchmark={betaBenchmark}
+            onBenchmarkChange={setBetaBenchmark}
+            beta={marketExposure.beta}
+            exposure={marketExposure.betaAdjustedExposure}
+          />
+          {accountAlphaShown && <AccountAlphaCard data={accountAlpha} />}
+          <SummaryCard label="Ulcer Index" value={fmtRatio(activePortfolioGrade.ulcer_index)} />
+          <SummaryCard label="Calmar Ratio" value={fmtRatio(activePortfolioGrade.calmar)} />
+          <SummaryCard label="Omega Ratio" value={fmtRatio(activePortfolioGrade.omega)} />
+          <SummaryCard label="Sortino Ratio" value={fmtRatio(activePortfolioGrade.sortino)} />
+          <SummaryCard label="Sharpe Ratio" value={fmtRatio(activePortfolioGrade.sharpe)} />
+          <SummaryCard
+            label="Diversification Ratio"
+            value={fmtRatio(activePortfolioGrade.diversification_ratio)}
+            sub={activePortfolioGrade.effective_n != null ? `Effective holdings: ${activePortfolioGrade.effective_n}` : null}
+            title="Weighted average holding volatility ÷ portfolio volatility. 1.00 means the holdings move together and spreading money across them removed no risk; higher means they offset one another."
+          />
+          <SummaryCard
+            label="Capture Ratio"
+            value={fmtRatio(activePortfolioGrade.capture_ratio)}
+            sub={activePortfolioGrade.up_capture != null && activePortfolioGrade.down_capture != null
+              ? `Up ${activePortfolioGrade.up_capture}% · Down ${activePortfolioGrade.down_capture}%`
+              : null}
+            title="Upside capture ÷ downside capture versus the S&P 500 (SPY). Above 1.00 the portfolio kept more of the market's gains than of its losses."
+          />
+          {concentration && (
+            <SummaryCard
+              label="Top 5 Holdings"
+              value={pct(concentration.top5Share)}
+              sub={concentration.top5.map(row => row.ticker).join(', ')}
+              note={`Largest: ${concentration.top5[0].ticker} ${pct(concentration.top5[0].share)}`}
+              title="Share of holdings value (excluding cash) in the five largest positions. A high share means a cut or a price drop in a few funds moves the whole portfolio."
+            />
           )}
         </div>
-      </details>
+        {(() => {
+          const atRisk = enrichedHoldings
+            .filter(h => isAtClosureRisk(h._closure))
+            .sort((a, b) => (b._closure_sort || 0) - (a._closure_sort || 0) || (a._closure.aum || 0) - (b._closure.aum || 0))
+          if (!atRisk.length) return null
+          const sig = atRisk.map(h => h.ticker).sort().join(',')
+          const highCount = atRisk.filter(h => h._closure.tier === 'high').length
+          // Serious cases get full detail. Watch is a fund at least a year old that
+          // is under the asset or fee line, collapsed to a ticker list.
+          const serious = atRisk.filter(h => h._closure.tier === 'high' || h._closure.tier === 'elevated')
+          const watch = atRisk.filter(h => h._closure.tier === 'watch')
+          return (
+            <DismissibleBanner
+              key={sig}
+              storageKey={CLOSURE_DISMISS_KEY}
+              signature={sig}
+              initiallyCollapsed
+              collapsedContent={
+                <>
+                  <span style={{ color: highCount ? 'var(--neg)' : 'var(--warning-money)' }}>⚠</span>
+                  <span>
+                    {atRisk.length} ETF{atRisk.length !== 1 ? 's' : ''} flagged for possible closure
+                    {highCount ? ` (${highCount} high risk)` : ''}.
+                  </span>
+                </>
+              }
+            >
+              <strong style={{ display: 'block' }}>
+                {atRisk.length} ETF{atRisk.length !== 1 ? 's' : ''} in this portfolio {atRisk.length !== 1 ? 'are' : 'is'} small
+                enough to carry closure risk{highCount ? ` — ${highCount} at high risk` : ''}.
+              </strong>
+              <p style={{ margin: '0.4rem 0 0.35rem' }}>
+                ETF issuers earn roughly <em>assets × expense ratio</em> per year, so a fund that stays too
+                small to cover its running costs is a candidate for liquidation — which would force a sale
+                (a possible taxable event) and reinvestment.
+              </p>
+              {serious.length > 0 && (
+                <ul style={{ margin: '0 0 0.35rem', paddingLeft: '1.4rem' }}>
+                  {serious.map(h => {
+                    const tier = CLOSURE_TIER[h._closure.tier] || CLOSURE_TIER.unknown
+                    return (
+                      <li key={h.ticker} style={{ marginBottom: '0.2rem' }}>
+                        <strong>{h.ticker}</strong>{' '}
+                        <span style={{ color: tier.color, fontWeight: 700 }}>{tier.label}</span>
+                        {' — '}
+                        <span style={{ color: 'var(--text-dim)' }}>{h._closure.reason}</span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+              {watch.length > 0 && (
+                <p style={{ margin: '0 0 0.15rem' }}>
+                  <span style={{ color: CLOSURE_TIER.watch.color, fontWeight: 700 }}>Watch</span>{' '}
+                  <span style={{ color: 'var(--text-dim)' }}>
+                    (small — under $50M, or under about $500k a year in fees):{' '}
+                    {watch.map(h => h.ticker).join(', ')}
+                  </span>
+                </p>
+              )}
+              <p style={{ margin: '0.45rem 0 0', color: 'var(--text-dim)', fontSize: '0.8rem' }}>
+                Estimated from fund size and fees, not a closure announcement — confirm on the issuer's
+                site. See the <strong>Close?</strong> column for a per-holding rating. Informational only,
+                not investment advice.
+              </p>
+            </DismissibleBanner>
+          )
+        })()}
+        <NavAssessmentPanel period={gradePeriod} start={gradeCustomStart} end={gradeCustomEnd} />
+        {/* Grade Thresholds (collapsible) */}
+        <details className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem' }}>
+          <summary style={{ cursor: 'pointer', color: 'var(--accent-2)', fontWeight: 500 }}>Grade & Exposure Guide</summary>
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, margin: '0.75rem 0 0' }}>
+            When Open G/L is selected, Portfolio Grade and the risk indexes stay blank. Expand this guide
+            for how long Lifetime is, which filters grade, and why 5Y and All work but Life does not.
+          </p>
+          <GradePeriodHelp variant="dashboard" />
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, margin: '0.75rem 0 0' }}>
+            Portfolio beta is an exposure readout, not an input to the composite grade. It estimates how sensitive the portfolio is to the selected benchmark: 1.00x moves roughly with the benchmark, 0.80x moves about 80% as much, and 1.20x moves about 120% as much. The dollar estimate below beta translates a 1% benchmark move into an approximate portfolio-value move.
+          </p>
+          <div style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, marginTop: '0.5rem' }}>
+            <div>Conservative income: 0.50-0.70 beta</div>
+            <div>Balanced income: 0.70-0.90 beta</div>
+            <div>Aggressive income: 0.90-1.15 beta</div>
+            <div>Very aggressive: &gt;1.15 beta</div>
+          </div>
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, margin: '0.75rem 0 0' }}>
+            <strong style={{ color: 'var(--text-strong)' }}>Diversification Ratio</strong> is the weighted average
+            volatility of your holdings divided by the volatility of the whole portfolio. At 1.00 the holdings move
+            together, so owning many of them removed no risk; higher means they offset one another. It complements
+            <strong> Diversification</strong> (effective holdings), which only counts how evenly money is spread: ten
+            funds writing calls on the same index count as ten holdings but diversify like one. Cash adds nothing
+            to either side, so it earns no credit.
+          </p>
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.45, margin: '0.5rem 0 0' }}>
+            <strong style={{ color: 'var(--text-strong)' }}>Capture Ratio</strong> is upside capture divided by
+            downside capture against the S&amp;P 500 (SPY). Above 1.00 the portfolio kept more of the market&apos;s
+            gains than of its losses; a fund that simply tracks the market at any beta scores about 1.00. Downside
+            Capture alone rewards funds that cap their upside, as covered-call funds do, so this asks whether that
+            protection was worth what it gave up. It is blank when the portfolio rose on the market&apos;s down days.
+          </p>
+          <div style={{ marginTop: '0.75rem', overflowX: 'auto' }}>
+            <table style={{ fontSize: '0.8rem' }}>
+              <thead>
+                <tr><th>Metric</th><th>What It Measures</th><th>A</th><th>B</th><th>C</th><th>D</th><th>F</th><th>Weight</th></tr>
+              </thead>
+              <tbody>
+                {portfolioGradeGuideRows().map(row => (
+                  <tr key={row.metric}>
+                    <td>{row.metric}</td>
+                    <td>{row.measures}</td>
+                    <td>{row.a}</td>
+                    <td>{row.b}</td>
+                    <td>{row.c}</td>
+                    <td>{row.d}</td>
+                    <td>{row.f}</td>
+                    <td>{row.portfolioShare}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.78rem', lineHeight: 1.45, margin: '0.4rem 0 0' }}>
+            Weight is each metric&apos;s share of the grade when every metric can be measured. One that cannot
+            (NAV Health without NAV-erosion data, or Capture Ratio when downside capture is not positive) drops out and
+            the rest scale up to fill its share. Change weights and bands in Settings.
+          </p>
+        </details>
+        {/* Account Alpha guide (collapsible) */}
+        <details className="card" style={{ marginBottom: '1rem', padding: '0.75rem 1rem' }}>
+          <summary style={{ cursor: 'pointer', color: 'var(--accent-2)', fontWeight: 500 }}>Understanding Account Alpha</summary>
+          <div style={{ color: 'var(--text-dim)', fontSize: '0.82rem', lineHeight: 1.5, marginTop: '0.75rem' }}>
+            <p style={{ margin: '0 0 0.65rem' }}>
+              <strong style={{ color: 'var(--text-strong)' }}>What it is.</strong> Account Alpha is the yearly
+              return your whole account earned beyond what its market exposure explains. The app rebuilds the
+              account&apos;s day-by-day return from its recorded daily values, takes out your deposits,
+              withdrawals, and transfers (so adding money never counts as a gain), and compares that return with
+              the S&amp;P 500 (SPY) or the Nasdaq-100 (QQQ), whichever the account tracks more closely. Both sides
+              include distributions. It is annualized and measured against a 5% risk-free rate, the same definition
+              as the Alpha column on individual holdings.
+            </p>
+            <p style={{ margin: '0 0 0.35rem' }}>
+              <strong style={{ color: 'var(--text-strong)' }}>How to read it.</strong>
+            </p>
+            <ul style={{ margin: '0 0 0.65rem', paddingLeft: '1.2rem' }}>
+              <li>
+                <strong style={{ color: 'var(--pos)' }}>Positive</strong> — the account did better than its
+                beta alone predicts. +3%/yr means roughly three percentage points a year that market exposure does
+                not explain, coming from what you hold, the income it pays, and when you bought or sold.
+              </li>
+              <li>
+                <strong style={{ color: 'var(--text-strong)' }}>Near zero</strong> — the return is about what the
+                account&apos;s exposure to the market would have produced on its own.
+              </li>
+              <li>
+                <strong style={{ color: 'var(--neg)' }}>Negative</strong> — the account lagged what its exposure
+                predicts. Common causes are capped upside in covered-call funds during rallies, fund expenses,
+                margin interest, cash sitting idle, and poorly timed trades.
+              </li>
+            </ul>
+            <p style={{ margin: '0 0 0.65rem' }}>
+              <strong style={{ color: 'var(--text-strong)' }}>Read it with the beta beside it.</strong> Alpha is
+              measured against that beta. &ldquo;β 0.75 vs Nasdaq-100&rdquo; with +4%/yr alpha means the account
+              moved about 75% as much as the Nasdaq-100 and still earned roughly 4% a year more than that exposure
+              implies. A low-beta income account can show positive alpha in a falling market just by losing less
+              than its beta predicts, so compare the account and benchmark returns on the card as well.
+            </p>
+            <ul style={{ margin: '0 0 0.65rem', paddingLeft: '1.2rem' }}>
+              <li>
+                <strong style={{ color: 'var(--text-strong)' }}>Short windows swing hard.</strong> A daily average
+                is scaled up to a full year, so a few weeks can read ±20%. Trust 6M or longer over 1M or 3M.
+              </li>
+              <li>
+                <strong style={{ color: 'var(--text-strong)' }}>The card shows its own dates.</strong> They can be
+                shorter than the selected period: the measurement starts no earlier than your first imported
+                transaction history and ends at the last one, because a deposit outside an imported history would
+                otherwise be counted as return.
+              </li>
+              <li>
+                <strong style={{ color: 'var(--text-strong)' }}>It is not the holdings&apos; Alpha column.</strong>{' '}
+                That column measures each fund&apos;s own price history. Account Alpha measures what your account
+                actually earned, including your trades, cash, fees, and interest. It is not part of the Portfolio
+                Grade.
+              </li>
+            </ul>
+            <p style={{ margin: '0 0 0.35rem' }}>
+              <strong style={{ color: 'var(--text-strong)' }}>When the card is hidden.</strong> It appears only
+              when there is enough data to calculate it honestly:
+            </p>
+            <ul style={{ margin: 0, paddingLeft: '1.2rem' }}>
+              <li>
+                A broker transaction history that includes deposits and withdrawals has been imported for this
+                account (for Owner or an aggregate, for every member account) and covers the period. Files filtered
+                to only trades or only dividends do not count.
+              </li>
+              <li>At least 16 recorded daily account values fall inside that history.</li>
+              <li>
+                Every transfer of shares in or out can be priced, and no day&apos;s value jumps more than 25%
+                without a recorded deposit or withdrawal to explain it.
+              </li>
+              <li>A market window is selected; Life has no daily series to measure.</li>
+            </ul>
+            {accountAlpha && !accountAlpha.available && accountAlpha.windowKey === selectedGradeDataKey && accountAlpha.message && (
+              <p style={{ margin: '0.65rem 0 0' }}>
+                <strong style={{ color: 'var(--text-strong)' }}>For this portfolio right now:</strong>{' '}
+                {accountAlpha.message}
+              </p>
+            )}
+          </div>
+        </details>
+      </DashSection>
 
-      {/* Upcoming Dividends This Week */}
-      <UpcomingDividends payments={weekPayments} today={weekToday} loading={weekLoading} />
-
-      {/* Portfolio Overview — Donut + Category Table */}
-      {overviewGroups && (
-        <PortfolioOverview
-          groups={overviewGroups}
-          categories={overviewCategories}
-          totalValue={totals.currentValue}
-          income={overviewIncome}
-          categoryId={overviewCategoryId}
-          subcategoryId={overviewSubcategoryId}
-          onFilterChange={(categoryId, subcategoryId) => {
-            setOverviewCategoryId(categoryId)
-            setOverviewSubcategoryId(subcategoryId)
-          }}
-          returnMode={overviewReturnMode}
-          onReturnModeChange={mode => {
-            setOverviewReturnMode(mode)
-            persistOverviewReturnMode(mode)
-          }}
+      <DashSection id="holdings" title="Allocation and holdings" summary={holdingsGlance}>
+        {/* Portfolio Overview — Donut + Category Table */}
+        {overviewGroups && (
+          <PortfolioOverview
+            groups={overviewGroups}
+            categories={overviewCategories}
+            totalValue={totals.currentValue}
+            income={overviewIncome}
+            categoryId={overviewCategoryId}
+            subcategoryId={overviewSubcategoryId}
+            onFilterChange={(categoryId, subcategoryId) => {
+              setOverviewCategoryId(categoryId)
+              setOverviewSubcategoryId(subcategoryId)
+            }}
+            returnMode={overviewReturnMode}
+            onReturnModeChange={mode => {
+              setOverviewReturnMode(mode)
+              persistOverviewReturnMode(mode)
+            }}
+          />
+        )}
+        <HomeWatchlist />
+        <CommonInfoPanel
+          embedded
+          navRange={{ period: gradePeriod, start: gradeCustomStart, end: gradeCustomEnd }}
+          navEnabled={!isLifetimePerformancePeriod(gradePeriod) && !gradeRangeError}
+          onTickerClick={ticker => openTickerResearch(ticker)}
+          onNavChange={refreshPortfolioCoverage}
+          tickerGrades={activeTickerGrades}
+          tickerRisk={activeTickerRisk}
         />
-      )}
-
-      <CommonInfoPanel
-        embedded
-        navRange={{ period: gradePeriod, start: gradeCustomStart, end: gradeCustomEnd }}
-        navEnabled={!isLifetimePerformancePeriod(gradePeriod) && !gradeRangeError}
-        onTickerClick={ticker => openTickerResearch(ticker)}
-        onNavChange={refreshPortfolioCoverage}
-        tickerGrades={activeTickerGrades}
-        tickerRisk={activeTickerRisk}
-      />
-
+      </DashSection>
       <GradeBreakdownModal
         open={showPortfolioGradeBreakdown && Boolean(activePortfolioGrade.overall)}
         onClose={closePortfolioGradeBreakdown}
