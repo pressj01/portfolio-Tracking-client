@@ -30,6 +30,7 @@ import {
 import { DividendWeekGrid } from '../components/DividendMonthGrid'
 import LotSortHeader from '../components/LotSortHeader'
 import HomeWatchlist from '../components/HomeWatchlist'
+import TickerTape from '../components/TickerTape'
 import {
   MIN_PERFORMANCE_DATE,
   PERFORMANCE_PERIODS,
@@ -2416,6 +2417,7 @@ export default function Dashboard() {
 
   return (
     <div className="page dashboard">
+      <TickerTape />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
         <div style={{ flex: '0 0 auto' }}>
           <h1 style={{ marginBottom: 0, whiteSpace: 'nowrap' }}>Portfolio Dashboard</h1>

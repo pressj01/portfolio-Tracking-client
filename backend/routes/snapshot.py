@@ -82,6 +82,63 @@ def market_snapshot():
     return jsonify(payload)
 
 
+# ── Ticker tape ─────────────────────────────────────────────────────────────
+# The scrolling banner on the Dashboard (off unless turned on in Settings).
+# The Dashboard sends the tickers the user picked. Live prices use the batched
+# live-quote call; year-ago closes a daily download per new symbol, each kept
+# for six hours because a one-year change barely moves.
+
+_ticker_tape_year_ago = {}  # Yahoo symbol -> (close or None, fetched at)
+_ticker_tape_lock = threading.Lock()
+TICKER_TAPE_YEAR_AGO_TTL = 6 * 3600
+
+
+def _ticker_tape_year_ago_closes(symbols):
+    import ticker_tape as tt
+
+    cache = _ticker_tape_year_ago
+    now = time.time()
+    stale = [s for s in symbols if s not in cache or now - cache[s][1] >= TICKER_TAPE_YEAR_AGO_TTL]
+    if stale:
+        try:
+            raw = _app._chunked_yf_download(list(stale), period="1y", interval="1d", auto_adjust=False,
+                                            provider_override="yahoo", progress=False)
+            close = raw["Close"] if isinstance(raw, pd.DataFrame) and "Close" in raw else pd.DataFrame()
+            if isinstance(close, pd.Series):
+                close = close.to_frame(stale[0])
+            for sym in stale:
+                s = close[sym].dropna() if sym in close else pd.Series(dtype=float)
+                value = tt.year_ago_close([(stamp.date(), float(v)) for stamp, v in zip(s.index, s.values)])
+                # A symbol with no history is remembered too, so it isn't re-downloaded every refresh.
+                cache[sym] = (value, now)
+        except Exception:
+            _app.app.logger.warning("Ticker tape could not load one-year prices", exc_info=True)
+    return {s: cache[s][0] for s in symbols if s in cache and cache[s][0] is not None}
+
+
+@_route("/api/ticker-tape")
+def ticker_tape():
+    """Prices with today's and the one-year change: ``?tickers=^GSPC,QQQ,GC=F``."""
+    import live_quote
+    import ticker_tape as tt
+    from market_symbols import yahoo_symbol_for_ticker
+
+    raw = request.args.get("tickers")
+    tickers = tt.clean_tickers(raw) if raw is not None else list(tt.DEFAULT_TICKERS)
+    if not tickers:
+        return jsonify(quotes={}, missing=[], stale=False, cooling_down=False)
+    symbol_for = {t: (yahoo_symbol_for_ticker(t) or t).upper() for t in tickers}
+    symbols = list(dict.fromkeys(symbol_for.values()))
+    with _ticker_tape_lock:
+        rows, meta = live_quote.fetch_live_quotes(symbols, live_quote._yahoo_request)
+        quotes = {sym: rows.get(sym) for sym in symbols}
+        year_ago = _ticker_tape_year_ago_closes(symbols) if any(quotes.values()) else {}
+    if not any(quotes.values()) and meta.get("error"):
+        return jsonify(error=meta.get("error"), cooling_down=bool(meta.get("cooling_down"))), 502
+    payload = tt.build_tape(symbol_for, quotes, year_ago, stale=meta.get("stale"))
+    payload["cooling_down"] = bool(meta.get("cooling_down"))
+    return jsonify(payload)
+
 
 def register_routes(app_module):
     """Add this module's routes to the Flask app in ``app_module`` (app.py).

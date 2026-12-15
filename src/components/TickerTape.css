@@ -1,0 +1,251 @@
+/* Scrolling ticker tape across the top of the Dashboard. */
+.ticker-tape-wrap {
+  margin: 0 0 1rem;
+}
+
+.ticker-tape {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  font-size: 0.82rem;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ticker-tape-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  /* Fade the ends so items slide in and out instead of being cut off. */
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 2.5%, #000 97.5%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 2.5%, #000 97.5%, transparent);
+}
+
+.ticker-tape-message {
+  flex: 1 1 auto;
+  padding: 0.6rem 1rem;
+  color: var(--text-dim);
+}
+
+/* Two identical runs side by side; moving the pair by half its width loops seamlessly. */
+.ticker-tape-track {
+  display: inline-flex;
+  animation: ticker-tape-scroll 60s linear infinite;
+  will-change: transform;
+}
+
+.ticker-tape-viewport:hover .ticker-tape-track {
+  animation-play-state: paused;
+}
+
+.ticker-tape-run {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.6rem 0;
+}
+
+.ticker-tape-entry {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ticker-tape-group {
+  margin: 0 0.5rem 0 1.25rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ticker-tape-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0 1.1rem;
+  color: var(--text);
+}
+
+.ticker-tape-item b {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.ticker-tape-price,
+.ticker-tape-chg {
+  font-variant-numeric: tabular-nums;
+}
+
+.ticker-tape-chg.up { color: var(--pos); }
+.ticker-tape-chg.down { color: var(--neg); }
+.ticker-tape-chg.flat { color: var(--text-dim); }
+
+.ticker-tape-suffix {
+  color: var(--text-dim);
+}
+
+/* Edit button pinned at the right end of the tape. */
+.ticker-tape-edit {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 0 0.85rem;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.ticker-tape-edit:hover,
+.ticker-tape-edit:focus-visible,
+.ticker-tape-edit.active {
+  color: var(--accent);
+}
+
+.ticker-tape-edit-flag {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  min-width: 13px;
+  height: 13px;
+  border-radius: 7px;
+  background: var(--warning);
+  color: var(--on-warning);
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+
+.ticker-tape-editor-panel {
+  margin-top: 0.5rem;
+}
+
+.ticker-tape-editor-panel h3 {
+  margin-top: 0;
+}
+
+.ticker-tape-missing {
+  color: var(--warning-text);
+  font-size: 0.85rem;
+}
+
+@keyframes ticker-tape-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* No motion: show one run and let it scroll by hand instead. */
+@media (prefers-reduced-motion: reduce) {
+  .ticker-tape-viewport {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .ticker-tape-track { animation: none; }
+  .ticker-tape-run[aria-hidden='true'] { display: none; }
+}
+
+/* ── Ticker editor (banner panel and Settings) ─────────────────────────── */
+.ticker-editor-help {
+  color: var(--text-dim-2);
+  font-size: 0.85rem;
+  margin: 0 0 0.6rem;
+}
+
+.ticker-editor-empty {
+  color: var(--text-dim);
+}
+
+.ticker-editor-table-wrap {
+  max-height: 22rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.ticker-editor-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.ticker-editor-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-weight: 600;
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+}
+
+.ticker-editor-table td {
+  padding: 0.25rem 0.35rem;
+  border-top: 1px solid var(--border);
+}
+
+.ticker-editor-table input,
+.ticker-editor-add input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.ticker-editor-ticker {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-transform: uppercase;
+}
+
+.ticker-editor-ticker::placeholder {
+  text-transform: none;
+}
+
+.ticker-editor-table .ticker-editor-unit {
+  max-width: 6.5rem;
+}
+
+.ticker-editor-actions {
+  white-space: nowrap;
+  width: 1%;
+}
+
+.ticker-editor-actions .btn {
+  padding: 0.2rem 0.5rem;
+  margin-left: 0.2rem;
+  min-width: 0;
+}
+
+.ticker-editor-add {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1.2fr) minmax(7rem, 1.2fr) minmax(7rem, 1fr) minmax(5rem, 0.7fr) auto;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+}
+
+@media (max-width: 700px) {
+  .ticker-editor-add {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.ticker-editor-error {
+  margin-top: 0.6rem;
+}
+
+.ticker-editor-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}

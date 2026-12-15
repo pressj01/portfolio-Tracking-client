@@ -6,6 +6,8 @@ import { useAdviceNoticeVisibility } from '../components/NotFinancialAdviceNotic
 import LicenseSettingsCard from '../components/LicenseSettingsCard'
 import { desktopNotificationsAvailable, readNotificationLevel } from '../components/DesktopNotifier'
 import { NOTIFICATION_LEVEL_KEY } from '../utils/desktopNotifications'
+import { readTickerTapeShown, writeTickerTapeShown } from '../utils/tickerTapePreference'
+import TickerTapeEditor from '../components/TickerTapeEditor'
 import {
   loadGradingPreferences,
   resetGradingPreferences,
@@ -80,6 +82,7 @@ export default function Settings() {
   const { theme, setTheme, isDark, fontScale, setFontScale } = useTheme()
   const { displayCurrency, usdToCadRate, rateAsOf, rateInfo, loading: currencyLoading, setDisplayCurrency, refreshCadRate, setCadManualRate } = useCurrency()
   const [adviceNoticesVisible, setAdviceNoticesVisible] = useAdviceNoticeVisibility()
+  const [tickerTapeShown, setTickerTapeShown] = useState(readTickerTapeShown)
   const [stats, setStats] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [status, setStatus] = useState(null)
@@ -918,6 +921,31 @@ export default function Settings() {
               </span>
             </span>
           </label>
+        </div>
+        <div style={{ borderTop: '1px solid var(--border)', marginTop: '1rem', paddingTop: '0.9rem' }}>
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.65rem', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={tickerTapeShown}
+              onChange={event => {
+                setTickerTapeShown(event.target.checked)
+                writeTickerTapeShown(event.target.checked)
+              }}
+              style={{ marginTop: 3 }}
+            />
+            <span>
+              <strong style={{ color: 'var(--text-strong)' }}>Show market ticker banner on the Dashboard</strong>
+              <span style={{ display: 'block', color: 'var(--text-dim)', fontSize: '0.78rem', marginTop: 3 }}>
+                A scrolling strip across the top of the Dashboard, starting with the S&amp;P 500, QQQ, Russell 2000 and commodity prices (oil, natural gas, metals and grains), each with today&apos;s change and the change over the past year. Hover over it to pause. Add, remove or edit its tickers below or with the ✎ button on the banner. Saved on this computer.
+              </span>
+            </span>
+          </label>
+          <details style={{ marginTop: '0.75rem', marginLeft: '1.6rem' }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--accent)', fontSize: '0.9rem' }}>Edit banner tickers</summary>
+            <div style={{ marginTop: '0.6rem' }}>
+              <TickerTapeEditor />
+            </div>
+          </details>
         </div>
       </div>
 
