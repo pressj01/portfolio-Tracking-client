@@ -22,6 +22,7 @@ export const NAVIGATION_ITEMS = [
     link('financial-news', 'Your Financial News', '/financial-news', { title: 'Live headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged' }),
     link('market-snapshot', 'Market Snapshot', '/market-snapshot', { title: "Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance" }),
     link('macro-history', 'Macro History', '/macro-history', { title: 'The long view from FRED: interest rates, credit spreads, inflation, the economy, liquidity and financial conditions, with 10, 20 and 50-year averages' }),
+    link('commodities', 'Commodities', '/commodities', { title: 'Energy, metals, grains, softs and beef: today\'s futures prices by market, with World Bank monthly history since 1960' }),
   ]),
   dropdown('options', 'Options', [
     link('option-dashboard', 'Options Dashboard', '/option-dashboard'),

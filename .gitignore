@@ -14,6 +14,8 @@ venv/
 *.db.before_*
 risk_consensus_fits.pkl*
 risk_accuracy.pkl*
+# World Bank monthly commodity prices, downloaded by backend/commodity_history.py
+world_bank_pink_sheet.xlsx*
 !backend/seed/
 !backend/seed/etf_providers.db
 

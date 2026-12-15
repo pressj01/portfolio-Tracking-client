@@ -109,13 +109,14 @@ test('Split View groups follow customized menu order and parent visibility', () 
   assert.equal(groups.flatMap(group => group.pages).some(page => page.id === 'split-view'), false)
 })
 
-test('Markets menu holds Your Financial News, Market Snapshot and Macro History, also in Split View', () => {
+test('Markets menu holds Your Financial News, Market Snapshot, Macro History and Commodities, also in Split View', () => {
   const markets = visibleNavigation({}, []).find(item => item.id === 'markets')
-  assert.deepEqual(markets.items.map(item => item.id), ['financial-news', 'market-snapshot', 'macro-history'])
+  assert.deepEqual(markets.items.map(item => item.id), ['financial-news', 'market-snapshot', 'macro-history', 'commodities'])
   assert.equal(menuIdForPath('/financial-news'), 'financial-news')
   assert.equal(menuIdForPath('/macro-history'), 'macro-history')
+  assert.equal(menuIdForPath('/commodities'), 'commodities')
   const group = splitViewNavigationGroups({}, []).find(g => g.group === 'Markets')
-  assert.deepEqual(group.pages.map(page => page.path), ['/financial-news', '/market-snapshot', '/macro-history'])
+  assert.deepEqual(group.pages.map(page => page.path), ['/financial-news', '/market-snapshot', '/macro-history', '/commodities'])
   const analysis = visibleNavigation({}, []).find(item => item.id === 'analysis')
   assert.equal(analysis.groups.flatMap(g => g.items).some(item => item.id === 'market-snapshot'), false)
 })

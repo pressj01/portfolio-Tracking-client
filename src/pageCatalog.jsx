@@ -52,6 +52,7 @@ import MacroRegimeDashboard from './pages/MacroRegimeDashboard'
 import { OptionsPositioningPage } from './pages/OptionsPositioningTab'
 import MarketSnapshot from './pages/MarketSnapshot'
 import MacroHistory from './pages/MacroHistory'
+import CommodityHistory from './pages/CommodityHistory'
 import FinancialNews from './pages/FinancialNews'
 import IncomeGrowthSim from './pages/IncomeGrowthSim'
 import GrowthIncomeFreedom from './pages/GrowthIncomeFreedom'
@@ -114,6 +115,7 @@ export const PAGE_GROUPS = [
       { path: '/financial-news', label: 'Your Financial News', element: <FinancialNews /> },
       { path: '/market-snapshot', label: 'Market Snapshot', element: <MarketSnapshot /> },
       { path: '/macro-history', label: 'Macro History', element: <MacroHistory /> },
+      { path: '/commodities', label: 'Commodities', element: <CommodityHistory /> },
     ],
   },
   {

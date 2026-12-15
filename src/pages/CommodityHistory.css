@@ -1,0 +1,80 @@
+/* Commodities page. Shares the section, card and chart styles in MacroHistory.css. */
+
+.ch-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.9rem;
+  font-size: 0.85rem;
+}
+
+.ch-jump-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.55rem;
+}
+
+.ch-jump-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ch-jump-link:hover {
+  color: var(--accent-bright);
+}
+
+.ch-table-wrap {
+  overflow-x: auto;
+  margin-top: 0.4rem;
+}
+
+.ch-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ch-table th {
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ch-table td {
+  padding: 0.32rem 0.4rem;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.ch-table .n {
+  text-align: right;
+}
+
+.ch-asof,
+.ch-unit {
+  font-size: 0.72rem;
+}
+
+.ch-up { color: var(--pos); }
+.ch-down { color: var(--neg); }
+.ch-flat { color: var(--text-dim); }
+
+.ch-caption {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+}
