@@ -33,7 +33,10 @@ export function AttentionPanel({ items, totalCount, loading, onShowInPage }) {
             const title = convertMoneyText(item.title || '')
             const detail = convertMoneyText(item.detail || '')
             const expanded = openId === item.id
+            // A My Rules check whose review page is the Dashboard is the
+            // portfolio NAV-erosion rule; its detail is the NAV assessment.
             const inPage = ATTENTION_IN_PAGE[item.id]
+              || (item.kind === 'guardrail' && item.route === '/' ? ATTENTION_IN_PAGE['nav-erosion-high'] : null)
             const route = item.route && item.route !== '/' ? item.route : null
             return (
               <li
