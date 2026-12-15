@@ -1,0 +1,110 @@
+.health-page {
+  container-type: inline-size;
+  font-size: .9rem;
+  line-height: 1.45;
+}
+.health-page .health-heading, .health-heading > div, .health-summary, .health-summary label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem 1rem;
+}
+.health-page .health-heading { justify-content: space-between; }
+.health-heading > div, .health-page p, .health-page small { color: var(--text-muted); }
+.health-page h1 { margin: 0; font-size: 1.65rem; }
+.health-page h2 { font-size: 1.12rem; color: var(--text-strong); margin: 0; }
+.health-page section { margin: 1.6rem 0; }
+.health-page p { margin: .35rem 0 .75rem; }
+.health-page p[role="alert"] { color: var(--neg-2); }
+.health-page a { color: var(--accent); text-underline-offset: .2em; }
+.health-page summary { cursor: pointer; color: var(--accent); margin-top: .25rem; }
+.health-summary {
+  border-block: 1px solid var(--border);
+  margin-top: 1rem;
+  padding: .8rem 0;
+  color: var(--text-soft);
+}
+.health-summary strong { font-size: 1.04rem; }
+.health-summary label { margin-left: auto; cursor: pointer; gap: .45rem; }
+.health-summary input { accent-color: var(--accent); }
+.health-status {
+  display: inline-flex;
+  align-items: center;
+  gap: .5em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.health-status::before {
+  content: '';
+  border-radius: 50%;
+  width: .65em;
+  height: .65em;
+  background: currentColor;
+}
+.health-green { color: var(--pos-2); }
+.health-amber { color: var(--warning-text); }
+.health-grey { color: var(--text-dim-2); }
+.health-table, .health-list {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  margin-top: .65rem;
+  font-size: .86rem;
+}
+.health-table table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.health-table th, .health-table td {
+  padding: .72rem .9rem;
+  text-align: left;
+  position: static;
+  border: 0;
+  background: transparent;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.health-table thead th {
+  text-transform: uppercase;
+  font-size: .74rem;
+  letter-spacing: .04em;
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+.health-table th:first-child { width: 19%; }
+.health-table tbody th { color: var(--text-strong); }
+.health-table th:nth-child(2) { width: 10.3rem; }
+.health-table th:nth-child(3), .health-table th:nth-child(4) { width: 15%; }
+.health-table th:nth-child(5) { width: 10rem; }
+.health-table tbody tr, .health-list > div + div { border-top: 1px solid var(--border); }
+.health-table tbody tr:hover, .health-list > div:hover { background: var(--surface-2); }
+.health-page small { display: block; margin-top: .15rem; font-size: .78rem; }
+.health-list > div {
+  display: grid;
+  grid-template-columns: minmax(14rem, 34%) 10rem 1fr;
+  gap: .5rem;
+  padding: .7rem .9rem;
+  align-items: baseline;
+}
+@container (max-width: 65rem) {
+  .health-table table, .health-table tbody { display: block; }
+  .health-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .health-table tbody tr, .health-list > div {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: .25rem .6rem;
+    padding: .8rem;
+    align-items: baseline;
+  }
+  .health-table tbody tr:first-child { border-top: none; }
+  .health-table tbody th:first-child, .health-table td { padding: 0; width: auto; }
+  .health-table td:nth-child(n + 3), .health-list > div > span:last-child { grid-column: 1 / -1; }
+  .health-table td:nth-child(3)::before { content: 'Used on · '; color: var(--text-muted); }
+  .health-table td:nth-child(4)::before { content: 'Source · '; color: var(--text-muted); }
+  .health-table td:nth-child(5)::before { content: 'Last update · '; color: var(--text-muted); }
+  .health-page section:first-of-type .health-table td:nth-child(5)::before { content: 'Last check · '; }
+  .health-table td:nth-child(5) small { display: inline; margin-left: .5rem; }
+  .health-summary label { margin-left: 0; }
+}
+@container (max-width: 23rem) {
+  .health-table tbody tr, .health-list > div { grid-template-columns: 1fr; }
+}

@@ -122,11 +122,12 @@ def macro_fear_greed():
         try:
             report = _fetch_report()
         except (requests.RequestException, ValueError):
+            _cache["failed"] = True
             current_app.logger.warning("Could not refresh CNN Fear & Greed", exc_info=True)
             if _cache["data"]:
                 return jsonify({**_cache["data"], "stale": True})
             return jsonify(error="CNN’s Fear & Greed Index is unavailable. Please try again later."), 502
-        _cache.update(data=report, expires=time.monotonic() + 600)
+        _cache.update(data=report, expires=time.monotonic() + 600, failed=False)
         return jsonify(report)
 
 

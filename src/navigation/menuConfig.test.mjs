@@ -82,6 +82,13 @@ test('menuIdForPath maps routes, query strings, and CEF detail pages', () => {
   assert.equal(menuIdForPath('/distributions'), 'distributions')
 })
 
+test('Health of Data is available in Admin with an existing saved menu order', () => {
+  const admin = visibleNavigation({ admin: ['settings', 'help'] }, []).find(item => item.id === 'admin')
+  const page = admin.items.find(item => item.label === 'Health of Data')
+  assert.equal(page.path, '/health-of-data')
+  assert.equal(menuIdForPath(page.path), 'health-of-data')
+})
+
 test('Distributions is visible under Portfolio and selectable in Split View', () => {
   const portfolio = visibleNavigation({}, []).find(item => item.id === 'portfolio')
   assert.ok(portfolio.items.some(item => item.id === 'distributions' && item.path === '/distributions'))

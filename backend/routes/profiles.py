@@ -519,7 +519,7 @@ def clear_profile_data(pid):
 # assignments in ticker_categories go).
 _PROFILE_RESET_TABLES = (
     # Current positions and their derived mirrors.
-    "all_account_info", "holdings", "dividends", "income_tracking",
+    "all_account_info", "holdings", "dividends", "income_tracking", "holding_refresh_status",
     # Position history.
     "transactions", "account_activity", "account_activity_coverage",
     "dividend_payments", "dividend_schedule_history", "option_trades",
@@ -536,7 +536,7 @@ _PROFILE_RESET_TABLES = (
 # file rebuilds them. Reset drops those too.
 _PROFILE_CLEAR_TABLES = (
     # Current positions and their derived mirrors.
-    "all_account_info", "holdings", "dividends", "income_tracking",
+    "all_account_info", "holdings", "dividends", "income_tracking", "holding_refresh_status",
     # The ledger a Holdings + Transactions import replays.
     "transactions", "account_activity", "account_activity_coverage",
     "dividend_payments", "dividend_schedule_history",

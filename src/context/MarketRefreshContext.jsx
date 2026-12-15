@@ -26,7 +26,8 @@ export default function MarketRefreshProvider({ children }) {
   const [lastResult, setLastResult] = useState(null)
 
   const runMarketRefresh = useCallback((options = {}) => {
-    const key = profileQueryString
+    // A split-view pane can be scoped to a different account than the window.
+    const key = options.profileQueryString ?? profileQueryString
     if (refreshRef.current?.promise) {
       if (refreshRef.current.key === key) return refreshRef.current.promise
       return refreshRef.current.promise
@@ -34,7 +35,8 @@ export default function MarketRefreshProvider({ children }) {
         .then(() => runMarketRefresh(options))
     }
 
-    const promise = pf('/api/refresh', { method: 'POST' })
+    const request = options.profileFetch ?? pf
+    const promise = request('/api/refresh', { method: 'POST' })
       .then(parseJsonResponse)
       .then(data => {
         setLastResult(data)

@@ -23,6 +23,7 @@ import Dashboard from './pages/Dashboard'
 import Import from './pages/Import'
 import ManageHoldings from './pages/ManageHoldings'
 import Settings from './pages/Settings'
+import HealthOfData from './pages/HealthOfData'
 import Categories from './pages/Categories'
 import GrowthWorkspace from './pages/GrowthWorkspace'
 import DividendAnalysis from './pages/DividendAnalysis'
@@ -224,6 +225,7 @@ export const PAGE_GROUPS = [
       { path: '/export', label: 'Export', element: <Export /> },
       { path: '/etf-provider-update', label: 'ETF Provider Update', element: <ETFProviderUpdate /> },
       { path: '/portfolios', label: 'Portfolios', element: <ManagePortfolios /> },
+      { path: '/health-of-data', label: 'Health of Data', element: <HealthOfData /> },
       { path: '/menu-control', label: 'Menu Control', element: <MenuControl /> },
       { path: '/settings', label: 'Settings', element: <Settings /> },
       { path: '/help', label: 'Help', element: <Help /> },

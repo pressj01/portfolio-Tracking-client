@@ -160,6 +160,7 @@ def macro_positioning():
         result = _build(conn, session, previous, now, final, history)
         if not result["markets"]:
             if not history:
+                _cache.update(data=None, until=0, failed=True)
                 return jsonify(error="No current option chains. Check Yahoo availability and retry.",
                                warnings=result["warnings"]), 503
             result = dict(history[0], stale=True, warnings=result["warnings"],
@@ -167,6 +168,6 @@ def macro_positioning():
         result["recorded"] = bool(conn.execute(
             "SELECT 1 FROM option_positioning_daily WHERE observed_on=?", (result["session"],)
         ).fetchone())
-        _cache.update(key=key, until=time.monotonic() + (120 if result["warnings"] else 600),
+        _cache.update(key=key, until=time.monotonic() + (120 if result["warnings"] else 600), failed=False,
                       data=result)
         return jsonify(result)

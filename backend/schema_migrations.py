@@ -93,12 +93,28 @@ def _portfolio_guardrails(conn):
     """)
 
 
+def _holding_refresh_status(conn):
+    """Latest provider result for each position, including unsuccessful lookups."""
+    conn.execute("""
+        CREATE TABLE holding_refresh_status (
+            profile_id INTEGER NOT NULL,
+            ticker TEXT NOT NULL,
+            checked_at TEXT NOT NULL,
+            price REAL,
+            price_date TEXT,
+            dividends_known INTEGER NOT NULL,
+            PRIMARY KEY (profile_id, ticker)
+        )
+    """)
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
     Migration(3, "regime_prediction_source", _regime_prediction_source),
     Migration(4, "option_positioning_daily", _option_positioning),
     Migration(5, "portfolio_guardrails", _portfolio_guardrails),
+    Migration(6, "holding_refresh_status", _holding_refresh_status),
 ]
 
 

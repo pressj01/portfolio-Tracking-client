@@ -59,6 +59,16 @@ class BaselineTests(_DbCase):
 
 
 class ShippedMigrationTests(_DbCase):
+    def test_holding_refresh_status_survives_restart(self):
+        database.ensure_tables_exist(self.conn)
+        self.conn.execute("""INSERT INTO holding_refresh_status
+                             VALUES (2, 'ABC', '2026-12-14T10:00:00', NULL, NULL, 0)""")
+        database.ensure_tables_exist(self.conn)
+        self.assertIn(6, sm.applied_versions(self.conn))
+        self.assertEqual(self.conn.execute(
+            "SELECT ticker, price, dividends_known FROM holding_refresh_status"
+        ).fetchall(), [('ABC', None, 0)])
+
     def test_portfolio_guardrails_preserve_existing_rules(self):
         database.ensure_tables_exist(self.conn)
         self.conn.execute("""INSERT INTO portfolio_guardrails(scope_key,metric,threshold,priority)

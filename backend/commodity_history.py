@@ -320,6 +320,7 @@ FUTURES_HISTORY_TTL = 12 * 3600
 _lock = threading.Lock()
 _wb_cache = {"data": None, "loaded_at": 0.0, "error": None}
 _futures_cache = {"data": None, "at": 0.0}
+_quote_status = {}
 
 
 def _workbook_path():
@@ -406,6 +407,8 @@ def register_routes(app, download):
         with _lock:
             wb, wb_error = load_world_bank(force=force)
             quotes, meta = live_quote.fetch_live_quotes(LIVE_SYMBOLS, live_quote._yahoo_request)
+            _quote_status.update(at=time.time(), stale=meta.get("stale"), world_bank_error=wb_error,
+                                 missing=[s for s in LIVE_SYMBOLS if not quotes.get(s)])
             history = futures_monthly_history(download, LIVE_SYMBOLS) if quotes else {}
         if not wb and not quotes:
             return jsonify(error=wb_error or meta.get("error") or "Commodity prices are unavailable right now"), 502

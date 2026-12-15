@@ -72,6 +72,7 @@ _TICKER_STOPWORDS = {
 
 _cache: dict[str, dict] = {}
 _cache_lock = threading.Lock()
+_headline_status = {}
 
 
 # ── Parsing ────────────────────────────────────────────────────────────────
@@ -345,6 +346,9 @@ def build_news(holdings, watchlist, extra_ticker=None, force=False):
             continue
         sources.append({"id": source["id"], "code": source["code"], "name": source["name"],
                         "topic": source["topic"], "count": len(src_items), **status})
+    # General feeds are shared. Never report another portfolio's ticker feeds.
+    with _cache_lock:
+        _headline_status.update(at=time.time(), failed=[s["name"] for s in sources if not s["ok"]])
     ticker_ok = sum(1 for (source, _), (_, status) in zip(jobs, results) if source.get("ticker") and status["ok"])
     if ticker_feeds:
         sources.append({"id": "yahoo", "code": "YHOO", "name": "Yahoo Finance (your tickers)", "topic": "company",

@@ -1,0 +1,238 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useMarketRefresh } from '../context/MarketRefreshContext'
+import { useProfile, useProfileFetch } from '../context/ProfileContext'
+import './HealthOfData.css'
+
+const statusNames = { green: 'Current', amber: 'Needs attention', grey: 'Not loaded' }
+const marketPages = {
+  'Market Snapshot': '/market-snapshot',
+  'Your Financial News': '/financial-news',
+  'Commodities': '/commodities',
+  'Options Positioning': '/options-positioning',
+  'Macro Regime Dashboard': '/macro-dashboard',
+}
+
+// A development window can pick up the page before its server restarts.
+// Older servers know when a refresh ran, but not whether all quotes arrived.
+async function accountTimestamps(pf, signal) {
+  const response = await pf('/api/holdings/accrual-summary', { signal })
+  if (!response.ok) return []
+  const { accounts } = await response.json()
+  return accounts.map(account => ({
+    name: account.name,
+    status: 'amber',
+    used_on: 'Dashboard, Holdings, Dividends',
+    came_from: 'Refresh log',
+    updated: account.last_refresh?.slice(0, 10),
+    updated_time: account.last_refresh?.slice(11, 16),
+    notes: !account.last_refresh ? 'No refresh recorded.'
+      : account.days_since_last_refresh >= 3 ? 'Last refresh was at least 3 days ago.'
+        : 'Refresh recorded. Individual prices and dividends could not be verified.',
+  }))
+}
+
+function Status({ status, children }) {
+  return <span className={`health-status health-${status}`}>{children || statusNames[status]}</span>
+}
+
+function FeedTable({ rows, portfolio = false, macro = false }) {
+  return (
+    <div className="health-table">
+      <table>
+        <thead><tr>
+          <th>{portfolio ? 'Account' : 'Feed'}</th><th>Status</th><th>Used on</th>
+          <th>Source</th><th>{portfolio ? 'Last check' : 'Last update'}</th><th>Notes</th>
+        </tr></thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const destination = macro ? '/macro-dashboard' : marketPages[r.used_on]
+            return (
+              <tr key={r.name + i}>
+                <th scope="row">{r.name}</th>
+                <td><Status status={r.status} /></td>
+                <td>{destination ? <Link to={destination}>{r.used_on}</Link> : r.used_on}</td>
+                <td>{r.came_from || '—'}</td>
+                <td>
+                  {r.updated ? <>{r.updated} {r.updated_time}<small>{r.updated_age}</small></> : '—'}
+                </td>
+                <td>
+                  {r.notes || '—'}
+                  {Object.values(r.issues || {}).some(tickers => tickers.length > 6) &&
+                    <details>
+                      <summary>All affected tickers</summary>
+                      {Object.entries(r.issues).map(([reason, tickers]) => (
+                        <div key={reason}><strong>{reason}</strong> · {tickers.join(', ')}</div>
+                      ))}
+                    </details>}
+                  {r.data_through && (portfolio || r.data_through !== r.updated) &&
+                    <small>{portfolio ? 'Oldest price' : 'Data date'} · {r.data_through}</small>}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function HealthReport({ data, refresh, refreshing }) {
+  const { currentProfileName } = useProfile()
+  const [issuesOnly, setIssuesOnly] = useState(false)
+  const { portfolio = data.timestamps || [], markets = [], sources, connections, records, backup } = data
+  const hasPortfolioCheck = Array.isArray(data.portfolio)
+  const checks = [...portfolio, ...markets, ...sources, ...connections, ...records]
+  const issues = checks.filter(row => row.status === 'amber').length
+  const current = checks.filter(row => row.status === 'green').length
+  const shown = rows => rows.filter(r => !issuesOnly || r.status === 'amber')
+  const portfolioProblems = portfolio.some(r => r.status === 'amber')
+  const portfolioMessage = !hasPortfolioCheck ? 'Portfolio data unverified' : !portfolio.length ? 'No open holdings'
+    : portfolioProblems ? 'Portfolio data needs attention' : 'Prices and dividends are current'
+  return (
+    <>
+      <div className="health-summary">
+        <strong role="status">
+          <Status status={!portfolio.length ? 'grey' : portfolioProblems ? 'amber' : 'green'}>{portfolioMessage}</Status>
+        </strong>
+        <span>{issues} {issues === 1 ? 'issue' : 'issues'} across {checks.length} checks · {current} passed · {checks.length - current - issues} inactive or not loaded</span>
+        <label>
+          <input type="checkbox" checked={issuesOnly} onChange={e => setIssuesOnly(e.target.checked)} />
+          Show issues only
+        </label>
+      </div>
+
+      {(!issuesOnly || portfolioProblems) && (
+        <section>
+          <div className="health-heading">
+            <h2>Prices &amp; dividends · {currentProfileName}</h2>
+            {portfolio.length > 0 && <button className="btn btn-primary" disabled={refreshing} onClick={refresh}>
+              {refreshing ? 'Refreshing…' : 'Refresh Prices & Divs'}
+            </button>}
+          </div>
+          {!hasPortfolioCheck ? <p>Only refresh times are available until the server restarts.</p>
+            : portfolio.length ? <p>Prices are checked against the latest trading session. If a quote fails, the app keeps the saved price. Check provider status below before retrying.</p>
+              : <p>There are no open holdings to check for this selection.</p>}
+          {portfolio.length > 0 && <FeedTable rows={shown(portfolio)} portfolio />}
+        </section>
+      )}
+
+      {shown(connections).length > 0 && <section>
+        <div className="health-heading"><h2>Provider status</h2><Link to="/settings">Settings</Link></div>
+        <div className="health-list">
+          {shown(connections).map(c => (
+            <div key={c.name}>
+              <strong>{c.name}</strong>
+              <Status status={c.status}>{c.status === 'green' ? 'Ready' : c.status === 'grey' ? 'Inactive' : null}</Status>
+              <span>{c.text}</span>
+            </div>
+          ))}
+        </div>
+      </section>}
+
+      {shown(markets).length > 0 && <section>
+        <h2>Markets &amp; news</h2>
+        <p>These checks use the last results from each page. Open a page to load or refresh its data.</p>
+        <FeedTable rows={shown(markets)} />
+      </section>}
+
+      {shown(sources).length > 0 && <section>
+        <h2>Macro Regime Dashboard</h2>
+        <p>Open the linked dashboard and select the indicated tab. Daily sources allow for weekends and weekly reports allow up to 10 days.</p>
+        <FeedTable rows={shown(sources)} macro />
+      </section>}
+
+      {shown(records).length > 0 && <section>
+        <h2>Saved history</h2>
+        <div className="health-list">
+          {shown(records).map(r => (
+            <div key={r.name}>
+              <strong>{r.name}</strong>
+              <Status status={r.status}>{r.status === 'green' ? 'Saved' : null}</Status>
+              <span>{r.latest ? `${r.entries.toLocaleString()} ${r.unit} · Latest ${r.latest}` : 'No entries yet'}
+                {r.status === 'amber' && ' · Behind the last completed session'}
+                {r.note && <small>{r.note}</small>}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>}
+      {issuesOnly && !issues && <p>No issues found in the available data.</p>}
+      {!issuesOnly && <p><Link to="/settings">Database backups</Link> · {backup.text}</p>}
+    </>
+  )
+}
+
+function HealthCheck() {
+  const pf = useProfileFetch()
+  const { profileQueryString } = useProfile()
+  const { runMarketRefresh, isRefreshing } = useMarketRefresh()
+  const [version, setVersion] = useState(0)
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [refreshError, setRefreshError] = useState('')
+  const [busy, setBusy] = useState(true)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setBusy(true)
+    setError('')
+    pf('/api/data-health?scope=all', { signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error(`Health check failed (HTTP ${response.status}).`)
+        const result = await response.json()
+        if (!result.sources || !result.connections || !result.records) throw new Error('Incomplete health report.')
+        if (!result.portfolio) {
+          const timestamps = await accountTimestamps(pf, controller.signal).catch(() => [])
+          if (!controller.signal.aborted) setData({ ...result, timestamps })
+        } else if (!controller.signal.aborted) setData(result)
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) {
+          setData(null)
+          setError(err.message)
+        }
+      })
+      .finally(() => { if (!controller.signal.aborted) setBusy(false) })
+    return () => controller.abort()
+  }, [pf, version, isRefreshing])
+
+  // Re-evaluate time-sensitive checks without fetching new market data.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden) setVersion(v => v + 1)
+    }, 60000)
+    return () => clearInterval(timer)
+  }, [])
+
+  async function refresh() {
+    setRefreshError('')
+    try {
+      await runMarketRefresh({ profileFetch: pf, profileQueryString })
+    } catch (err) {
+      setRefreshError(err.message)
+    }
+  }
+
+  return (
+    <div className="page health-page">
+      <div className="health-heading">
+        <h1>Health of Data</h1>
+        <div>
+          {data && <span>Checked {data.checked_at}</span>}
+          <button className="btn btn-secondary" disabled={busy} onClick={() => setVersion(v => v + 1)}>
+            {busy ? 'Checking…' : 'Check again'}
+          </button>
+        </div>
+      </div>
+      {error && <p role="alert">Could not check data health. {error}</p>}
+      {refreshError && <p role="alert">Refresh failed. {refreshError}</p>}
+      {data && <HealthReport data={data} refresh={refresh} refreshing={isRefreshing} />}
+    </div>
+  )
+}
+
+export default function HealthOfData() {
+  const { profileQueryString } = useProfile()
+  return <HealthCheck key={profileQueryString} />
+}

@@ -362,6 +362,7 @@ def refresh_market_data():
     close_history = {}  # ticker -> pandas Series of close prices (index=dates)
     div_snapshot_map = {}
     raw = pd.DataFrame()
+    checked_at = _dt.now().astimezone().isoformat(timespec="seconds")
 
     try:
         raw = _app._chunked_yf_download(ticker_str, period="1y", progress=False, auto_adjust=False, actions=True)
@@ -1500,6 +1501,22 @@ def refresh_market_data():
                 "WHERE ticker = ? AND profile_id = ? AND payment_date = ? AND source = ?",
                 (item["ticker"], pid, item["pay_date"], _app.REFRESH_ESTIMATE_DIVIDEND_SOURCE),
             )
+
+    # The accrual timestamp alone cannot distinguish a failed quote from a
+    # successful one. Keep the actual result alongside the prices we commit.
+    price_dates = {
+        ticker: pd.Timestamp(series.index[-1]).date().isoformat()
+        for ticker, series in close_history.items() if len(series)
+    }
+    conn.executemany("DELETE FROM holding_refresh_status WHERE profile_id = ?",
+                     [(pid,) for pid in source_pids])
+    conn.executemany(
+        """INSERT INTO holding_refresh_status
+           (profile_id, ticker, checked_at, price, price_date, dividends_known)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        [(pid, t, checked_at, price_map.get(t), price_dates.get(t),
+          bool(div_snapshot_map[t].get("known"))) for pid, t in holding_map],
+    )
 
     # Save last-refresh timestamps for next refresh's accrual calculation
     now_iso = _dt.now().isoformat()

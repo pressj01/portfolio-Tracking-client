@@ -31,6 +31,7 @@ def _route(rule, **options):
 # reused for two minutes because the page refreshes every minute.
 
 _market_snapshot_intraday = {"data": None, "at": 0.0}
+_quote_status = {}
 _market_snapshot_lock = threading.Lock()
 MARKET_SNAPSHOT_INTRADAY_TTL = 120
 
@@ -74,6 +75,9 @@ def market_snapshot():
         rows, meta = live_quote.fetch_live_quotes(ms.SYMBOLS, live_quote._yahoo_request)
         quotes = {sym: rows.get(sym.upper()) for sym in ms.SYMBOLS}
         intraday = _market_snapshot_intraday_lines(ms.SYMBOLS, force=force)
+        _quote_status.update(at=time.time(), stale=meta.get("stale"),
+                             missing=[s for s, quote in quotes.items() if not quote],
+                             session=(quotes.get(ms.SESSION_SYMBOL) or {}).get("session"))
     if not any(quotes.values()):
         return jsonify(error=meta.get("error") or "Market prices are unavailable right now",
                        cooling_down=bool(meta.get("cooling_down"))), 502

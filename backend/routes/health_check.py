@@ -7,7 +7,8 @@ working. Routes are added by ``register_routes`` with their original rules and
 endpoint names.
 """
 
-from flask import jsonify
+from flask import jsonify, request
+import data_health as dh
 import datetime
 import os
 import sqlite3
@@ -30,13 +31,90 @@ def _route(rule, **options):
 # in-memory caches, the database logs, Tiingo / Yahoo / FRED status and the
 # backup folder. data_health.py grades each item green / amber / grey.
 
+def _portfolio_sources(conn, now_et):
+    import market_data_provider as mdp
+
+    ids = _app._get_refresh_target_info(conn)["source_profile_ids"]
+    accounts = {}
+    for row in conn.execute(f"""
+        SELECT a.profile_id, p.name, a.ticker, a.current_price, r.checked_at,
+               r.price, r.price_date, r.dividends_known
+          FROM all_account_info a JOIN profiles p ON p.id = a.profile_id
+          LEFT JOIN holding_refresh_status r ON r.profile_id = a.profile_id AND r.ticker = a.ticker
+         WHERE a.quantity > 0 AND a.profile_id IN ({','.join('?' for _ in ids)})
+         ORDER BY p.name, a.ticker
+    """, ids):
+        accounts.setdefault(row["profile_id"], []).append(row)
+    provider = "Tiingo, Yahoo" if mdp.tiingo_enabled() else "Yahoo Finance"
+    rows = [dh.holdings_row(positions[0]["name"], positions, now_et, provider)
+            for positions in accounts.values()]
+    for account in _app._stale_broker_import_accounts(conn, ids, today=now_et.date()):
+        rows.append(dh.source_row(
+            account["name"] + " · Broker positions", "Holdings", loaded=True,
+            came_from="Broker import", updated=account["last_import"], today=now_et.date(),
+            problem="Reimport positions to update reinvested share counts.",
+        ))
+    return rows
+
+
+def _market_sources(now_et):
+    """Last results from shared pages. Reading health never contacts a provider."""
+    import commodity_history
+    import financial_news
+    from refresh_sessions import current_sessions
+    from routes import fear_greed, positioning, snapshot
+
+    today = now_et.date()
+    latest = current_sessions(now_et)[1].isoformat()
+    rows = []
+    for name, page, source, status in (
+        ("Index and sector quotes", "Market Snapshot", "Yahoo Finance", snapshot._quote_status.copy()),
+        ("Futures and monthly history", "Commodities", "Yahoo Finance, World Bank", commodity_history._quote_status.copy()),
+        ("Business and policy headlines", "Your Financial News", "News feeds, Fed, SEC", financial_news._headline_status.copy()),
+    ):
+        problems = []
+        if status.get("stale"):
+            problems.append("Showing saved quotes after a feed problem")
+        if status.get("world_bank_error"):
+            problems.append(status["world_bank_error"])
+        missing = status.get("missing") or status.get("failed")
+        if missing:
+            problems.append("Unavailable: " + ", ".join(missing))
+        if status.get("session") and status["session"] < latest:
+            problems.append("S&P 500 quote behind the latest session")
+        checked = datetime.datetime.fromtimestamp(status["at"]) if status else None
+        rows.append(dh.source_row(name, page, loaded=bool(status), updated=checked,
+                                  data_through=status.get("session"), came_from=source,
+                                  problem=" · ".join(problems), max_age_days=0 if not status.get("session") else 4,
+                                  today=today))
+
+    cnn = fear_greed._cache.copy()
+    report = cnn.get("data") or {}
+    rows.append(dh.source_row("Fear & Greed Index", "Macro Regime Dashboard", loaded=bool(report),
+                              updated=report.get("updated_at"), data_through=report.get("updated_at"),
+                              came_from="CNN", problem="Latest request failed" if cnn.get("failed") else None,
+                              today=today))
+    options = positioning._cache.copy()
+    report = options.get("data") or {}
+    problems = list(report.get("warnings") or [])
+    if options.get("failed") or report.get("stale"):
+        problems.insert(0, "Current option chains unavailable")
+    elif report and report["session"] < latest:
+        problems.insert(0, "Behind the latest session")
+    rows.append(dh.source_row("Option chains", "Options Positioning", loaded=bool(report),
+                              updated=report.get("fetched"), data_through=report.get("session"),
+                              came_from="Yahoo Finance", problem=" · ".join(problems), today=today))
+    return rows
+
+
 @_route("/api/data-health", methods=["GET"])
 def data_health_api():
-    import data_health as dh
     import market_data_provider as mdp
     from market_calendar import eastern_now
 
-    today = eastern_now().date()
+    now_et = eastern_now()
+    today = now_et.date()
+    full = request.args.get("scope") == "all"
 
     def wall(ts):
         return datetime.datetime.fromtimestamp(ts) if ts else None
@@ -54,6 +132,8 @@ def data_health_api():
             rows.append(fn())
         except Exception:
             _app.app.logger.warning("Data health could not read a source", exc_info=True)
+            rows.append(dh.source_row(fn.__name__.title(), "Macro Regime Dashboard", loaded=False,
+                                      problem="Could not read this source", today=today))
 
     # Macro Conditions and Regime Quadrants
     def conditions():
@@ -108,6 +188,8 @@ def data_health_api():
         d = _app._breadth_cache["data"] or {}
         m = d.get("members") or {}
         problem = "member prices missing on the last load" if d and not m else None
+        if m and (m.get("counted") or 0) < (m.get("members") or 0):
+            problem = "Some member prices are missing"
         return dh.source_row("Breadth · sectors, countries, ratios", "Breadth", loaded=bool(d), updated=gen(d),
                              data_through=d.get("as_of"), came_from="Yahoo/Tiingo",
                              notes=f"{m.get('counted')} of {m.get('members')} members priced" if m else None,
@@ -136,6 +218,7 @@ def data_health_api():
     records = []
     conn = _app.get_connection()
     try:
+        portfolio = _portfolio_sources(conn, now_et) if full else []
         def q(sql, *args):
             try:
                 return conn.execute(sql, args).fetchone()
@@ -187,15 +270,15 @@ def data_health_api():
             connections.append(dict(name="Tiingo · prices and fundamentals", status=dh.GREEN if cfg.get("key_valid") else dh.AMBER,
                                     text=f"{rt.get('tiingo_successes', 0)} of {rt.get('tiingo_requests', 0)} requests worked this session"))
     except Exception:
-        pass
+        connections.append(dict(name="Tiingo", status=dh.AMBER, text="Could not read provider status"))
     try:
         yb = _app.yahoo_gateway.breaker_state()
         connections.append(dict(name="Yahoo Finance · prices, options, company data",
-                                status=dh.AMBER if yb.get("cooling_down") else dh.GREEN,
+                                status=dh.AMBER if yb.get("cooling_down") else dh.GREEN if yb.get("successful_calls") else dh.GREY,
                                 text=(f"throttled - retrying in {int(yb['retry_after_sec'])} s" if yb.get("cooling_down")
                                       else f"{yb.get('successful_calls', 0)} calls worked this session")))
     except Exception:
-        pass
+        connections.append(dict(name="Yahoo Finance", status=dh.AMBER, text="Could not read provider status"))
     fcfg = _app.fred_provider.provider_config()
     connections.append(dict(name="FRED · economic data", status=dh.GREEN if fcfg.get("key_valid") else dh.AMBER,
                             text="key saved and validated" if fcfg.get("key_valid") else "no valid key - add one in Settings"))
@@ -208,7 +291,9 @@ def data_health_api():
         pass
     backup = dh.backup_summary(files, today, folder=_app._BACKUP_DIR)
 
-    return jsonify(dict(headline=dh.headline(rows, connections), sources=rows, connections=connections,
+    markets = _market_sources(now_et) if full else []
+    return jsonify(dict(headline=dh.headline(portfolio + markets + rows + (records if full else []), connections),
+                        portfolio=portfolio, markets=markets, sources=rows, connections=connections,
                         records=records, backup=backup, checked_at=time.strftime("%Y-%m-%d %H:%M")))
 
 

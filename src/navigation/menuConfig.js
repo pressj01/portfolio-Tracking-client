@@ -137,6 +137,7 @@ export const NAVIGATION_ITEMS = [
     link('export', 'Export', '/export'),
     link('etf-provider-update', 'ETF Provider Update', '/etf-provider-update'),
     link('portfolios', 'Portfolios', '/portfolios'),
+    link('health-of-data', 'Health of Data', '/health-of-data', { title: 'Check portfolio prices, dividends, market feeds and data provider problems' }),
     link('menu-control', 'Menu Control', '/menu-control'),
     link('settings', 'Settings', '/settings'),
     link('help', 'Help', '/help'),
