@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Plot from '../components/ThemedPlot'
 import FullChartModal, { ChartLink } from '../components/FullChartModal'
 import YieldCurveExplainer from '../components/YieldCurveExplainer'
+import RecessionSignals, { CreditStress } from '../components/MacroLongView'
 
 // Macro Pulse tab: monthly growth/inflation regime, asset trend cards, a weekly
 // market-priced cross-check and the Treasury curve. Computed by
@@ -445,7 +446,9 @@ export default function MacroPulseTab({ pf }) {
       {data.rates
         ? <Rates r={data.rates} />
         : <div className="card" style={{ padding: '0.8rem 1rem', fontSize: '0.8rem', color: 'var(--text-dim)' }}>Add a FRED API key in Settings to see Treasury yields and the curve.</div>}
-      <p style={{ fontSize: '0.72rem', ...dim }}>Built from public FRED and Yahoo Finance data. Describes market conditions only - not advice to buy, sell or change anything.</p>
+      <RecessionSignals pf={pf} />
+      <CreditStress pf={pf} />
+      <p style={{ fontSize: '0.72rem', ...dim }}>Built from public FRED, World Bank and Yahoo Finance data. Describes market conditions only - not advice to buy, sell or change anything.</p>
       {chartTicker && <FullChartModal ticker={chartTicker} onClose={() => setChartTicker(null)} />}
     </div>
   )

@@ -149,6 +149,7 @@ from consolidation import (
 from live_quote import register_routes as register_live_quote_routes
 from macro_history import register_routes as register_macro_history_routes
 from commodity_history import register_routes as register_commodity_history_routes
+from macro_recession import register_routes as register_macro_recession_routes
 from option_iv_history import collect_daily_iv_rank, pending_iv_collector_tickers
 from option_trade_tracker import (
     expired_open_legs,
@@ -19175,6 +19176,8 @@ register_live_quote_routes(app)
 register_macro_history_routes(app)
 
 register_commodity_history_routes(app, download=_chunked_yf_download)
+
+register_macro_recession_routes(app, download=_chunked_yf_download)
 
 
 

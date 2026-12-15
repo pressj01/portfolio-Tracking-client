@@ -3,6 +3,7 @@ import Plot from '../components/ThemedPlot'
 import { useSearchParams } from 'react-router-dom'
 import ETFScreen from './ETFScreen'
 import FullChartModal, { ChartLink } from '../components/FullChartModal'
+import { SmallVsLarge } from '../components/MacroLongView'
 
 // Breadth tab: S&P 500 participation stock by stock, futures positioning and
 // put/call sentiment, global markets and the dollar, sectors, ratio gauges and
@@ -716,6 +717,7 @@ function HelpModal({ onClose }) {
           <li style={li}><strong>Positioning</strong>: CFTC futures data. Asset managers move slowly; leveraged funds turn quickly. Extremes show who is already committed.</li>
           <li style={li}><strong>Put/call</strong>: high = fear (more puts), low = complacency. Extremes tend to be contrarian.</li>
           <li style={li}><strong>Ratio gauges</strong>: each ratio against its own 50-day average. RSP/SPY rising means the average stock keeps up with the giants.</li>
+          <li style={li}><strong>Small caps vs. large caps - the long view</strong>: IWM ÷ SPY since 2000 with its 10 and 20-year averages. Rising = investors confident enough to buy smaller, riskier companies; a long slide = money hiding in the biggest names.</li>
         </ul>
         <div style={h}>Backtesting</div>
         <p style={{ margin: 0 }}>Every trading day the app saves the readings to its database. Rows rebuilt from today&apos;s member list are kept separately and marked: they miss stocks that left the index, so they flatter the past. Download the log as CSV from the bottom of the tab.</p>
@@ -804,6 +806,7 @@ export default function BreadthTab({ pf }) {
       <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
         {data.gauges.map(g => <Gauge key={g.key} g={g} />)}
       </div>
+      <SmallVsLarge pf={pf} />
       <CrossAsset rows={data.cross_asset} onChart={setChartTicker} />
       <BacktestLog log={data.log} pf={pf} />
       <p style={{ fontSize: '0.72rem', ...dim }}>

@@ -18,7 +18,8 @@ export const AVERAGE_LINES = [
 
 // ``points`` are ``[[iso date, value], ...]``; ``axis`` is Plotly y-axis
 // formatting and ``hover`` the value part of the hover text, e.g. '%{y:.2f}%'.
-export function HistoryChart({ chartKey, points: allPoints, averages, frameId, axis, hover }) {
+// ``zeroLine`` draws a red line at 0 (for spreads, where below 0 means inverted).
+export function HistoryChart({ chartKey, points: allPoints, averages, frameId, axis, hover, zeroLine = false }) {
   const points = useMemo(() => pointsInTimeFrame(allPoints, frameId), [allPoints, frameId])
   if (points.length < 2) return <div className="mh-chart-empty">Not enough history to chart.</div>
 
@@ -36,6 +37,9 @@ export function HistoryChart({ chartKey, points: allPoints, averages, frameId, a
       type: 'line', xref: 'paper', x0: 0, x1: 1, y0: value, y1: value,
       line: { color: avg.color, width: 1.2, dash: 'dash' },
     }))
+  if (zeroLine && range[0] < 0 && range[1] > 0) {
+    shapes.push({ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 0, y1: 0, line: { color: '#ef5350', width: 1, dash: 'dot' } })
+  }
 
   // The wrapper holds the chart's height before Plotly draws, so cards below
   // don't shift after the page scrolls to them.

@@ -2,6 +2,7 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import GradePeriodHelp from '../components/GradePeriodHelp'
 import YieldCurveExplainer from '../components/YieldCurveExplainer'
+import { CreditStressExplainer, RecessionSignalsExplainer } from '../components/MacroLongView'
 import OrcaHelp from './OrcaHelp'
 import OptionsPositioningHelp from './OptionsPositioningHelp'
 import { NOT_FINANCIAL_ADVICE, PRIVACY_NOTE } from '../content/notFinancialAdvice'
@@ -8338,6 +8339,21 @@ function MacroPulseHelp() {
         under <strong>What these curves mean, and why an inverted curve matters</strong>.
       </p>
       <YieldCurveExplainer />
+
+      <h3 style={h3}>Recession signals - the long view</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Below the rates section, three cards show the 10-yr minus 3-month and 10-yr minus 2-yr yield curves and copper ÷ gold over
+        their full histories, each with its 10, 20 and 50-year averages, a state badge, a one-line <strong>Now</strong> reading and a
+        <strong> How to read it</strong> line. The same explanation is in the tab under <strong>What these charts mean</strong>.
+      </p>
+      <RecessionSignalsExplainer />
+
+      <h3 style={h3}>Credit &amp; financial stress</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The last section charts the high-yield bond spread and the St. Louis and Chicago Fed financial-stress indexes in the same
+        card style. The same explanation is in the tab under <strong>What these charts mean, and why credit matters when stocks fall</strong>.
+      </p>
+      <CreditStressExplainer />
 
       <h3 style={h3}>Data and timing</h3>
       <ul style={ul}>
