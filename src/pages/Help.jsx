@@ -35,7 +35,16 @@ const GROUPS = [
     label: 'Dashboard',
     sections: [
       { id: 'dashboard', label: 'Dashboard' },
+    ],
+  },
+  {
+    id: 'markets',
+    label: 'Markets',
+    sections: [
+      { id: 'financial-news', label: 'Your Financial News' },
       { id: 'market-snapshot', label: 'Market Snapshot' },
+      { id: 'macro-history', label: 'Macro History' },
+      { id: 'commodities', label: 'Commodities' },
     ],
   },
   {
@@ -57,6 +66,7 @@ const GROUPS = [
       { id: 'export', label: 'Export' },
       { id: 'etf-provider-update', label: 'ETF Provider Update' },
       { id: 'portfolios', label: 'Portfolios' },
+      { id: 'health-of-data', label: 'Health of Data' },
       { id: 'menu-control', label: 'Menu Control' },
       { id: 'command-palette', label: 'Command Palette' },
       { id: 'settings', label: 'Settings' },
@@ -797,6 +807,52 @@ function ActionCenterHelp() {
   )
 }
 
+function HealthOfDataHelp() {
+  return (
+    <div>
+      <h2>Health of Data</h2>
+      <p>Open <Link to="/health-of-data">Admin → Health of Data</Link> with the portfolio you want to check selected. The top section flags old prices, missing quotes, and unverified dividends. Select <strong>Show issues only</strong> to focus on warnings. Expand <strong>All affected tickers</strong> when a row has a longer list.</p>
+      <p><strong>Check again</strong> rereads the app&apos;s status. <strong>Refresh Prices &amp; Divs</strong> requests new data for the selected portfolio. When a quote fails, the app keeps the saved price. Check <strong>Provider status</strong> for a cooldown before retrying. Market and news checks use the last results from their pages.</p>
+      <HelpScreenshot src="./help-screenshots/health-of-data/report.png" alt="Health of Data with an account warning, provider status, and a table of Yahoo requests by feature" caption="Sample portfolio with a missing quote and a provider cooldown." />
+      <h3>Yahoo requests by feature</h3>
+      <p>The counters start when the backend starts. <strong>Attempts</strong> counts each batch once and counts retries separately. <strong>Rate limited</strong> counts attempts Yahoo throttled. <strong>Held back</strong> counts calls skipped during cooldown. Cache hits are excluded. Outside regular hours, background polling slows, automatic IV Rank collection pauses, and failed closing-data captures wait about an hour before retrying.</p>
+    </div>
+  )
+}
+
+function FinancialNewsHelp() {
+  return (
+    <div>
+      <h2>Your Financial News</h2>
+      <p>Open <Link to="/financial-news">Markets → Your Financial News</Link> for headlines from news outlets, the Federal Reserve, and the SEC, plus Yahoo Finance feeds for selected holdings and watchlist tickers. A star identifies a story that names one of your holdings.</p>
+      <HelpScreenshot src="./help-screenshots/markets/financial-news.png" alt="Financial News with headline filters, a list of tagged stories, and a selected-story preview" caption="Sample headlines with a story selected in the preview pane." />
+      <p>Choose a news tab, use <strong>Filter</strong> to search by word, or click a ticker tag to focus on that symbol. Click a headline for a preview or double-click to open the publisher&apos;s article. Select <strong>Help</strong> on the news page for keyboard commands.</p>
+    </div>
+  )
+}
+
+function MacroHistoryHelp() {
+  return (
+    <div>
+      <h2>Macro History</h2>
+      <p>Open <Link to="/macro-history">Markets → Macro History</Link> to see long-run economic series from FRED, including rates, credit, inflation, and financial conditions. Add a FRED key under <Link to="/settings">Settings → FRED Economic Data</Link> to load the data.</p>
+      <HelpScreenshot src="./help-screenshots/markets/macro-history.png" alt="Interest rates section showing the 10-year Treasury yield, historical averages, and a time-range control" caption="Example Treasury yield chart with long-run averages." />
+      <p>Expand a section and choose a chart time frame. The latest value, historical range, one-year change, and 10-, 20-, and 50-year averages use the available source history. An average only appears when the series goes back far enough. A saved-copy label means the latest fetch was unavailable.</p>
+    </div>
+  )
+}
+
+function CommoditiesHelp() {
+  return (
+    <div>
+      <h2>Commodities</h2>
+      <p>Open <Link to="/commodities">Markets → Commodities</Link> and expand a category or use the commodity shortcuts to jump to a chart. Each card shows prices by market with dates, changes over several periods, and a long-term chart.</p>
+      <HelpScreenshot src="./help-screenshots/markets/commodities.png" alt="Crude oil card comparing WTI, Brent, and Dubai prices above the history chart" caption="Sample oil prices across futures markets and the World Bank monthly series." />
+      <p>Futures prices are delayed. World Bank Pink Sheet prices are monthly averages. Read the date beside each market to see what the row represents. The <strong>vs</strong> column compares prices with the first priced market on the card. Choose a chart time frame to change the view.</p>
+    </div>
+  )
+}
+
 function MarketSnapshotHelp() {
   const ul = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }
   const img = { maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }
@@ -805,8 +861,8 @@ function MarketSnapshotHelp() {
     <div>
       <h2>Market Snapshot</h2>
       <p style={{ marginBottom: '1rem' }}>
-        A quick look at how the market is doing today. Open it with the <strong>Market Snapshot</strong> button at the top right
-        of the Dashboard, or from <strong>Analysis → Market Snapshot</strong>. It covers the major indexes, volatility, interest
+        A quick look at how the market is doing today. Open <Link to="/market-snapshot">Markets → Market Snapshot</Link>,
+        or use the Markets panel on the Dashboard. It covers the major indexes, volatility, interest
         rates, the dollar, gold, silver, copper, oil, Bitcoin and the 11 S&amp;P 500 sectors.
       </p>
       <img src="./help-screenshots/dashboard/market-snapshot.png" alt="Market Snapshot page with the market status and refresh button, a Today summary line, and tiles for the major indexes, VIX, 10-year yield, dollar index, gold, silver, copper, crude oil, Bitcoin and the 11 sector funds, each with its price, change, intraday line and day range" style={img} />
@@ -816,7 +872,7 @@ function MarketSnapshotHelp() {
       <ul style={ul}>
         <li><strong>Status</strong> (top right) - whether the stock market is open, in pre-market or after hours, or closed; the time of the
           latest S&amp;P 500 price; and <strong>Refresh</strong>. The page also refreshes itself every minute while the market is open
-          and every five minutes otherwise, but not while the window is hidden.</li>
+          and about every 15 minutes after the regular close while the window is visible.</li>
         <li><strong>Today</strong> - one line with the S&amp;P 500&apos;s change, how many of the 11 sectors are up, the best and worst
           sector, and the VIX with its change.</li>
         <li><strong>Major indexes</strong> - S&amp;P 500, Nasdaq 100 (QQQ), Dow Jones, Russell 2000 (small companies) and the
@@ -854,29 +910,23 @@ function DashboardHelp() {
     <div>
       <h2>Dashboard</h2>
       <p style={{ marginBottom: '1rem' }}>
-        The Dashboard is the main landing page showing a summary of your portfolio at a glance —
-        value, income, returns, risk grades, and upcoming dividends. The buttons at the top right open{' '}
-        <strong>Market Snapshot</strong> (today&apos;s market; see <em>Market Snapshot</em>), <strong>News</strong>{' '}
-        (today&apos;s headlines), and <strong>Risk Consensus</strong>.
+        The Dashboard opens with portfolio value, estimated income, and performance for the selected account.
+        The right column shows <strong>Needs attention</strong>, this week&apos;s dividends, and links to market tools.
+        Open the sections below the chart to explore income, performance, risk, and holdings.
       </p>
 
-      <div style={{ marginBottom: '1rem' }}>
-        <img src="./help-screenshots/dashboard/Dashboard_top.jpg" alt="Top of the updated Dashboard showing the Basis and portfolio selectors, headline return cards, flagged-items bar, shared performance date range, NAV erosion score, risk grades, and income summary cards" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-      </div>
-      <p style={{ marginBottom: '1.25rem', color: 'var(--text-dim-2)', fontSize: '0.9rem' }}>
-        <strong>Top of the page</strong> (above): the <strong>Basis</strong> and <strong>portfolio</strong> selectors in the
-        header; headline cards for portfolio value, account change, and selected-period returns; the flagged-items bar;
-        the <strong>Shared Performance Date Range</strong>; and the NAV erosion, portfolio grade, risk-ratio, income,
-        reinvestment, yield, IRR, and S&amp;P 500 cards.
-      </p>
-      <div style={{ marginBottom: '1rem' }}>
-        <img src="./help-screenshots/dashboard/dashboard_middle.jpg" alt="Middle of the updated Dashboard showing the Portfolio Value Over Time chart, Grade and Exposure Guide, and Upcoming Dividends This Week calendar" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-      </div>
-      <p style={{ marginBottom: '1.25rem', color: 'var(--text-dim-2)', fontSize: '0.9rem' }}>
-        <strong>Performance and income schedule</strong> (above): the <strong>Portfolio Value Over Time</strong> chart with
-        Daily / Weekly / Monthly and Price Return / Total Return controls, followed by the collapsible
-        <strong> Grade &amp; Exposure Guide</strong> and the current week&apos;s dividend-payment calendar.
-      </p>
+      <HelpScreenshot src="./help-screenshots/dashboard/overview-cards.png" alt="Dashboard headline cards for value, estimated annual income, and performance" caption="Headline metrics for a sample portfolio." />
+      <h3>Needs attention</h3>
+      <p>Click an item to expand its details, then use the link to open the relevant page or jump to a Dashboard section. Use <strong>All</strong> in the card header for the full Action Center list.</p>
+      <HelpScreenshot src="./help-screenshots/dashboard/needs-attention.png" alt="Dashboard sidebar displaying Needs attention, This week, and Markets" caption="The Dashboard sidebar pairs alerts with the week’s payments and market links." />
+      <h3>Income vs last year</h3>
+      <p>Open <strong>Income and reinvestment</strong> for the last 12 complete months of dividends compared month by month with the same months one year earlier. The totals show the dollar and percentage change. Notes identify estimates or accounts with insufficient history. The comparison includes changes from new investments and reinvestment as well as changes in payouts.</p>
+      <HelpScreenshot src="./help-screenshots/dashboard/income-vs-last-year.png" alt="Income vs last year chart with paired monthly bars and totals" caption="Monthly income comparison using sample payments." />
+      <h3>Chart range and ticker banner</h3>
+      <p>The range buttons on <strong>Portfolio Value Over Time</strong> set the chart&apos;s visible window independently of the shared performance date range. Use <strong>Daily</strong>, <strong>Weekly</strong>, or <strong>Monthly</strong> to choose how often a value is shown, and <strong>Price Return</strong> or <strong>Total Return</strong> to switch chart views.</p>
+      <HelpScreenshot src="./help-screenshots/dashboard/value-chart-controls.png" alt="Portfolio Value Over Time with separate range, interval, and return controls" caption="Portfolio Value Over Time with its own range buttons." />
+      <p>Turn on <strong>Show market ticker banner on the Dashboard</strong> in <Link to="/settings">Settings</Link>. Hover to pause the scroll. Use the pencil on the banner or <strong>Edit banner tickers</strong> in Settings to change the symbols, labels, groups, and order. Quote updates slow outside regular market hours.</p>
+      <HelpScreenshot src="./help-screenshots/dashboard/ticker-banner.png" alt="Dashboard ticker banner with grouped quotes and a pencil edit button" caption="The optional market ticker banner appears above the Dashboard title." />
       <div style={{ marginBottom: '1rem' }}>
         <img src="./help-screenshots/dashboard/dashboard_bottom.jpg" alt="Updated Dashboard Holdings overview showing summary cards, filters, view tabs, ticker grade badges in the Common table, and per-holding data" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
       </div>
@@ -1164,18 +1214,10 @@ function DashboardHelp() {
         makes it easy to capture a value on any day without running a full import.
       </div>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Action Center Preview</h3>
-      <p style={{ marginBottom: '0.75rem' }}>
-        Near the top of the Dashboard, an <strong>Action Center</strong> card shows up to four follow-up items
-        generated automatically from your portfolio data. Items are grouped by priority: amber for "Needs Review",
-        blue for "Watch", and green for "Clear". Each card links directly to the relevant page. Click
-        <strong> Open Action Center</strong> to see the full list with priority filters and details.
-        The preview is hidden when the portfolio has no action items.
-      </p>
-
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Upcoming Dividends</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        Below the summary cards, a one-week slice of the Dividend Calendar <strong>Month</strong> view
+        The Dashboard&apos;s <strong>This week</strong> sidebar summarizes expected payments. Under
+        <strong> Income and reinvestment</strong>, a one-week slice of the Dividend Calendar <strong>Month</strong> view
         shows expected pay dates for the current Monday–Sunday. Each day uses the same ticker chips
         as the full month calendar: estimated payment, yield, and a confirmed or estimated pay-date
         marker. The week total is the sum of those expected payments. Open the Month calendar from
@@ -7338,6 +7380,10 @@ function SettingsHelp() {
         Review the <a href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noreferrer">FRED API Terms of Use</a>.
       </p>
 
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Desktop Notifications</h3>
+      <p>In the installed Windows app, choose <strong>Warnings Only</strong>, <strong>Warnings and Information</strong>, or <strong>Off</strong>. The app checks the selected portfolio&apos;s Action Center about every 15 minutes and announces new qualifying alerts once. Click an alert to open Action Center. Use <strong>Send a Test Notification</strong> to check whether Windows is showing them.</p>
+      <HelpScreenshot src="./help-screenshots/settings/desktop-notifications.png" alt="Desktop Notifications settings showing the alert levels and Send a Test Notification button" caption="Windows desktop notification settings." />
+
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Price Data Freshness</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         <strong>Always Fetch Live</strong> asks the active provider whenever a screen needs the same price window.
@@ -7996,6 +8042,7 @@ function MacroDashboardHelp() {
         amber = older than that source normally runs or it had a problem, grey = that tab has not been opened since the app started. It also
         shows whether Tiingo, Yahoo and FRED are answering, the records the app saves one day at a time for backtesting (breadth log, SPX skew,
         CBOE put/call, IV rank, fundamentals) and the newest automatic database backup.
+        See <Link to="/help?topic=health-of-data">Health of Data</Link> for portfolio quotes and Yahoo request counts.
       </p>
     </div>
   )
@@ -15129,6 +15176,10 @@ const CONTENT_MAP = {
   'trend-overlay': TrendOverlayHelp,
   'risk-consensus': RiskConsensusHelp,
   'market-snapshot': MarketSnapshotHelp,
+  'financial-news': FinancialNewsHelp,
+  'macro-history': MacroHistoryHelp,
+  commodities: CommoditiesHelp,
+  'health-of-data': HealthOfDataHelp,
   orca: OrcaHelp,
   'income-growth': IncomeGrowthHelp,
   'growth-income-freedom': GrowthIncomeFreedomHelp,
