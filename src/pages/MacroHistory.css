@@ -1,0 +1,247 @@
+/* Macro History page */
+.mh-page {
+  max-width: 1500px;
+  /* Charts load in after a section opens. Without this the browser keeps the
+     next section's header in place as they appear, pushing the opened
+     section's header up out of view. */
+  overflow-anchor: none;
+}
+
+.mh-dim {
+  color: var(--text-dim);
+}
+
+.mh-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.mh-top h1 {
+  margin: 0.2rem 0 0;
+}
+
+.mh-top p {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+
+.mh-links {
+  display: flex;
+  gap: 14px;
+  font-size: 0.8rem;
+}
+
+.mh-legend {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.8rem;
+  padding-top: 1.6rem;
+}
+
+.mh-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 0;
+}
+
+/* Accordion: one section open at a time. */
+.mh-section {
+  border-bottom: 1px solid var(--border);
+}
+
+.mh-section h2 {
+  margin: 0;
+  /* The app's scroll-padding already clears its fixed top bar; this is a small gap below it. */
+  scroll-margin-top: 0.5rem;
+}
+
+.mh-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.75rem 0.25rem 0.75rem 0.9rem;
+  border: 0;
+  border-left: 4px solid transparent;
+  background: none;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 1.3rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mh-section-toggle:hover,
+.mh-section-toggle:focus-visible {
+  background: var(--surface-2);
+}
+
+.mh-section.open .mh-section-toggle {
+  border-left-color: var(--warning-money);
+}
+
+.mh-caret {
+  color: var(--warning-money);
+  font-size: 0.9rem;
+  width: 0.9rem;
+}
+
+.mh-count {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.mh-section-body {
+  padding: 0.5rem 0 1.25rem;
+}
+
+/* Time-frame buttons */
+.mh-frames {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0.9rem;
+  font-size: 0.82rem;
+}
+
+.mh-frame {
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.mh-frame:hover {
+  border-color: var(--accent);
+}
+
+.mh-frame.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-pos);
+  font-weight: 700;
+}
+
+.mh-frames-hint {
+  margin-left: 0.5rem;
+  font-size: 0.75rem;
+}
+
+/* Cards */
+.mh-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+  gap: 1rem;
+}
+
+@media (max-width: 640px) {
+  .mh-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mh-card {
+  margin: 0;
+  min-width: 0;
+}
+
+.mh-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+}
+
+.mh-card-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--text-strong);
+}
+
+.mh-id {
+  color: var(--text-faint);
+  font-size: 0.7rem;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+}
+
+.mh-card-figures {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
+
+.mh-latest {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.mh-range {
+  text-align: right;
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.mh-range b {
+  color: var(--text);
+}
+
+.mh-averages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.1rem;
+  margin: 0.45rem 0 0.25rem;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mh-chart-empty {
+  padding: 2rem 0;
+  text-align: center;
+  color: var(--text-dim);
+}
+
+.mh-about {
+  border-top: 1px solid var(--border);
+  margin-top: 0.4rem;
+  padding-top: 0.6rem;
+}
+
+.mh-about-label {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.mh-about p {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.mh-footnote {
+  margin-top: 1.25rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}

@@ -147,6 +147,7 @@ from consolidation import (
     period_total_return, return_inputs, unique_names,
 )
 from live_quote import register_routes as register_live_quote_routes
+from macro_history import register_routes as register_macro_history_routes
 from option_iv_history import collect_daily_iv_rank, pending_iv_collector_tickers
 from option_trade_tracker import (
     expired_open_legs,
@@ -19169,6 +19170,8 @@ register_financial_news_routes(app, get_profile_filter=get_profile_filter)
 register_etf_overlap_routes(app, get_profile_filter=get_profile_filter)
 
 register_live_quote_routes(app)
+
+register_macro_history_routes(app)
 
 
 
