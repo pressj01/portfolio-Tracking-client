@@ -8824,36 +8824,87 @@ function CashFlowCalendarHelp() {
       <h2>Cash Flow Calendar</h2>
       <p style={{ marginBottom: '1rem' }}>
         <strong>Will I have cash available when a bill is due?</strong> The calendar starts from today&apos;s
-        closing cash and plays the next 90 days forward, one day at a time. A month can end with a surplus
-        even when the account runs short in the middle of it; this screen shows that low point and the bills
-        and deposits that explain it.
+        closing cash and plays the next 90 days forward, one day at a time, adding every deposit and subtracting
+        every bill on the day it happens. A month can end with a surplus even when the account runs short in the
+        middle of it, because a large bill can land before the income that covers it. This screen shows that low
+        point and the bills and deposits that explain it.
       </p>
+      <p style={{ marginBottom: '1rem' }}>
+        <strong>Help on the page:</strong> select <strong>? How this works</strong> at the top of the calendar, or
+        <strong> How are these numbers calculated?</strong> at the bottom, to open a panel that explains every
+        number using your own forecast, with the math written out. Select <strong>Hide help</strong> to close it.
+        Whether it is open is remembered on this device.
+      </p>
+
       <h3 style={heading}>What goes in</h3>
       <ul style={list}>
-        <li><strong>Closing cash today</strong> - starts at the recorded cash for the selected portfolio, with the
-          date it was recorded. Edit it to account for anything that has moved since; the edit is not saved.</li>
+        <li><strong>Closing cash today</strong> - where the forecast starts. It is filled in from the recorded cash
+          for the selected portfolio, and the line under the settings shows the date it was recorded. If cash
+          distributions have been paid since that date, the line says how much, because they may not be in the
+          recorded figure yet. Type your real balance if it differs; the edit is not saved.</li>
+        <li><strong>Minimum balance</strong> - the cushion you never want to drop under, such as an overdraft buffer.
+          It only decides which days are flagged; it does not change any amounts. It is remembered on this device
+          for each portfolio.</li>
         <li><strong>Bills</strong> - unpaid bills from Cash Flow &amp; Sustainability, taken out on their
-          <strong> Pay by</strong> date. A bill whose Pay by date has passed but is still unpaid lands on the first
-          day of the forecast. Bills marked paid are left out.</li>
+          <strong> Pay by</strong> date, not their due date. A bill whose Pay by date has passed but is still unpaid
+          lands on the first day of the forecast. Bills marked paid are left out.</li>
         <li><strong>Other income</strong> - scheduled income from the same plan, after its tax and deductions.</li>
         <li><strong>Dividends</strong> - pay dates from the Dividend Calendar for positions that pay cash, less the
-          plan&apos;s portfolio income tax. Reinvested (DRIP) positions are left out, account by account. A
-          projected date or amount is marked <strong>~</strong> as an estimate.</li>
+          plan&apos;s portfolio income tax. Reinvested (DRIP) positions are left out, account by account, because
+          that money never reaches your cash. A projected date or amount is marked <strong>~</strong> as an estimate.</li>
       </ul>
+
+      <h3 style={heading}>The four summary numbers</h3>
+      <ul style={list}>
+        <li><strong>Closing balance</strong> - cash left at the end of the last forecast day:
+          starting cash + all money in − all money out.</li>
+        <li><strong>Net cash flow</strong> - how much the balance grows or shrinks over the 90 days:
+          closing balance − starting cash. Positive means more comes in than goes out.</li>
+        <li><strong>Lowest balance</strong> - the smallest end-of-day balance anywhere in the forecast, and the day it
+          happens. This is the number to watch. Below zero, it is roughly how much more cash you would need by that
+          day to avoid going negative. Select the card to jump to that day.</li>
+        <li><strong>Days below minimum</strong> - how many days end with less than your minimum balance. Each day
+          counts separately, so a dip that lasts a week counts as 7. Select the card to jump to the first one.</li>
+      </ul>
+
       <h3 style={heading}>Reading the calendar</h3>
       <ul style={list}>
-        <li>Each day shows its closing balance, with deposits in green and bills in red.</li>
-        <li><strong>Minimum balance</strong> - days that close below it are highlighted and marked <strong>!</strong>.
-          The minimum is remembered on this device for each portfolio.</li>
-        <li><strong>Lowest balance</strong> and <strong>Days below minimum</strong> jump to the day in question.
-          Select any day to see its opening cash, each movement and the closing cash.</li>
+        <li>Each day reads top to bottom like a receipt: <strong>opening cash</strong> (the previous day&apos;s
+          closing cash), <span style={{ color: 'var(--pos)' }}>+ money in</span>,{' '}
+          <span style={{ color: 'var(--neg)' }}>− bills</span>, and <strong>= closing cash</strong>, which becomes
+          the next day&apos;s opening cash. The key above the calendar shows the same layout.</li>
+        <li>Days with nothing scheduled show <strong>No change</strong> and carry the balance forward.</li>
+        <li><strong>~</strong> next to a date means the day includes an estimate. <strong>!</strong> and a red tint
+          mean the day closes below your minimum balance.</li>
+        <li>Hover over a day to see its full calculation; select it to open the details panel.</li>
       </ul>
+
+      <h3 style={heading}>The selected day panel</h3>
+      <ul style={list}>
+        <li><strong>Opening cash</strong> - the closing cash carried over from the day before (your starting cash on
+          the first day).</li>
+        <li>Each movement is labelled: a bill (with its due date), scheduled income after tax and deductions, a
+          confirmed or estimated dividend after tax, or a what-if expense.</li>
+        <li><strong>Closing cash</strong> - shown with its calculation, and how far below your minimum it is when it
+          falls short.</li>
+        <li><strong>Prior activity</strong> and <strong>Next activity</strong> jump to the nearest day with money in
+          or out.</li>
+      </ul>
+
       <h3 style={heading}>What-if scenarios</h3>
       <ul style={list}>
         <li><strong>Delay until</strong> - move a deposit or dividend to a later date to see what a late payment does.</li>
-        <li><strong>Try an unexpected expense</strong> - add a one-off cost to the selected day.</li>
+        <li><strong>Try an unexpected expense</strong> - add a one-off cost to the selected day and see its effect on
+          every day after it.</li>
         <li><strong>Include estimated dividends</strong> - turn off to plan on confirmed payments only.</li>
-        <li><strong>Reset scenario</strong> - undo every what-if. Nothing on this screen changes your saved plan.</li>
+        <li><strong>Reset scenario</strong> - puts back the recorded cash and removes every delay and what-if expense.
+          Nothing on this screen changes your saved plan.</li>
+      </ul>
+
+      <h3 style={heading}>What the forecast leaves out</h3>
+      <ul style={list}>
+        <li>Interest, inflation, and any bills or income that are not set up in your plan.</li>
+        <li>Amounts are shown in your display currency.</li>
       </ul>
     </div>
   )
