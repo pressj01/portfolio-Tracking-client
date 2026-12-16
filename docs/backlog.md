@@ -8,6 +8,9 @@ Sources: the regime-forecast review behind the uncertainty bands (shipped in
 session's own findings. The older product review from August 2026 lives
 separately in [improvement-suggestions.md](improvement-suggestions.md).
 
+The [December 16 recommendations](portfolio-improvements-2026-12-16.md)
+cover ten additions, starting with Income Forecast Accuracy.
+
 The [December 14 portfolio improvement proposals](portfolio-improvements-2026-12-14.md)
 cover income changes, personal alerts, cash timing, a decision journal and options assignment.
 

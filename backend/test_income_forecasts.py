@@ -1,0 +1,146 @@
+"""Calendar capture, source-account boundaries and evidence for scoring."""
+
+import sqlite3
+from datetime import date, timedelta
+
+import pytest
+
+import app
+import database
+import income_forecasts as forecasts
+from routes import dividend_calendar, profiles
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    def connect():
+        db = sqlite3.connect(tmp_path / "forecasts.db")
+        db.row_factory = sqlite3.Row
+        return db
+
+    monkeypatch.setattr(app, "get_connection", connect)
+    db = connect()
+    database.ensure_tables_exist(db)
+    db.executemany("INSERT INTO profiles (id, name) VALUES (?, ?)", [(2, "Main"), (3, "Other")])
+    db.commit()
+    yield db
+    db.close()
+
+
+def payment(day, amount, ticker="TEST"):
+    return dict(ticker=ticker, calendar_pay_date=day, payment_income=amount)
+
+
+def report(db, ids, day="2027-02-01"):
+    return forecasts.report(db, ids, date.fromisoformat(day), app._distribution_coverage_contains_window)["months"]
+
+
+def test_freeze_future_only_and_keep_partial_separate(conn):
+    forecasts.capture(conn, [2], date(2026, 12, 16), [
+        payment("2026-12-16", 99), payment("2026-12-18", 70),
+        payment("2027-01-03", 84.25), payment("2027-02-03", 100),
+    ])
+    forecasts.capture(conn, [2], date(2026, 12, 21), [payment("2027-01-03", 200)])
+    conn.executemany("""INSERT INTO dividend_payments
+        (ticker, profile_id, payment_date, amount, source) VALUES (?,?,?,?,?)""", [
+        ("TEST", 2, "2026-12-16", 99, "manual"), ("TEST", 2, "2026-12-18", 66, "manual"),
+        ("TEST", 2, "2027-01-03", 84, "refresh_estimate"), ("TEST", 2, "2027-01-04", 82, "Schwab"),
+        ("NEW", 2, "2027-01-05", 9, "manual"), ("TEST", 3, "2027-01-04", 80, "manual"),
+    ])
+    conn.execute("""INSERT INTO transactions (ticker, profile_id, transaction_date, shares)
+                    VALUES ('TEST', 2, '2026-12-30', 10)""")
+    conn.execute("""INSERT INTO account_activity_coverage (profile_id, start_date, end_date)
+                    VALUES (2, '2026-12-17', '2027-01-31')""")
+    jan, dec = report(conn, [2])
+    assert jan["status"] == dec["status"] == "complete"
+    assert dec["partial"] and dec["start"] == "2026-12-17" and not jan["partial"]
+    assert dec["rows"][0]["received"] == [["2026-12-18", 6600]]
+    assert jan["rows"][0]["expected"] == [["2027-01-03", 8425]]
+    assert jan["rows"][0]["received"] == [["2027-01-04", 8200]]
+    assert jan["rows"][0]["trades"] == [["2026-12-30", "BUY", 10]]
+    assert jan["rows"][1]["expected"] == []
+    other, = report(conn, [3])
+    assert other["status"] == "untracked" and other["rows"][0]["received"] == [["2027-01-04", 8000]]
+    assert report(conn, [2], "2026-12-28")[0]["status"] == "upcoming"
+    assert report(conn, [2], "2027-01-03")[0]["status"] == "open"
+    assert report(conn, [2], "2027-01-03")[0]["rows"][0]["received"] == []
+
+
+def test_gap_in_one_account_keeps_month_unscored(conn):
+    forecasts.capture(conn, [3, 2], date(2026, 12, 31), [payment("2027-01-04", 25)])
+    conn.executemany("""INSERT INTO account_activity_coverage (profile_id, start_date, end_date)
+                        VALUES (?, ?, ?)""", [
+        (2, "2027-01-01", "2027-01-31"), (3, "2027-01-01", "2027-01-14"),
+        (3, "2027-01-16", "2027-01-31"),
+    ])
+    month, = report(conn, [2, 3])
+    assert month["status"] == "incomplete" and month["gaps"] == ["Other"]
+    conn.execute("""INSERT INTO dividend_payments
+                    (ticker, profile_id, payment_date, amount, coverage_start_date, coverage_end_date)
+                    VALUES ('TEST', 3, '2027-01-15', 25, '2027-01-15', '2027-01-15')""")
+    assert report(conn, [2, 3])[0]["status"] == "complete"
+    assert report(conn, [2]) == []
+
+
+def test_months_before_tracking_show_only_confirmed_receipts(conn):
+    conn.executemany("""INSERT INTO dividend_payments
+        (ticker, profile_id, payment_date, amount, source) VALUES (?,?,?,?,?)""", [
+        ("AAA", 2, "2023-01-03", 18.02, "manual"),
+        ("AAA", 2, "2023-01-10", 22, "projection"),
+        ("AAA", 2, "2026-11-11", 28, "Schwab"),
+        ("CCC", 2, "2026-04-06", 42, "refresh_estimate"),
+        ("BBB", 3, "2026-11-11", 34, "Schwab"),
+    ])
+    for tracked in (False, True):
+        if tracked:
+            forecasts.capture(conn, [2], date(2026, 12, 16), [payment("2026-12-21", 60)])
+        months = [m for m in report(conn, [2]) if m["status"] == "untracked"]
+        assert [m["month"] for m in months] == ["2026-11", "2023-01"]
+        assert months[0]["rows"][0]["received"] == [["2026-11-11", 2800]]
+        assert months[1]["rows"][0]["received"] == [["2023-01-03", 1802]]
+        assert all(m["captured"] is None and m["rows"][0]["expected"] == [] for m in months)
+
+
+def test_dashboard_and_tab_share_the_original_projection(conn, monkeypatch):
+    today = date.today()
+    target = forecasts._end(today) + timedelta(days=1)
+    monkeypatch.setattr(app, "get_profile_filter", lambda: (False, [2]))
+    monkeypatch.setattr(app, "_dividend_calendar_holdings_for_view", lambda *_: [{"ticker": "TEST"}])
+    monkeypatch.setattr(app, "_recorded_month_cash_outside_holdings", lambda *_: {})
+    monkeypatch.setattr(app, "_build_cal_events", lambda *_: [])
+    amount = 45
+
+    def project(holdings, events, month):
+        return [payment(target.isoformat(), amount)] if month == target.strftime("%Y-%m") else []
+
+    monkeypatch.setattr(dividend_calendar, "_project_dividend_payments_for_month", project)
+    with app.app.test_request_context():
+        assert dividend_calendar.div_calendar_forward_income().get_json()["annual_income"] == 45
+        amount = 50
+        month, = dividend_calendar.forecast_accuracy().get_json()["months"]
+        assert month["rows"][0]["expected"][0][1] == 4500
+        monkeypatch.setattr(app, "get_profile_filter", lambda: (False, [3]))
+        assert dividend_calendar.forecast_accuracy().get_json()["months"][0]["rows"][0]["expected"][0][1] == 5000
+
+
+def test_delete_profile_removes_only_its_forecasts(conn):
+    for ids in ([2], [2, 3], [12]):
+        forecasts.capture(conn, ids, date(2026, 12, 31), [payment("2027-01-05", 24)])
+    profiles._delete_profile_records(conn, 2)
+    assert [r[0] for r in conn.execute("SELECT account_ids FROM income_forecasts")] == ["12"]
+
+
+def test_history_stays_readable_if_new_calendar_fails(conn, monkeypatch):
+    forecasts.capture(conn, [2], date(2020, 1, 2), [payment("2020-02-03", 75)])
+    conn.commit()
+    monkeypatch.setattr(app, "get_profile_filter", lambda: (False, [2]))
+    monkeypatch.setattr(app, "_dividend_calendar_holdings_for_view", lambda *_: [{"ticker": "TEST"}])
+
+    def offline(*args):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(app, "_build_cal_events", offline)
+    with app.app.test_request_context():
+        result = dividend_calendar.forecast_accuracy().get_json()
+    assert result["warning"]
+    assert result["months"][0]["month"] == "2020-02"

@@ -24,6 +24,23 @@
 .dist-chart h3 { margin: 0 0 .3rem; font-size: 1rem; }
 .dist-chart .dist-note { margin: 0 0 .4rem; }
 .dist-table-wrap { max-height: 65vh; margin-bottom: .7rem; }
+.forecast-months { max-height: 30vh; }
+.forecast-comparison { margin-bottom: 1rem; padding: .8rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: .9rem; }
+.forecast-comparison summary { cursor: pointer; line-height: 1.5; }
+.forecast-comparison summary strong { color: var(--accent-bright); }
+.forecast-comparison .dist-note:last-child { margin-bottom: 0; }
+.forecast-none { font-size: .8rem; color: var(--text-dim); white-space: nowrap; }
+.forecast-totals { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.6rem; border-left: 3px solid var(--accent); background: var(--dist-highlight); padding: .8rem 1rem; font-variant-numeric: tabular-nums; }
+.forecast-totals span { font-size: .85rem; color: var(--text-dim); }
+.forecast-totals strong { font-size: 1rem; color: var(--text); }
+.forecast-totals span strong { margin-left: .35rem; }
+.forecast-breakdown tfoot tr > :is(td, th) { position: sticky; top: auto; bottom: 0; z-index: 2; background: var(--surface); border-top: 2px solid var(--accent); font-weight: 650; }
+.forecast-breakdown tfoot tr > th:first-child { left: 0; z-index: 3; color: var(--accent-bright); }
+.forecast-picker { display: flex; gap: .5rem; align-items: flex-end; }
+.forecast-picker .btn { font-size: 1.15rem; line-height: 1; min-height: 2.15rem; }
+.forecast-months .dist-selected-row td { background: var(--dist-highlight); }
+.forecast-payments { display: grid; gap: .3rem; padding: .45rem 0; text-align: left; white-space: normal; line-height: 1.5; }
+.forecast-payments + .forecast-payments { border-top: 1px solid var(--border); }
 .dist-table { border-collapse: separate; border-spacing: 0; font-size: .82rem; font-variant-numeric: tabular-nums; }
 .dist-table th, .dist-table td { padding: .55rem .72rem; text-align: right; }
 .dist-table th { white-space: normal; min-width: 86px; vertical-align: middle; }

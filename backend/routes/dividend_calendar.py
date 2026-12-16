@@ -15,6 +15,7 @@ import math
 import pandas as pd
 import re
 import statistics
+import income_forecasts
 
 _app = None  # the app module (app.py), set by register_routes
 _routes = []
@@ -1365,7 +1366,7 @@ def _format_holding_date(value, output_format="%m/%d/%y"):
     return ts.strftime(output_format)
 
 
-def _forward_calendar_income(holdings, events, today=None, recorded_outside=None):
+def _forward_calendar_income(holdings, events, today=None, recorded_outside=None, forecast_rows=None):
     """The Month calendar's payments over the next twelve months, by ticker.
 
     The Dashboard's Est. Monthly Income is this total / 12. A holding's
@@ -1423,6 +1424,8 @@ def _forward_calendar_income(holdings, events, today=None, recorded_outside=None
                 month_payment_count += 1
             if not today < pay_date <= end:
                 continue
+            if forecast_rows is not None and (year - today.year) * 12 + month - today.month <= 1:
+                forecast_rows.append(row)
             by_ticker[ticker] = by_ticker.get(ticker, 0.0) + income
             payment_count += 1
         month += 1
@@ -1477,6 +1480,7 @@ def div_calendar_forward_income():
         is_aggregate, profile_ids = _app.get_profile_filter()
         conn = _app.get_connection()
         try:
+            ids = _app._cash_profile_ids_for_read(conn, is_aggregate, profile_ids)
             holdings = _app._dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids)
             recorded_outside = _app._recorded_month_cash_outside_holdings(
                 conn, is_aggregate, profile_ids, holdings
@@ -1484,11 +1488,54 @@ def div_calendar_forward_income():
         finally:
             conn.close()
         events = _app._build_cal_events(holdings, is_aggregate, profile_ids)
-        return jsonify(_forward_calendar_income(
-            holdings, events, recorded_outside=recorded_outside
-        ))
+        today = datetime.date.today()
+        rows = []
+        result = _forward_calendar_income(
+            holdings, events, today=today, recorded_outside=recorded_outside, forecast_rows=rows
+        )
+        # Reuse the exact Dashboard projection. A snapshot failure must not
+        # take the Dashboard down. The Forecast Accuracy tab can retry it.
+        if rows:
+            try:
+                conn = _app.get_connection()
+                try:
+                    income_forecasts.capture(conn, ids, today, rows)
+                    conn.commit()
+                finally:
+                    conn.close()
+            except Exception:
+                _app.app.logger.warning("Could not save income forecast", exc_info=True)
+        return jsonify(result)
     except Exception as e:
         return jsonify(error=str(e)), 500
+
+
+@_route("/api/portfolio-distributions/forecast-accuracy")
+def forecast_accuracy():
+    aggregate, profiles = _app.get_profile_filter()
+    today = datetime.date.today()
+    conn = _app.get_connection()
+    try:
+        ids = _app._cash_profile_ids_for_read(conn, aggregate, profiles)
+        missing = income_forecasts.missing_months(conn, ids, today)
+        warning = None
+        if missing:
+            try:
+                holdings = _app._dividend_calendar_holdings_for_view(conn, aggregate, profiles)
+                if holdings:
+                    events = _app._build_cal_events(holdings, aggregate, profiles)
+                    projections = (row for month in sorted(missing)
+                                   for row in _project_dividend_payments_for_month(holdings, events, month))
+                    income_forecasts.capture(conn, ids, today, projections)
+                    conn.commit()
+            except Exception:
+                conn.rollback()
+                _app.app.logger.warning("Could not update income forecasts", exc_info=True)
+                warning = "Could not save a new forecast. Saved months are still available. Try Refresh data."
+        result = income_forecasts.report(conn, ids, today, _app._distribution_coverage_contains_window)
+        return jsonify(**result, warning=warning)
+    finally:
+        conn.close()
 
 
 @_route("/api/div-calendar")

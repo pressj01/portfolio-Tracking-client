@@ -1,0 +1,305 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useProfile, useProfileFetch } from '../context/ProfileContext'
+import DistributionSortHeader from '../components/DistributionSortHeader'
+import useTableSort from '../utils/useTableSort'
+import { formatMoney, formatMoneyDelta } from '../utils/money'
+import { scheduleEstimator, tradeHistory } from '../utils/incomeSchedule'
+import { breakdown, calendarMonths, compareLookbacks, trackRecord, paymentComparison, DEFAULT_LOOKBACK, MAX_LOOKBACK, lookbackMonths } from '../utils/forecastAccuracy'
+
+const status = { upcoming: 'Upcoming', open: 'In progress', incomplete: 'Check imports', complete: 'Scored', untracked: 'No forecast', historical: 'Historical estimate' }
+const percent = n => n == null ? '—' : n.toFixed(1) + '%'
+const cash = n => formatMoney(n / 100)
+const day = iso => new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+const monthName = m => new Date(m.start + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+const duration = n => n === 1 ? '1 month' : n + ' months'
+
+function Amounts({ item, upcoming }) {
+  const diff = item.difference
+  const noReceipt = !item.rows.some(row => row.received.length)
+  return <>
+    <td>{item.forecast == null ? '—' : cash(item.forecast)}</td>
+    <td>{upcoming || !item.rows.length ? '—' : noReceipt
+      ? <span className="forecast-none" title="No payment recorded for this period. The comparison uses zero received.">None recorded</span>
+      : cash(item.actual)}</td>
+    <td className={diff > 0 ? 'dist-positive' : diff < 0 ? 'dist-negative' : ''}>
+      {diff == null ? '—' : diff === 0 ? cash(0) : formatMoneyDelta(diff / 100)}
+    </td>
+    <td>{percent(item.accuracy)}</td>
+  </>
+}
+
+function ScheduleDetail({ plan }) {
+  if (!plan.dates) return <span>No prior payment to estimate from in this period.</span>
+  if (plan.opening === 0 && plan.scaled === plan.dates.length) return <span>No shares remained at the start of this month according to the trade history.</span>
+  if (plan.count === 0) return <span>Quarterly pattern · no payment expected this month.</span>
+  return <span>
+    {plan.type === 'Average' ? 'Monthly average' :
+      plan.type + ' pattern · ' + plan.count + (plan.count === 1 ? ' payment' : ' payments') + ' × ' + cash(plan.rate)}
+    {' · '}{cash(plan.estimate)} estimated using {plan.dates.length} past {plan.dates.length === 1 ? 'payment' : 'payments'}
+    {' '}({plan.dates[0]}{plan.dates.length > 1 && ' to ' + plan.dates.at(-1)}).
+    {plan.scaled > 0 && ' Adjusted ' + plan.scaled + ' for changes in shares held.'}
+  </span>
+}
+
+function Payments({ row, complete }) {
+  const comparison = complete && paymentComparison(row)
+  const dates = entries => entries.map(([date, cents]) => day(date) + ' · ' + cash(cents)).join(', ') || '—'
+  return <div className="forecast-payments">
+    <strong>{row.ticker}{row.provider && ' · ' + row.provider}</strong>
+    {comparison && <span>{comparison}</span>}
+    {row.inputs ? <span>Prior receipts &nbsp; {row.inputs.map(([month, cents]) =>
+      month + ' · ' + cash(cents)).join(', ')}{!row.scheduled && ' · Average ' + cash(Math.round(row.estimate))}</span>
+      : <span>Forecast &nbsp; {dates(row.expected)}</span>}
+    {row.scheduled && <ScheduleDetail plan={row.scheduled} />}
+    <span>Received &nbsp; {row.received.length ? dates(row.received) : 'No payment recorded in this period.'}</span>
+    {!row.received.length && row.inputs && !row.scheduled && <span>The estimate spreads earlier receipts across all months in the lookback.
+      A quarterly fund can have an estimate in a month when no payment is due. Check the payment schedule and import dates before treating this as a missed payment.</span>}
+    {row.trades.length > 0 && <span>Trades since forecast &nbsp; {row.trades.map(([date, kind, shares]) =>
+      day(date) + ' · ' + (kind === 'BUY' ? 'Bought ' : 'Sold ') + shares + ' shares').join(', ')}</span>}
+  </div>
+}
+
+function Breakdown({ months, selected, providers }) {
+  const [expanded, setExpanded] = useState(null)
+  const columns = [
+    { key: 'name', label: providers ? 'Provider' : 'Ticker', type: 'string', text: true },
+    { key: 'forecast', label: selected.basis ? 'Historical estimate' : 'Forecast', type: 'number' },
+    { key: 'actual', label: 'Received', type: 'number' },
+    { key: 'difference', label: 'Difference', type: 'number' },
+    { key: 'accuracy', label: 'Accuracy', type: 'number' },
+    { key: 'over', label: selected.basis ? 'Estimate too high' : 'Forecast too high', type: 'number', tip: 'Count over full months using the same comparison method.' },
+  ]
+  const { sorted, sort, onSort } = useTableSort(breakdown(months, selected, providers), columns)
+  return <div className="holdings-table-wrap dist-table-wrap">
+    <table className="holdings-table dist-table dist-drip-table forecast-breakdown">
+      <thead><tr>{columns.map(col => <DistributionSortHeader key={col.key} column={col} sort={sort} onSort={onSort} />)}</tr></thead>
+      <tbody>{sorted.map(item => <Fragment key={item.name}>
+        <tr>
+          <td><button type="button" className="dist-ticker" aria-expanded={expanded === item.name}
+            onClick={() => setExpanded(expanded === item.name ? null : item.name)}>
+            {expanded === item.name ? '▾ ' : '▸ '}{item.name}
+          </button></td>
+          <Amounts item={item} upcoming={selected.status === 'upcoming'} />
+          <td>{item.count ? item.over + ' of ' + item.count : '—'}</td>
+        </tr>
+        {expanded === item.name && <tr className="dist-drip-detail"><td colSpan={columns.length}>
+          {item.rows.map(row => <Payments key={row.ticker} row={row} complete={selected.status === 'complete'} />)}
+        </td></tr>}
+      </Fragment>)}</tbody>
+      <tfoot><tr>
+        <th scope="row">All tickers ({selected.rows.length}){selected.partial && ' · partial period'}</th>
+        <Amounts item={selected} upcoming={selected.status === 'upcoming'} />
+        <td>—</td>
+      </tr></tfoot>
+    </table>
+  </div>
+}
+
+function LookbackComparison({ months, lookback, choose, estimator }) {
+  const comparison = useMemo(() => compareLookbacks(months, estimator), [months, estimator])
+  if (!comparison) return <p className="dist-note">Compare lookbacks once you have at least five consecutive months of recorded income.
+    This gives the 1 and 2 month estimates three common months to test.</p>
+  const { scores, sample } = comparison
+  const best = scores[0]
+  const current = scores.find(s => s.length === lookback)
+  const lowest = scores.reduce((a, b) => a.meanError <= b.meanError ? a : b)
+  const tied = scores.filter(s => s.accuracy === best.accuracy)
+  return <>
+    {current?.plain && <p className="dist-note">Average monthly error with a {lookback}-month lookback
+      {' '}over {sample.length} test months · Simple average <strong>{cash(current.plain.meanError)}</strong>
+      {' '}· Schedule &amp; shares <strong>{cash(current.meanError)}</strong></p>}
+    <details className="forecast-comparison">
+    <summary>
+      <strong>{tied.length > 1 ? 'Tied for highest accuracy' : 'Most accurate lookback'} · {tied.length > 1
+        ? tied.map(s => s.length).sort((a,b) => a - b).join(', ') + ' months' : duration(best.length)}</strong>
+      {' · '}{percent(best.accuracy)} across {sample.length} test months · Compare lookbacks
+    </summary>
+    <p className="dist-note">Each estimate uses only receipts before the month being tested. All {scores.length} lookbacks use the same {sample.length} months
+      {' '}({sample.map(monthName).reverse().join(', ')}). The lowest average dollar error was {cash(lowest.meanError)} with {duration(lowest.length)}.</p>
+    <div className="holdings-table-wrap dist-table-wrap">
+      <table className="holdings-table dist-table" aria-label="Historical lookback comparison">
+        <thead><tr><th>Lookback</th><th>Weighted accuracy</th><th>Average absolute error</th>{estimator && <th>Simple average error</th>}<th>Historical estimate</th></tr></thead>
+        <tbody>{scores.map(s => <tr key={s.length} className={s.length === lookback ? 'dist-selected-row' : ''}>
+          <td>{duration(s.length)}</td>
+          <td>{s.accuracy.toFixed(2)}%</td>
+          <td>{cash(s.meanError)}</td>
+          {estimator && <td>{cash(s.plain.meanError)}</td>}
+          <td>{s.length === lookback ? 'Selected' : <button type="button" className="dist-ticker" onClick={() => choose(s.length)}>Use {duration(s.length)}</button>}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <p className="dist-note">This comparison uses the latest 12 eligible months or fewer if history is limited. Each lookback needs its full window and at least three test months.
+      The overall score below includes all available history and can use shorter windows. Missing imports can affect both scores.</p>
+    </details>
+  </>
+}
+
+function MonthPicker({ months, selected, choose }) {
+  const index = months.indexOf(selected)
+  const year = selected.month.slice(0, 4)
+  const years = [...new Set(months.map(m => m.month.slice(0, 4)))]
+  return <div className="forecast-picker" role="group" aria-label="Comparison period">
+    <button className="btn" type="button" aria-label="Previous month" title="Previous month"
+      disabled={index === months.length - 1} onClick={() => choose(months[index + 1].month)}>‹</button>
+    <label>Month <select value={selected.month} onChange={e => choose(e.target.value)}>
+      {months.filter(m => m.month.startsWith(year)).reverse().map(m =>
+        <option key={m.month} value={m.month}>{new Date(m.start + 'T00:00:00').toLocaleDateString(undefined, { month: 'long' })}</option>)}
+    </select></label>
+    <label>Year <select value={year} onChange={e => choose(e.target.value + selected.month.slice(4))}>
+      {years.map(y => <option key={y}>{y}</option>)}
+    </select></label>
+    <button className="btn" type="button" aria-label="Next month" title="Next month"
+      disabled={index === 0} onClick={() => choose(months[index - 1].month)}>›</button>
+  </div>
+}
+
+export default function ForecastAccuracy({ refreshKey }) {
+  const pf = useProfileFetch()
+  const { profileQueryString, profileId, profiles } = useProfile()
+  const ownerWithMembers = profileId === 1 && profiles.some(p => p.id !== 1 && p.include_in_owner)
+  const preference = 'distributions.forecastLookback.' + profileQueryString
+  const methodKey = 'distributions.forecastMethod.' + profileQueryString
+  const [adjust, setAdjust] = useState(() => {
+    try { return localStorage.getItem(methodKey) !== 'average' } catch { return true }
+  })
+  function changeMethod(value) {
+    setAdjust(value === 'schedule')
+    try { localStorage.setItem(methodKey, value) } catch { /* Session only. */ }
+  }
+  const [lookback, setLookback] = useState(() => {
+    try { return lookbackMonths(localStorage.getItem(preference)) } catch { return DEFAULT_LOOKBACK }
+  })
+  function changeLookback(value) {
+    const count = lookbackMonths(value)
+    setLookback(count)
+    try { localStorage.setItem(preference, String(count)) } catch { /* Session only. */ }
+  }
+  const [result, setResult] = useState(null)
+  const data = result?.key === refreshKey ? result?.data : null
+  const [choice, setChoice] = useState(null)
+  const [group, setGroup] = useState('ticker')
+  const [ledger, setLedger] = useState(null)
+  useEffect(() => {
+    if (!adjust || ledger?.key === refreshKey) return
+    const controller = new AbortController()
+    pf('/api/transactions/history', { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error()
+      const { events } = await response.json()
+      const trades = tradeHistory(events, ownerWithMembers)
+      if (!controller.signal.aborted) setLedger({ key: refreshKey, trades, ownerWithMembers })
+    }).catch(() => {
+      if (!controller.signal.aborted) setLedger({ key: refreshKey, error: true, ownerWithMembers })
+    })
+    return () => controller.abort()
+  }, [pf, refreshKey, adjust, ownerWithMembers, ledger])
+  useEffect(() => {
+    let stale = false
+    pf('/api/portfolio-distributions/forecast-accuracy').then(async response => {
+      if (!response.ok) throw new Error('Unable to load forecasts (' + response.status + '). Try Refresh data.')
+      const body = await response.json()
+      if (!stale) setResult({ key: refreshKey, data: body })
+    }).catch(error => { if (!stale) setResult({ key: refreshKey, data: { error: error.message } }) })
+    return () => { stale = true }
+  }, [pf, refreshKey])
+
+  const table = useRef(null)
+  useEffect(() => {
+    const wrap = table.current
+    const row = wrap?.querySelector('.dist-selected-row')
+    if (!row) return
+    const top = row.getBoundingClientRect().top - wrap.getBoundingClientRect().top
+    if (top < wrap.querySelector('thead').offsetHeight || top + row.offsetHeight > wrap.clientHeight) {
+      wrap.scrollTop += top - wrap.clientHeight / 2
+    }
+  }, [choice, data])
+
+  const trades = adjust && ledger?.key === refreshKey ? ledger.trades : null
+  const estimator = useMemo(() => data?.months && trades ? scheduleEstimator(data.months, trades) : null, [data, trades])
+  const months = useMemo(() => data?.months ? calendarMonths(data.months, data.as_of, lookback, estimator) : [], [data, lookback, estimator])
+  if (!data || (adjust && ledger?.key !== refreshKey)) return <div role="status" className="dist-loading"><span className="spinner" /> Checking calendar forecasts and payment records…</div>
+  if (data.error) return <div role="alert" className="alert alert-error">{data.error}</div>
+  const selected = months.find(m => m.month === choice) || months.find(m => ['complete', 'incomplete'].includes(m.status))
+    || months.find(m => m.status === 'historical')
+    || months.find(m => m.month === data.as_of.slice(0, 7))
+  const history = trackRecord(months, Boolean(selected.basis))
+  const visible = months.filter(m => m === selected || m.rows.length)
+  return <>
+    <div className="dist-controls">
+      <h2>Income Forecast Accuracy</h2>
+      <label>Historical method
+        <select value={adjust ? 'schedule' : 'average'} onChange={e => changeMethod(e.target.value)}>
+          <option value="schedule">Schedule &amp; shares</option>
+          <option value="average">Simple average</option>
+        </select>
+      </label>
+      <label>Historical lookback
+        <select value={lookback} onChange={e => changeLookback(e.target.value)}>
+          {Array.from({ length: MAX_LOOKBACK }, (_, i) => <option key={i + 1} value={i + 1}>{duration(i + 1)}</option>)}
+        </select>
+      </label>
+      <MonthPicker months={months} selected={selected} choose={setChoice} />
+    </div>
+    {adjust && ledger?.error && <p role="alert" className="alert alert-error">Trade history could not load. Showing simple averages. Try Refresh data.</p>}
+    <p className="dist-note">{estimator
+      ? 'Historical estimates use past payment dates and amounts, adjusted for trades recorded before the month began.'
+      : 'Historical estimates average payments over the selected lookback.'}
+      {' '}The Dashboard and this tab save next month’s calendar forecast. Changing the historical method leaves saved forecasts unchanged.</p>
+    {data.warning && <p className="alert alert-error" role="alert">{data.warning}</p>}
+      <LookbackComparison months={months} lookback={lookback} choose={changeLookback} estimator={estimator} />
+      {history && <div className="summary-strip">
+        <div className="summary-card dist-metric"><div className="summary-label">{selected.basis ? 'Historical estimates' : 'Saved forecasts'} · all-time weighted accuracy</div>
+          <div className="summary-value">{percent(history.accuracy)}</div>
+          <div className="summary-sub">{history.count} full {history.count === 1 ? 'month' : 'months'} scored</div></div>
+        <div className="summary-card dist-metric"><div className="summary-label">Monthly error range</div>
+          <div className="summary-value">{percent(history.low)}{percent(history.low) !== percent(history.high) && ' to ' + percent(history.high)}</div>
+          <div className="summary-sub">Negative means receipts fell short</div></div>
+      </div>}
+      <div ref={table} className="holdings-table-wrap dist-table-wrap forecast-months">
+        <table className="holdings-table dist-table">
+          <thead><tr><th>Month</th><th>Saved on</th><th>Forecast or estimate</th><th>Received</th><th>Difference</th><th>Accuracy</th><th>Status</th></tr></thead>
+          <tbody>{visible.map(m => <tr key={m.month} className={selected === m ? 'dist-selected-row' : ''}>
+            <td><button type="button" className="dist-ticker" aria-pressed={m === selected} onClick={() => setChoice(m.month)}>
+              {monthName(m)}{m.partial && ' · partial'}</button></td>
+            <td>{m.captured || '—'}</td>
+            <Amounts item={m} upcoming={m.status === 'upcoming'} />
+            <td>{status[m.status]}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <details className="dist-note">
+        <summary>How scoring works</summary>
+        <p>Simple average divides each ticker’s earlier receipts by the number of months used. A gap or partial month shortens the window. A ticker with no positive forecast has no individual score.</p>
+        <p>Schedule &amp; shares uses the median payment for recurring funds. Weekly estimates use up to eight recent payments and count the usual weekday in the target month. Quarterly estimates consider the same quarter last year and may use the last payment outside a short lookback. Other irregular payments use an average.</p>
+        <p>Past amounts are scaled to the estimated opening shares using the trade ledger before each payment as a proxy for shares entitled. Incomplete trades, splits and payment date shifts can distort this estimate. Neither method can anticipate unexpected payout changes or new trades during the month.</p>
+        <p>Difference is received minus forecast. Accuracy is 100% minus the absolute difference as a percentage of the forecast, with a minimum of 0%. A zero forecast has no score. For weighted accuracy, subtract the sum of absolute monthly differences as a percentage of total forecast income from 100%. Partial months are excluded from historical statistics.</p>
+        <p>Receipts include reinvested and manually recorded payments. Projected payments are excluded. Each payment counts on its recorded date, even if it moves into another month. Changes in shares or timing can affect the result. All holdings in the selected accounts count, including those later sold.</p>
+      </details>
+      <div className="dist-controls">
+        <h2>{day(selected.start)} – {day(selected.end)}, {selected.month.slice(0, 4)}</h2>
+        <label>Group by <select value={group} onChange={e => setGroup(e.target.value)}>
+          <option value="ticker">Ticker</option><option value="provider">Fund provider</option>
+        </select></label>
+      </div>
+      {selected.rows.length > 0 && <div className="forecast-totals" role="group" aria-label="All ticker totals">
+        <strong>All {selected.rows.length} {selected.rows.length === 1 ? 'ticker' : 'tickers'}{selected.partial && ' · partial period'}</strong>
+        <span>{selected.basis ? 'Historical estimate' : 'Forecast'} <strong>{selected.forecast == null ? '—' : cash(selected.forecast)}</strong></span>
+        <span>{selected.status === 'open' ? 'Received so far' : 'Received'} <strong>{selected.status === 'upcoming' ? '—' : cash(selected.actual)}</strong></span>
+        {selected.difference != null && <span>Difference <strong className={selected.difference < 0 ? 'dist-negative' : selected.difference > 0 ? 'dist-positive' : ''}>
+          {selected.difference === 0 ? cash(0) : formatMoneyDelta(selected.difference / 100)}</strong></span>}
+        {selected.accuracy != null && <span>Accuracy <strong>{percent(selected.accuracy)}</strong></span>}
+      </div>}
+      {selected.status === 'incomplete' && <p className="dist-note"><strong>Incomplete payment history for {selected.gaps.join(', ')}.</strong> Import activity covering {selected.start} through {selected.end}, then refresh to score this period.</p>}
+      {selected.basis && <p className="dist-note">This estimate uses {duration(selected.basis.length)}
+        {selected.basis.length < lookback && ' of the requested ' + duration(lookback) + ' due to limited consecutive history'}
+        {' '}({selected.basis.map(key => monthName({ start: key + '-01' })).reverse().join(', ')}). Expand a row for the calculation. Missing imports, trades and irregular payouts can affect this comparison.
+        “Estimate too high” counts historical estimates that exceeded receipts.</p>}
+      {['open', 'upcoming'].includes(selected.status) && <p className="dist-note">Scores appear after month-end when imports cover this period for every account.</p>}
+      {selected.status === 'untracked' && <p className="dist-note">No forecast was saved for {monthName(selected)}. Accuracy is unavailable.
+        {selected.rows.length > 0 && ' Expand a row to see recorded payments.'}</p>}
+      {selected.rows.length ? <>
+        {selected.captured && <p className="dist-note">Expand a row to check payment dates, amounts and trades. “Forecast too high” counts all scored full months when receipts fell short, out of those with a forecast for that row.</p>}
+        {group === 'provider' && <p className="dist-note">Unmapped includes investments without a unique ETF provider.</p>}
+        <Breakdown key={selected.month + group} months={months} selected={selected} providers={group === 'provider'} />
+      </> : <div className="dist-empty">{selected.start > data.as_of ? 'This month is still ahead.' : 'No payments recorded for this month.'}</div>}
+  </>
+}

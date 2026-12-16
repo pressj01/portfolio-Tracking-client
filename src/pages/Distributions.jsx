@@ -7,6 +7,7 @@ import DistributionIncomeFloor from './DistributionIncomeFloor'
 import DistributionDripLedger from './DistributionDripLedger'
 import DistributionChanges from './DistributionChanges'
 import IncomeChangeAnalyzer from './IncomeChangeAnalyzer'
+import ForecastAccuracy from './ForecastAccuracy'
 import DistributionHealth from './DistributionHealth'
 import DistributionSortHeader from '../components/DistributionSortHeader'
 import BuilderModelSelect from '../components/BuilderModelSelect'
@@ -18,7 +19,7 @@ import './Distributions.css'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const TABS = [
-  ['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'],
+  ['monthly', 'Monthly Income'], ['forecast-accuracy', 'Forecast Accuracy'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'],
   ['income-changes', 'Income Change Analyzer'], ['health', 'Distribution Health'], ['portfolio', 'Portfolio Income'],
   ['floor', 'Income Floor'], ['drip', 'DRIP Ledger'],
 ]
@@ -89,7 +90,7 @@ const shortDate = iso => new Date(`${iso}T00:00:00`).toLocaleDateString(undefine
 function SourcePicker({ portfolioName, models, useModel, setUseModel, activeModel, setModelId }) {
   const empty = models != null && !models.length
   return <div className="dist-controls dist-source" role="group" aria-label="Portfolio to analyze">
-    <label className="dist-checkbox" title="Run every tab on a model portfolio from Portfolio Builder instead of the selected portfolio">
+    <label className="dist-checkbox" title="Test a model on supported tabs. Forecast Accuracy and Distribution Health always use the selected portfolio.">
       <input type="checkbox" checked={Boolean(activeModel)} disabled={models == null || empty} onChange={e => setUseModel(e.target.checked)} />
       <span>Test a Portfolio Builder model{activeModel ? '' : <> instead of <strong>{portfolioName}</strong></>}</span>
     </label>
@@ -506,10 +507,11 @@ export default function Distributions() {
   }, [pf, profileQueryString, refresh])
 
   const models = modelsState?.key === profileQueryString ? modelsState.list : null
-  const activeModel = useModel && models?.length ? models.find(m => m.id === modelId) || models[0] : null
+  const forecasting = tab === 'forecast-accuracy'
+  const activeModel = !forecasting && useModel && models?.length ? models.find(m => m.id === modelId) || models[0] : null
   const builderId = activeModel?.id ?? null
   // Wait for the model list before loading, so a remembered model does not first load the portfolio.
-  const sourceReady = !useModel || models != null
+  const sourceReady = !forecasting && (!useModel || models != null)
   const snapshotKey = `${profileQueryString}:${refresh}:${builderId ? `model:${builderId}` : 'own'}`
   const historyKey = `${snapshotKey}:${year || 'current'}`
   const exclusionKey = exclusionStorageKey(profileQueryString, builderId)
@@ -627,13 +629,14 @@ export default function Distributions() {
 
   return <div className="page dashboard distributions-page">
     <header className="dist-page-header"><div><h1>Distributions</h1><p className="dist-note">Track payment history, compare payout yields and understand where portfolio income comes from. <strong>{sourceName}</strong>{activeModel ? ` (Portfolio Builder model saved in ${activeModel.account_name || currentProfileName})` : ''}{data ? ` · through ${data.as_of}` : ''}</p></div>
-      <button type="button" className="btn" onClick={() => setRefresh(v => v + 1)} disabled={loading}>Refresh data</button></header>
-    <SourcePicker portfolioName={currentProfileName} models={models} useModel={useModel} setUseModel={setUseModel} activeModel={activeModel} setModelId={setModelId} />
+      <button type="button" className="btn" onClick={() => setRefresh(v => v + 1)} disabled={!forecasting && loading}>Refresh data</button></header>
+    {!forecasting && <SourcePicker portfolioName={currentProfileName} models={models} useModel={useModel} setUseModel={setUseModel} activeModel={activeModel} setModelId={setModelId} />}
     {model && <ModelBanner model={model} />}
     <div className="tabs dist-tabs" aria-label="Distribution views">{TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}</div>
-    {error && <div className="alert alert-error" role="alert">{error}</div>}
-    {loading && <div className="dist-loading" role="status"><span className="spinner" /> {activeModel ? `Modeling ${activeModel.name}'s distributions from each fund's history…` : 'Loading portfolio distributions…'}</div>}
-    {!loading && !error && data && <>
+    {forecasting && <ForecastAccuracy key={profileQueryString} refreshKey={refresh} />}
+    {!forecasting && error && <div className="alert alert-error" role="alert">{error}</div>}
+    {!forecasting && loading && <div className="dist-loading" role="status"><span className="spinner" /> {activeModel ? `Modeling ${activeModel.name}'s distributions from each fund's history…` : 'Loading portfolio distributions…'}</div>}
+    {!forecasting && !loading && !error && data && <>
       {exclusionsApply && <ExclusionPicker candidates={exclusionCandidates(data, holdings, excluded, { allHoldings }).filter(t => !hideSold || !soldTickers.has(t) || excluded.includes(t))} excluded={excluded} setExcluded={setExcluded} unadjusted={Boolean(shownData?.aggregatesUnadjusted)} scope={model ? 'this model' : 'this portfolio'}
         showSold={showSold} setShowSold={model ? null : setShowSold} soldTickers={soldTickers} soldThisYear={soldThisYear} year={data.year} />}
       {tab === 'monthly' && <MonthlyIncome history={shownData} holdings={shownHoldings} year={year} setYear={setYear} includeEstimates={includeEstimates} setIncludeEstimates={setIncludeEstimates} query={monthlyQuery} setQuery={setMonthlyQuery} model={model} />}

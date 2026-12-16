@@ -108,6 +108,19 @@ def _holding_refresh_status(conn):
     """)
 
 
+def _income_forecasts(conn):
+    """Keep the first calendar seen for each month and set of accounts."""
+    conn.execute("""
+        CREATE TABLE income_forecasts (
+            account_ids TEXT NOT NULL,
+            month TEXT NOT NULL,
+            captured_on TEXT NOT NULL,
+            payments TEXT NOT NULL,
+            PRIMARY KEY (account_ids, month)
+        )
+    """)
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -115,6 +128,7 @@ MIGRATIONS = [
     Migration(4, "option_positioning_daily", _option_positioning),
     Migration(5, "portfolio_guardrails", _portfolio_guardrails),
     Migration(6, "holding_refresh_status", _holding_refresh_status),
+    Migration(7, "income_forecasts", _income_forecasts),
 ]
 
 

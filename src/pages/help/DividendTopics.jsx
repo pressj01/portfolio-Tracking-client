@@ -540,17 +540,17 @@ export function DistributionsHelp() {
       <h2>Distributions</h2>
       <p style={{ marginBottom: '1rem' }}>
         The Distributions page (Portfolio → Distributions) tracks what your holdings paid, how their payouts have changed, and
-        whether that income covers your spending. The eight tabs are <strong>Monthly Income</strong>,
+        whether that income covers your spending. The nine tabs are <strong>Monthly Income</strong>, <strong>Forecast Accuracy</strong>,
         <strong> Distribution Analyzer</strong>, <strong>Distribution Changes</strong>, <strong>Income Change Analyzer</strong>, <strong>Distribution Health</strong>, <strong>Portfolio Income</strong>,
-        <strong> Income Floor</strong> and <strong>DRIP Ledger</strong>. Every tab reads the portfolio selected in the navbar,
-        or a Portfolio Builder model (see <em>Testing a Portfolio Builder model</em> below). <strong>Refresh data</strong> at
+        <strong> Income Floor</strong> and <strong>DRIP Ledger</strong>. Tabs use the portfolio selected in the navbar.
+        Most can also test a Portfolio Builder model. <strong>Refresh data</strong> at
         the top right reloads the page&apos;s data.
       </p>
 
       <h3 style={h3}>Choosing which holdings count</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A bar at the top of <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>, <strong>Portfolio Income</strong> and
-        <strong> Income Floor</strong> sets which holdings those four tabs count. Distribution Changes, Income Change Analyzer, Distribution Health and the DRIP Ledger don&apos;t have it
+        <strong> Income Floor</strong> sets which holdings those four tabs count. Forecast Accuracy, Distribution Changes, Income Change Analyzer, Distribution Health and the DRIP Ledger don&apos;t have it
         and aren&apos;t affected by it.
       </p>
       <ul style={ul}>
@@ -631,6 +631,23 @@ export function DistributionsHelp() {
       </ul>
       {shot('distributions-income-changes.png', 'Income Change Analyzer waterfall with DRIP reinvestments selected and ALFA expanded to show its purchases and rate changes', 'In this sample portfolio, reinvestments added $82.80 to estimated monthly income across three holdings. The expanded ticker shows how much each trade contributed.')}
 
+      <h3 style={h3}>Forecast Accuracy</h3>
+      <p>Compare the original Dividend Calendar forecast with the distributions recorded for the selected accounts.</p>
+      <ul style={ul}>
+        <li>Open the Dashboard or Forecast Accuracy each month to save the first available forecast for next month. If this month has no forecast yet, the app also saves upcoming payments from tomorrow through month-end. Empty forecasts are skipped.</li>
+        <li>Each combination of accounts has its own history. Changing aggregate membership changes the history shown. Models and the holdings filters do not apply.</li>
+        <li>Click a month in the table, pick any month and year, or use the arrows to step one month at a time. All twelve months are available for each year from the earliest payment or forecast through the latest forecast or current year.</li>
+        <li><strong>Historical method</strong> chooses how months with no saved forecast are estimated. <strong>Schedule &amp; shares</strong> (the default) reads each fund&apos;s payment pattern: a weekly payer is counted on its usual weekday in the target month, a quarterly payer only in the month its payment is due, and a monthly payer once. It uses the median past payment and scales it to the shares held when the month began, from the trades recorded before then. <strong>Simple average</strong> spreads each ticker&apos;s earlier receipts evenly across the lookback, so a quarterly payment shows up as a smaller estimate in every month. Expand a ticker to see the pattern, the payments used and any share adjustment. Saved forecasts are never changed by this setting.</li>
+        <li><strong>Historical lookback</strong> sets how many earlier months to average for each ticker when there is no saved forecast. Choose 1 to 12 months. The default is 3. The app remembers the setting for this portfolio on this device. Changes recalculate historical estimates immediately and leave saved forecasts unchanged.</li>
+        <li><strong>Compare lookbacks</strong> ranks historical averages by weighted accuracy and shows the average absolute dollar error. Each lookback uses the same latest 12 eligible months, or fewer with limited history. Each test uses only earlier payments, with a full window for every candidate and at least three test months. With Schedule &amp; shares selected, the table also shows the Simple average error for the same months, and the line above it compares the two at your current lookback. Select <strong>Use</strong> on a row to apply it. The all-time score can differ because it includes earlier months and shorter windows.</li>
+        <li><strong>None recorded</strong> means the ledger has no receipt for that period. The comparison counts zero received. A quarterly payment averaged across several months can produce an estimate in a month when nothing is due. Check the schedule, any sales and the dates covered by your imports.</li>
+        <li><strong>All tickers</strong> compares total forecast income with total payments for the dates shown. The same totals stay at the bottom of the table when grouping by provider or scrolling. Accuracy uses the difference between the two totals. Historical estimates are rounded after adding all tickers, so displayed rows can differ from the total by a few cents.</li>
+        <li>The average stops at the first month with no recorded payments or a partial month. The selected period shows how many months were used. Without prior data there is no score. Expand a row to see the inputs. Missing records, trades and quarterly payments can skew this comparison.</li>
+        <li>Expand a ticker or provider to compare dates, amounts and trades since the forecast. Receipts include recorded cash and reinvestments, including payments from positions sold since then. A payment that moves into another month counts in the month received.</li>
+        <li>After month-end, import activity covering the entire comparison period for each account and select <strong>Refresh data</strong>. Estimates never count as receipts. A gap leaves the difference and accuracy blank.</li>
+        <li>A forecast of $8,500 and receipts of $8,420 give a difference of −$80 and accuracy of 99.1%. Accuracy subtracts the absolute percentage error from 100%, down to zero. Full months contribute to the weighted score in proportion to forecast dollars. Partial months are scored separately. “Forecast too high” counts full scored months with a shortfall out of all full scored months with a forecast for that row.</li>
+      </ul>
+
       <h3 style={h3}>Distribution Health</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         For every option-income fund and closed-end fund you hold: is the distribution being <strong>earned</strong>, or paid out of
@@ -686,7 +703,7 @@ export function DistributionsHelp() {
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Testing a Portfolio Builder model</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         By default every tab reads the portfolio selected in the navbar. Tick <strong>Test a Portfolio Builder model</strong> under
-        the page title and choose a Portfolio Builder model to run all six tabs on the model instead. The list holds the models
+        the page title and choose a Portfolio Builder model to try it on supported tabs. Forecast Accuracy and Distribution Health always use your actual portfolio. The list holds the models
         saved in every account, grouped under the account each one is saved in, so any model can be tested whichever portfolio is
         selected; the page names the account the chosen model is saved in. A banner names the model while it is being tested;
         untick the box to go back. The box resets when the app restarts; the model you chose is remembered.

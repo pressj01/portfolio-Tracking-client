@@ -655,6 +655,7 @@ _PROFILE_DELETE_INDIRECT_TARGETS = (
     ("aggregate_config", "member_profile_id = ?"),
     ("action_center_completions", "scope_key = 'profile:' || CAST(? AS TEXT)"),
     ("portfolio_guardrails", "scope_key = 'profile:' || CAST(? AS TEXT)"),
+    ("income_forecasts", "instr(',' || account_ids || ',', ',' || CAST(? AS TEXT) || ',') > 0"),
 )
 
 
