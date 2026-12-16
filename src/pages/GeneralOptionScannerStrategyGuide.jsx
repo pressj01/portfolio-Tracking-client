@@ -64,6 +64,12 @@ const COMMON_FIELD_GROUPS = [
   },
 ]
 
+// The cost inputs OptionSelectionControls shows for the put strategies only.
+const TRADING_COST_ROWS = [
+  ['Commission / contract / side ($)', 'Charged once to open and once to close each contract. Starts at $0.65.'],
+  ['Estimated exit slippage / contract ($)', 'An allowance for closing at a worse price than the quote. Starts at $1.'],
+]
+
 // One representative strategy per distinct "Strategy specific" field set,
 // matched to the screenshot captured for it. Grouping strategies by field set
 // (not by name) is what keeps this page from showing 30 near-duplicate
@@ -210,6 +216,11 @@ export default function GeneralOptionScannerStrategyGuide() {
         <p className="gos-help-lead">{group.help}</p>
         <DefinitionList rows={group.rows} />
       </div>)}
+      <div className="gos-help-common-group">
+        <h3>Trading costs (cash-secured put and bull put spread)</h3>
+        <p className="gos-help-lead">Set in the <strong>Selection quality, ranking, and trading costs</strong> panel above the results. The costs come off the credit before the breakeven, probability of any profit, and expected value are worked out, and show on their own Estimated round-trip costs card. Max profit, Max loss, and the P/L chart use the credit you are filled at.</p>
+        <DefinitionList rows={TRADING_COST_ROWS} />
+      </div>
     </HelpSection>
 
     {FAMILY_ARCHETYPE_GROUPS.map(({ family, groups }) => <HelpSection key={family.id} id={family.id} eyebrow="STRATEGY SPECIFIC" title={family.label}>
