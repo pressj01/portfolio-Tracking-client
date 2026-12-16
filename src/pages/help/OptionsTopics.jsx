@@ -487,3 +487,29 @@ export function OptionTradesHelp() {
     </div>
   )
 }
+
+export function GeneralOptionScannerHelpEntry() {
+  return (
+    <div>
+      <h2>Option Scanner Help</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        Every supported option strategy now uses the General Option Scanner. Choose a strategy, select the stock or ETF
+        universe, apply a starting preset, and edit the green values to control that strategy&apos;s construction and filters.
+        Open Filters is a wide discovery scan. Risk Averse and Moderate add earnings, size, liquidity, and IV Rank gates.
+        Setup buttons such as My holdings, Pullback uptrend, High IV, Weeklies, and Core indexes appear only when they fit the selected strategy.
+      </p>
+      <div className="alert alert-info" style={{ marginBottom: '1.25rem' }}>
+        <strong>One scanner, strategy-specific rules:</strong> changing the strategy loads its own trade construction,
+        probability, payoff, and risk controls. The shared fields filter the market before a live option chain is priced.
+      </div>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Hover a white section heading or its <strong>?</strong> marker for a concise explanation. Each field also has a
+        matching marker, and its editor includes a longer <strong>What does this mean?</strong> explanation.
+      </p>
+      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <a className="btn btn-sm btn-primary" href="#/general-option-scanner/help">Open the complete Option Scanner guide</a>
+        <a className="btn btn-sm btn-outline" href="#/general-option-scanner/strategies">Every strategy&apos;s inputs, explained</a>
+      </div>
+    </div>
+  )
+}

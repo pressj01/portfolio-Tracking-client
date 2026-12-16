@@ -11,8 +11,7 @@ import { DividendsHelp, DivCalendarHelp, EarningsCalendarHelp, DivCompareHelp, D
 import { Overview, ActionCenterHelp, DashboardHelp } from './help/GeneralTopics'
 import { NavErosionHelp, NavScreenerHelp, DripScoreHelp, IncomeSimHelp, IncomeGrowthHelp } from './help/IncomeRiskTopics'
 import { FinancialNewsHelp, MacroHistoryHelp, CommoditiesHelp, MarketSnapshotHelp } from './help/MarketsTopics'
-import { GeneralOptionScannerHelpEntry, PutSellingScannerHelp, CoveredCallScannerHelp, BullPutSpreadScannerHelp, BearPutSpreadScannerHelp, BearCallSpreadScannerHelp, IronCondorScannerHelp, UnbalancedPutCondorScannerHelp, FourteenDayAicScannerHelp, MonthlyAicScannerHelp, SixtyFortyTwentyFlyScannerHelp, RoadTripButterflyScannerHelp, DoubleHedgePutButterflyScannerHelp, UnbalancedButterflyScannerHelp } from './help/OptionScannerTopics'
-import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp } from './help/OptionsTopics'
+import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, GeneralOptionScannerHelpEntry } from './help/OptionsTopics'
 import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp } from './help/PlanningTopics'
 import { HoldingsHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
 import { SecurityResearchHelp, ETFScreenHelp, DistCompareHelp, ETFComparerHelp, EtfOverlapHelp, StockComparerHelp, StockValuationHelp } from './help/ResearchTopics'
@@ -65,6 +64,7 @@ const GROUPS = [
       { id: 'options-positioning', label: 'Options Positioning' },
       { id: 'options', label: 'Options' },
       { id: 'option-trades', label: 'Option Trades' },
+      { id: 'general-option-scanner', label: 'Option Scanner' },
     ],
   },
   {
@@ -80,7 +80,6 @@ const GROUPS = [
       { id: 'menu-control', label: 'Menu Control' },
       { id: 'command-palette', label: 'Command Palette' },
       { id: 'settings', label: 'Settings' },
-      { id: 'general-option-scanner', label: 'Option Scanner Help' },
     ],
   },
   {
@@ -184,19 +183,6 @@ const CONTENT_MAP = {
   'option-dashboard': OptionDashboardHelp,
   'option-trades': OptionTradesHelp,
   'general-option-scanner': GeneralOptionScannerHelpEntry,
-  'put-selling-scanner': PutSellingScannerHelp,
-  'bull-put-spread-scanner': BullPutSpreadScannerHelp,
-  'covered-call-scanner': CoveredCallScannerHelp,
-  'bear-put-spread-scanner': BearPutSpreadScannerHelp,
-  'bear-call-spread-scanner': BearCallSpreadScannerHelp,
-  'iron-condor-scanner': IronCondorScannerHelp,
-  'unbalanced-put-condor-scanner': UnbalancedPutCondorScannerHelp,
-  'unbalanced-butterfly-scanner': UnbalancedButterflyScannerHelp,
-  'double-hedge-put-butterfly-scanner': DoubleHedgePutButterflyScannerHelp,
-  'road-trip-butterfly-scanner': RoadTripButterflyScannerHelp,
-  'sixty-forty-twenty-fly-scanner': SixtyFortyTwentyFlyScannerHelp,
-  'fourteen-day-aic-scanner': FourteenDayAicScannerHelp,
-  'monthly-aic-scanner': MonthlyAicScannerHelp,
   import: ImportHelp,
   'realized-gain-repair': RealizedGainRepairHelp,
   export: ExportHelp,
@@ -214,9 +200,6 @@ const CONTENT_MAP = {
   categories: CategoriesHelp,
   'holding-targets': HoldingTargetsHelp,
   growth: GrowthHelp,
-  // Growth 2 was folded into Growth as its Dollars tab. Keep the retired id
-  // resolving so an existing deep link still lands on the documentation.
-  'growth-2': GrowthHelp,
   dividends: DividendsHelp,
   'div-calendar': DivCalendarHelp,
   'earnings-calendar': EarningsCalendarHelp,
@@ -274,9 +257,24 @@ const CONTENT_MAP = {
   'rebalance-wizard': RebalanceWizardHelp,
 }
 
+// Retired topic ids, kept so an older /help?topic= link still opens the page
+// that replaced it instead of falling back to the Overview.
+const TOPIC_ALIASES = {
+  // Growth 2 was folded into Growth as its Dollars tab.
+  'growth-2': 'growth',
+  // The standalone option scanners were merged into the General Option Scanner.
+  ...Object.fromEntries([
+    'put-selling-scanner', 'bull-put-spread-scanner', 'covered-call-scanner', 'bear-put-spread-scanner',
+    'bear-call-spread-scanner', 'iron-condor-scanner', 'unbalanced-put-condor-scanner',
+    'unbalanced-butterfly-scanner', 'double-hedge-put-butterfly-scanner', 'road-trip-butterfly-scanner',
+    'sixty-forty-twenty-fly-scanner', 'fourteen-day-aic-scanner', 'monthly-aic-scanner',
+  ].map(id => [id, 'general-option-scanner'])),
+}
+
 export default function Help() {
   const [params] = useSearchParams()
-  const topic = params.get('topic')
+  const requested = params.get('topic')
+  const topic = TOPIC_ALIASES[requested] ?? requested
   // Selecting another help tab leaves the address alone. Following a link
   // back to that same address must still open the linked topic.
   const location = useLocation()
