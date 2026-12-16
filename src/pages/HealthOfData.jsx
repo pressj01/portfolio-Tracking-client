@@ -46,7 +46,7 @@ function FeedTable({ rows, portfolio = false, macro = false }) {
         </tr></thead>
         <tbody>
           {rows.map((r, i) => {
-            const destination = macro ? '/macro-dashboard' : marketPages[r.used_on]
+            const destination = r.path || (macro ? '/macro-dashboard' : marketPages[r.used_on])
             return (
               <tr key={r.name + i}>
                 <th scope="row">{r.name}</th>
@@ -175,8 +175,8 @@ function HealthReport({ data, refresh, refreshing }) {
       </section>}
 
       {shown(sources).length > 0 && <section>
-        <h2>Macro Regime Dashboard</h2>
-        <p>Open the linked dashboard and select the indicated tab. Daily sources allow for weekends and weekly reports allow up to 10 days.</p>
+        <h2>Macro Regime Dashboard and Macro History</h2>
+        <p>Open a linked page to load its data. Freshness checks account for each feed&apos;s publication schedule.</p>
         <FeedTable rows={shown(sources)} macro />
       </section>}
 

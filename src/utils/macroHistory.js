@@ -77,6 +77,18 @@ export function pointsInTimeFrame(points, frameId) {
   return points.slice(first - 1)
 }
 
+export function comparisonDateRange(comparisons, frameId) {
+  const histories = Object.values(comparisons || {}).flat().map(series => series.points).filter(points => points.length)
+  if (!histories.length) return null
+  const first = histories.map(points => points[0][0]).sort()[0]
+  const last = histories.map(points => points.at(-1)[0]).sort().at(-1)
+  const years = timeFrameById(frameId).years
+  const start = years ? `${Number(last.slice(0, 4)) - years}${last.slice(4)}` : first
+  const paddedEnd = new Date(`${last}T00:00:00Z`)
+  paddedEnd.setUTCDate(paddedEnd.getUTCDate() + 31)
+  return [start > first ? start : first, paddedEnd.toISOString().slice(0, 10)]
+}
+
 export function readMacroTimeFrame() {
   try {
     return timeFrameById(window.localStorage.getItem(TIME_FRAME_KEY)).id

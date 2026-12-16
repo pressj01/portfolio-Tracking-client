@@ -109,6 +109,7 @@ def _market_sources(now_et):
 
 @_route("/api/data-health", methods=["GET"])
 def data_health_api():
+    import macro_history
     import market_data_provider as mdp
     from market_calendar import eastern_now
 
@@ -280,6 +281,9 @@ def data_health_api():
     except Exception:
         connections.append(dict(name="Yahoo Finance", status=dh.AMBER, text="Could not read provider status"))
     fcfg = _app.fred_provider.provider_config()
+    fred_key = _app.fred_provider.active_key()
+    fred_hash = _app.fred_provider.token_hash(fred_key) if fred_key else None
+    rows.extend(macro_history.health_rows(today, fred_hash, _app._macro_pulse_cache))
     connections.append(dict(name="FRED · economic data", status=dh.GREEN if fcfg.get("key_valid") else dh.AMBER,
                             text="key saved and validated" if fcfg.get("key_valid") else "no valid key - add one in Settings"))
 

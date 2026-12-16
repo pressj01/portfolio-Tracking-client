@@ -4,13 +4,15 @@
 // One section is open at a time; opening another closes it, and clicking the
 // open one closes it too (utils/useOpenSection.js). Rates opens first. A
 // section's data is fetched the first time it is opened.
-import { useCallback, useEffect, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useProfileFetch } from '../context/ProfileContext'
 import { AVERAGE_LINES, AverageLegend, HistoryChart, TimeFrameBar } from '../components/HistoryChart'
+import MacroComparisonChart from '../components/MacroComparisonChart'
 import useOpenSection from '../utils/useOpenSection'
 import {
   MACRO_DEFAULT_SECTION,
+  comparisonDateRange,
   formatMacroChange,
   formatMacroDate,
   formatMacroValue,
@@ -80,7 +82,7 @@ function SectionBody({ data, loading, error, frameId, onFrameChange, onRetry }) 
     return (
       <div className="alert alert-error">
         Couldn&apos;t load this section: {error}{' '}
-        <button type="button" className="btn btn-secondary" onClick={onRetry}>Try again</button>
+        <button type="button" className="btn btn-secondary" onClick={onRetry} disabled={loading}>Try again</button>
       </div>
     )
   }
@@ -93,22 +95,56 @@ function SectionBody({ data, loading, error, frameId, onFrameChange, onRetry }) 
       </div>
     )
   }
+  const range = comparisonDateRange(data.comparisons, frameId)
+  const hasStale = [...data.series, ...Object.values(data.comparisons || {}).flat()].some(series => series.stale)
+  const comparison = id => <MacroComparisonChart id={id} series={data.comparisons?.[id]} recessions={data.recessions} range={range} />
+  const cards = (ids = data.series.map(series => series.id)) => data.series
+    .filter(series => ids.includes(series.id))
+    .map(series => <SeriesCard key={series.id} series={series} frameId={frameId} />)
   return (
     <>
       <TimeFrameBar frameId={frameId} onChange={onFrameChange} />
       {data.errors?.length > 0 && (
-        <div className="alert alert-warning">FRED didn&apos;t return: {data.errors.join('; ')}.</div>
+        <div className="alert alert-warning">
+          Economic data unavailable for {data.errors.join(', ')}.{' '}
+          <button type="button" className="btn btn-secondary" onClick={onRetry} disabled={loading}>Try again</button>
+        </div>
       )}
+      {hasStale && !data.errors?.length && (
+        <div className="alert alert-warning">
+          Some charts are showing saved data.{' '}
+          <button type="button" className="btn btn-secondary" onClick={onRetry} disabled={loading}>Try again</button>
+        </div>
+      )}
+      {error && <div className="alert alert-error">Couldn&apos;t refresh this section. {error}</div>}
       {loading && <div className="mh-dim">Refreshing…</div>}
-      <div className="mh-grid">
-        {data.series.map(series => <SeriesCard key={series.id} series={series} frameId={frameId} />)}
-      </div>
+      {data.section === 'economy' ? (
+        <div className="mh-groups">
+          <section><h3>Growth</h3>{comparison('gdp')}<div className="mh-grid">{cards(['INDPRO'])}</div></section>
+          <section><h3>Households</h3>{comparison('households')}</section>
+          <section><h3>Labor</h3>{comparison('labor')}<div className="mh-grid">{cards(['UNRATE'])}</div></section>
+          <section><h3>Housing</h3>{comparison('housing')}</section>
+        </div>
+      ) : data.section === 'inflation' ? (
+        <div className="mh-groups">
+          <div className="mh-grid">{cards(['CPIAUCSL'])}</div>
+          {comparison('inflation-drivers')}
+          <div className="mh-grid">{cards(['PCEPILFE', 'T10YIE'])}</div>
+        </div>
+      ) : (
+        <div className="mh-groups">
+          <div className="mh-grid">{cards()}</div>
+          {data.section === 'credit' && <section><h3>Bank and Household Credit</h3>{comparison('bank-credit')}</section>}
+        </div>
+      )}
     </>
   )
 }
 
 export default function MacroHistory() {
   const pf = useProfileFetch()
+  const { hash } = useLocation()
+  const pageRef = useRef(null)
   const [sections, setSections] = useState(null)
   const [bySection, setBySection] = useState({})
   const [loading, setLoading] = useState({})
@@ -118,10 +154,10 @@ export default function MacroHistory() {
   // With all closed on arrival, Rates is still fetched once for the list of sections.
   const fetchId = active || (sections ? null : MACRO_DEFAULT_SECTION)
 
-  const load = useCallback(async id => {
+  const load = useCallback(async (id, force = false) => {
     setLoading(state => ({ ...state, [id]: true }))
     try {
-      const res = await pf(`/api/macro-history?section=${encodeURIComponent(id)}`)
+      const res = await pf(`/api/macro-history?section=${encodeURIComponent(id)}${force ? '&force=1' : ''}`)
       const body = await res.json()
       if (!res.ok || body.error) throw new Error(body.error || `Request failed (${res.status})`)
       setSections(body.sections)
@@ -141,6 +177,15 @@ export default function MacroHistory() {
     return () => clearTimeout(timer)
   }, [fetchId, bySection, loading, errors, load])
 
+  const activeData = bySection[active]
+  useEffect(() => {
+    if (!activeData || !/^#macro-(gdp|households|labor|housing|inflation-drivers|bank-credit)$/.test(hash)) return
+    const chart = pageRef.current?.querySelector(hash)
+    if (!chart) return
+    chart.focus({ preventScroll: true })
+    chart.scrollIntoView({ block: 'start' })
+  }, [activeData, hash])
+
   const changeFrame = id => {
     const frame = timeFrameById(id).id
     setFrameId(frame)
@@ -148,7 +193,7 @@ export default function MacroHistory() {
   }
 
   return (
-    <div className="page mh-page">
+    <div className="page mh-page" ref={pageRef}>
       <div className="mh-top">
         <div>
           <div className="mh-links">
@@ -166,7 +211,7 @@ export default function MacroHistory() {
 
       {!sections && (
         errors[fetchId]
-          ? <SectionBody data={null} error={errors[fetchId]} onRetry={() => setErrors(state => ({ ...state, [fetchId]: null }))} />
+          ? <SectionBody data={null} error={errors[fetchId]} loading={loading[fetchId]} onRetry={() => load(fetchId, true)} />
           : <div className="mh-dim mh-loading" aria-busy="true"><span className="spinner" /> Loading from FRED…</div>
       )}
 
@@ -196,7 +241,7 @@ export default function MacroHistory() {
                   error={errors[section.id]}
                   frameId={frameId}
                   onFrameChange={changeFrame}
-                  onRetry={() => setErrors(state => ({ ...state, [section.id]: null }))}
+                  onRetry={() => load(section.id, true)}
                 />
               </div>
             )}
@@ -206,10 +251,9 @@ export default function MacroHistory() {
 
       {sections && (
         <p className="mh-footnote mh-dim">
-          From FRED (St. Louis Fed). Each chart shows monthly averages with the latest reading as its last point;
-          the range, 1-year change and averages use the full history. Some series are short by nature: the Fed balance
-          sheet starts in 2002 and FRED publishes only the last few years of the credit spreads. Data is refreshed
-          from FRED at most twice a day; Treasury yields there usually run a day or two behind.
+          Data comes from FRED and the Bureau of Labor Statistics. Individual series show monthly averages with the latest reading as the last point.
+          Comparison charts use the source frequency. The range, one-year change, and historical averages on individual cards use the full history.
+          FRED publishes only the last few years of the corporate credit spreads.
         </p>
       )}
     </div>

@@ -1,8 +1,30 @@
 from datetime import date
+from unittest.mock import patch
+
+from flask import Flask
 
 import macro_recession as mr
 
 TODAY = date(2026, 12, 14)
+
+
+def test_pulse_routes_load_fred_cards_through_macro_history_cache():
+    app = Flask(__name__)
+    mr.register_routes(app)
+    client = app.test_client()
+    points = [(date(2026, 11, 1), 2.0), (date(2026, 12, 1), 3.0)]
+
+    with patch.object(mr.fred_provider, "active_key", return_value="pulse-test"), \
+         patch.object(mr.macro_history, "_cache", {}), \
+         patch.object(mr.macro_history, "_download", return_value=points), \
+         patch.object(mr, "load_copper_gold", return_value=(None, [])):
+        recession = client.get("/api/macro/recession-signals")
+        credit = client.get("/api/macro/credit-stress")
+
+    assert recession.status_code == credit.status_code == 200
+    assert len(recession.json["cards"]) == 2
+    assert len(credit.json["cards"]) == 3
+    assert recession.json["errors"] == credit.json["errors"] == []
 
 
 def _pts(values, start=(2023, 1)):

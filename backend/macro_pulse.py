@@ -16,7 +16,7 @@ import pandas as pd
 
 PRICE_TICKERS = ["SPY", "GLD", "BTC-USD", "HG=F", "GC=F", "XLY", "XLP", "DBC", "^MOVE"]
 FRED_IDS = ["ICSA", "T10YIE", "T5YIFR", "DGS3MO", "DGS2", "DGS5", "DGS10", "DGS30",
-            "DFII10", "THREEFYTP10"]
+            "DFII10", "THREEFYTP10", "GDPNOW"]
 
 QUAD_NAMES = {1: "Goldilocks", 2: "Reflation", 3: "Stagflation", 4: "Deflation"}
 QUAD_TEXT = {
@@ -390,4 +390,11 @@ def build_report(prices: pd.DataFrame, fred: dict, quadrant: dict | None):
     if cross and regime:
         cross["agrees_with_monthly"] = cross["quadrant"] == regime["quadrant"]
         cross["monthly_name"] = regime["name"]
-    return dict(regime=regime, assets=cards, cross_check=cross, rates=rates(fred, prices) if fred else None)
+    def latest(series):
+        if series is None or series.empty:
+            return None
+        return dict(value=_r(series.iloc[-1], 2), as_of=series.index[-1].date().isoformat())
+
+    claims, _ = _cross_source("fred:ICSA", prices, fred)
+    return dict(regime=regime, assets=cards, cross_check=cross, rates=rates(fred, prices) if fred else None,
+                gdp_now=latest(fred.get("GDPNOW")), jobless_claims=latest(claims))

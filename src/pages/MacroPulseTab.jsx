@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Plot from '../components/ThemedPlot'
 import FullChartModal, { ChartLink } from '../components/FullChartModal'
 import YieldCurveExplainer from '../components/YieldCurveExplainer'
 import RecessionSignals, { CreditStress } from '../components/MacroLongView'
+import { formatMacroDate } from '../utils/macroHistory'
 
 // Macro Pulse tab: monthly growth/inflation regime, asset trend cards, a weekly
 // market-priced cross-check and the Treasury curve. Computed by
@@ -218,7 +220,7 @@ function CrossCheck({ cc }) {
         <tbody>
           {(cc.inputs || []).map(r => (
             <tr key={r.key} style={{ borderTop: '1px solid var(--grid-line)' }}>
-              <td style={tdl}>{r.label}{r.inverted && <span style={{ ...dim, fontSize: '0.7rem' }}> (inverted)</span>}</td>
+              <td style={tdl}>{r.key === 'claims' ? <Link to="/macro-history?section=economy#macro-labor">{r.label}</Link> : r.label}{r.inverted && <span style={{ ...dim, fontSize: '0.7rem' }}> (inverted)</span>}</td>
               <td style={{ ...tdl, ...dim }}>{r.axis[0].toUpperCase() + r.axis.slice(1)}</td>
               <td style={td}>{r.kind === 'bp' ? signed(r.change, 0, 'bp') : signed(r.change, 1, '%')}</td>
               <td style={{ ...td, color: r.z == null ? undefined : r.z >= 0 ? POS : NEG }}>{signed(r.z, 2, 'σ')}</td>
@@ -388,6 +390,26 @@ function Rates({ r }) {
 
 // ─── Main tab ───────────────────────────────────────────────────────────────
 
+function EconomicReadings({ gdpNow, claims }) {
+  const quarter = gdpNow?.as_of
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+      <div style={{ ...panel, flex: '1 1 220px' }}>
+        <Link to="/macro-history?section=economy#macro-gdp">GDPNow</Link>
+        <div style={{ fontSize: '0.8rem', ...dim }}>
+          {quarter ? <><strong>{n(gdpNow.value, 2, '%')}</strong> annualized estimate · Q{Math.ceil(Number(quarter.slice(5, 7)) / 3)} {quarter.slice(0, 4)}</> : 'Estimate unavailable'}
+        </div>
+      </div>
+      <div style={{ ...panel, flex: '1 1 220px' }}>
+        <Link to="/macro-history?section=economy#macro-labor">Jobless claims</Link>
+        <div style={{ fontSize: '0.8rem', ...dim }}>
+          {claims?.value != null ? <><strong>{Math.round(claims.value).toLocaleString('en-US')}</strong> four-week average · week ending {formatMacroDate(claims.as_of)}</> : 'Four-week average unavailable'}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function MacroPulseTab({ pf }) {
   const [loading, setLoading] = useState(false)
   const [chartTicker, setChartTicker] = useState(null)
@@ -442,6 +464,7 @@ export default function MacroPulseTab({ pf }) {
         <div style={{ flex: '1.5 1 360px', display: 'flex' }}><div style={{ flex: 1 }}><RegimePanel regime={data.regime} /></div></div>
         {(data.assets || []).map(a => <div key={a.ticker} style={{ flex: '1 1 230px' }}><AssetCard a={a} onChart={setChartTicker} /></div>)}
       </div>
+      <EconomicReadings gdpNow={data.gdp_now} claims={data.jobless_claims} />
       <CrossCheck cc={data.cross_check} />
       {data.rates
         ? <Rates r={data.rates} />

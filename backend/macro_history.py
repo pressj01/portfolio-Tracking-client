@@ -1,9 +1,7 @@
 """Macro History: the long view of rates, credit, inflation, the economy,
 liquidity and financial conditions, from FRED (St. Louis Fed).
 
-Each series is downloaded in full once and kept for hours (FRED updates these
-at most daily). The page shows one section at a time and asks for a section
-only when it is opened, so a visit costs at most a handful of FRED calls.
+Each series is cached for hours. The page loads each section when it opens.
 
 Charts are monthly averages with the latest reading as the last point. Each
 series also carries its range, the change over the past year and its 10, 20
@@ -17,12 +15,13 @@ import math
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import requests
 from flask import jsonify, request
 
 import fred_provider
+import macro_economy as economy
 
 # kind: "pct" is a rate in percent (changes read in percentage points);
 # "index" a plain number; "usd_bn" dollars in billions. ``to_bn`` converts the
@@ -211,7 +210,8 @@ def section_meta(section_id):
 
 FRED_OBSERVATIONS_URL = f"{fred_provider.FRED_API_BASE}/series/observations"
 CACHE_TTL_SEC = 12 * 3600
-_cache = {}  # series id -> (payload, fetched_at, key hash)
+_cache = {}  # series id -> (observations, updated date, fetched_at, key hash)
+_failed = {}  # series id -> key hash of the most recent failed fetch
 _cache_lock = threading.Lock()
 
 
@@ -230,42 +230,142 @@ def _download(series_id, api_key):
     return out
 
 
-def _series_payload(meta, api_key, key_hash, force=False):
-    """``(payload, error)``: a cached copy within the TTL, else a fresh download.
-
-    A failed download falls back to the last good copy, marked stale.
-    """
-    with _cache_lock:
-        cached = _cache.get(meta["id"])
-    fresh = cached and cached[2] == key_hash and time.time() - cached[1] < CACHE_TTL_SEC
-    if fresh and not force:
-        return cached[0], None
+def _updated_date(series_id, api_key):
     try:
-        payload = build_series(meta, _download(meta["id"], api_key))
-    except Exception as exc:  # network, FRED outage, bad key
-        if cached:
-            return dict(cached[0], stale=True), None
-        return None, f"{meta['name']}: {exc.__class__.__name__}"
+        response = requests.get(f"{fred_provider.FRED_API_BASE}/series", params={
+            "series_id": series_id, "api_key": api_key, "file_type": "json",
+        }, timeout=5)
+        response.raise_for_status()
+        stamp = response.json()["seriess"][0]["last_updated"]
+        return date.fromisoformat(stamp[:10]).isoformat()
+    except (requests.RequestException, ValueError, TypeError, KeyError, IndexError):
+        return None
+
+
+def _observations(series_id, api_key, key_hash, force):
     with _cache_lock:
-        _cache[meta["id"]] = (payload, time.time(), key_hash)
-    return payload, None
+        cached = _cache.get(series_id)
+        failed = _failed.get(series_id) == key_hash
+    if cached and cached[3] != key_hash:
+        cached = None
+    ttl = 3600 if series_id == economy.GDP_NOW else CACHE_TTL_SEC
+    if cached and not force and time.time() - cached[2] < ttl:
+        return cached[0], cached[1], failed
+    try:
+        points = (economy.download_other_cpi() if series_id == economy.OTHER_CPI
+                  else _download(series_id, api_key))
+        if not points:
+            raise ValueError("No observations")
+    except Exception:
+        with _cache_lock:
+            _failed[series_id] = key_hash
+        if cached:
+            return cached[0], cached[1], True
+        raise
+    updated = _updated_date(series_id, api_key) if series_id in economy.UPDATE_DATES else None
+    with _cache_lock:
+        _cache[series_id] = (points, updated, time.time(), key_hash)
+        _failed.pop(series_id, None)
+    return points, updated, False
+
+
+def _series_payload(meta, api_key, key_hash, force=False):
+    """Load a standard history card for Macro Pulse using the shared cache."""
+    try:
+        points, _, stale = _observations(meta["id"], api_key, key_hash, force)
+    except Exception as exc:
+        return None, f"{meta['name']}: {exc.__class__.__name__}"
+    return dict(build_series(meta, points), stale=stale), None
 
 
 def load_section(section_id, *, force=False):
     found = section_meta(section_id) or section_meta(DEFAULT_SECTION)
     key, label, metas = found
-    sections = [dict(id=k, label=lbl, count=len(s)) for k, lbl, s in SECTIONS]
+    sections = [dict(id=k, label=lbl, count=len(s) + len(economy.SECTION_CHARTS.get(k, ())))
+                for k, lbl, s in SECTIONS]
     api_key = fred_provider.active_key()
     if not api_key:
         return dict(section=key, label=label, sections=sections, series=[], errors=[], fred_key_required=True)
     key_hash = fred_provider.token_hash(api_key)
-    with ThreadPoolExecutor(max_workers=min(6, len(metas))) as pool:
-        results = list(pool.map(lambda m: _series_payload(m, api_key, key_hash, force=force), metas))
+    chart_ids = economy.SECTION_CHARTS.get(key, ())
+    standard = {meta["id"]: meta for meta in metas}
+    sources = list(dict.fromkeys([*standard, *(s for chart in chart_ids for s in economy.CHART_SERIES[chart])]))
+    if chart_ids:
+        sources.append(economy.RECESSIONS)
+
+    def fetch(sid):
+        try:
+            return sid, _observations(sid, api_key, key_hash, force), None
+        except Exception as exc:
+            name = standard[sid]["name"] if sid in standard else sid
+            return sid, None, f"{name}: {exc.__class__.__name__}"
+
+    with ThreadPoolExecutor(max_workers=min(6, len(sources))) as pool:
+        results = list(pool.map(fetch, sources))
+    values = {sid: value for sid, value, _ in results if value is not None}
+    cards = []
+    for sid, meta in standard.items():
+        if sid in values:
+            points, _, stale = values[sid]
+            cards.append(dict(build_series(meta, points), stale=stale))
     return dict(
         section=key, label=label, sections=sections, fred_key_required=False,
-        series=[payload for payload, _ in results if payload],
-        errors=[error for _, error in results if error],
+        series=cards,
+        comparisons={
+            chart: [economy.comparison_series(sid, *values[sid]) for sid in economy.CHART_SERIES[chart] if sid in values]
+            for chart in chart_ids
+        },
+        recessions=economy.recession_bands(values.get(economy.RECESSIONS, ([],))[0]),
+        errors=[error for _, _, error in results if error],
     )
+
+
+def health_rows(today, key_hash, pulse_cache):
+    """Report the local cache state without fetching upstream data."""
+    from data_health import source_row
+
+    with _cache_lock:
+        cache = {sid: (entry[0][-1][0], datetime.fromtimestamp(entry[2]))
+                 for sid, entry in _cache.items() if entry[3] == key_hash}
+        failed = {sid for sid, token in _failed.items() if token == key_hash}
+
+    if pulse_cache.get("fred_key_hash") == key_hash and pulse_cache.get("timestamp"):
+        report = pulse_cache.get("data") or {}
+        checked = datetime.fromtimestamp(pulse_cache["timestamp"])
+        for sid, field in ((economy.GDP_NOW, "gdp_now"), ("ICSA", "jobless_claims")):
+            reading = report.get(field)
+            if reading and (sid not in cache or checked > cache[sid][1]):
+                cache[sid] = (date.fromisoformat(reading["as_of"]), checked)
+
+    groups = (
+        ("Real GDP and contributions", "economy#macro-gdp", "BEA via FRED", 150, economy.CHART_SERIES["gdp"][:-1]),
+        ("GDPNow", "economy#macro-gdp", "Atlanta Fed via FRED", 150, (economy.GDP_NOW,)),
+        ("Household spending, income and saving", "economy#macro-households", "BEA via FRED", 75, economy.CHART_SERIES["households"]),
+        ("Nonfarm payrolls", "economy#macro-labor", "BLS via FRED", 60, ("PAYEMS",)),
+        ("Initial and continuing jobless claims", "economy#macro-labor", "U.S. Department of Labor via FRED", 21, ("ICSA", "IC4WSA", "CCSA")),
+        ("Housing permits and starts", "economy#macro-housing", "U.S. Census Bureau and HUD via FRED", 75, ("PERMIT", "HOUST")),
+        ("30-year mortgage rate", "economy#macro-housing", "Freddie Mac via FRED", 14, ("MORTGAGE30US",)),
+        ("Headline CPI, shelter, food and energy", "inflation#macro-inflation-drivers", "BLS via FRED", 60, economy.CHART_SERIES["inflation-drivers"][:-1]),
+        ("CPI excluding food, shelter and energy", "inflation#macro-inflation-drivers", "BLS Public Data API", 60, (economy.OTHER_CPI,)),
+        ("Bank lending standards and credit card delinquencies", "credit#macro-bank-credit", "Federal Reserve Board via FRED", 185, economy.CHART_SERIES["bank-credit"]),
+        ("U.S. recession dates", "economy", "NBER dates via FRED", 75, (economy.RECESSIONS,)),
+    )
+    rows = []
+    for name, target, provider, max_age, series in groups:
+        entries = [cache[sid] for sid in series if sid in cache]
+        errors = [sid for sid in series if sid in failed]
+        partial = entries and len(entries) < len(series)
+        pulse_source = name in ("GDPNow", "Initial and continuing jobless claims")
+        row = source_row(
+            name, "Macro History, Macro Pulse" if pulse_source else "Macro History",
+            loaded=bool(entries), came_from=provider, max_age_days=max_age, today=today,
+            data_through=min((entry[0] for entry in entries), default=None),
+            updated=max((entry[1] for entry in entries), default=None),
+            notes=f"{len(entries)} of {len(series)} series loaded" if partial else None,
+            problem=f"Last Macro History fetch failed for {', '.join(errors)}" if errors else None,
+        )
+        rows.append(dict(row, path=f"/macro-history?section={target}"))
+    return rows
 
 
 def register_routes(app):
