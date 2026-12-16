@@ -751,6 +751,11 @@ export function ReinvestmentImpactHelp() {
         <li><strong>Window</strong> - how far back to look. Annual offers 5, 10 or 20 years; Monthly 2, 3, 5 or 10
           years; Weekly 3, 6, 12 or 24 months.</li>
       </ul>
+      <HelpScreenshot
+        src="./help-screenshots/reinvestment-impact/historical.png"
+        alt="Reinvestment Impact Historical tab with the DRIP setting bar, controls, five summary tiles and the Distributions Over Time chart"
+        caption="Historical tab for the whole portfolio: the DRIP setting bar, the summary tiles, and Distributions Over Time with the 0% DRIP line and the running total. Dollar amounts and share counts are blurred."
+      />
 
       <h4 style={subheading}>Summary tiles</h4>
       <ul style={list}>
@@ -827,6 +832,11 @@ export function ReinvestmentImpactHelp() {
         reinvesting with taking every distribution as cash. One-time special distributions are left out of the
         starting estimate.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/reinvestment-impact/projection.png"
+        alt="Reinvestment Impact Projection tab with Horizon, Market Scenario, Reinvest % shortcuts, four summary tiles and the Projected Monthly Income chart"
+        caption="Projection over 5 years in the Neutral scenario: the solid line reinvests at the current setting, the dashed line reinvests nothing, and the shaded wedge is the difference. Dollar amounts and share counts are blurred."
+      />
       <ul style={list}>
         <li><strong>Horizon</strong> - 1, 3, 5, 10 or 20 years. Up to 5 years the chart shows months; longer, years.</li>
         <li><strong>Market Scenario</strong> - Bullish, Neutral or Bearish (see below).</li>
@@ -869,6 +879,11 @@ export function ReinvestmentImpactHelp() {
         Applies an instant price change to every holding in scope, then shows today&apos;s income after it and what
         reinvesting at the new price builds over the horizon.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/reinvestment-impact/price-impact.png"
+        alt="Reinvestment Impact Price Impact tab at a -20% price shock with the price slider, six summary tiles and the Immediate Income by Portfolio Price Shock chart"
+        caption="Price Impact at a -20% shock: immediate income after the drop, income in 5 years after reinvesting at the lower price, and the immediate-income curve across every shock. Dollar amounts and share counts are blurred."
+      />
       <ul style={list}>
         <li><strong>Price Change</strong> - from -60% to +100%, with the slider, the number box, or the quick
           buttons. Horizon, Reinvest % and Monthly Add work as on Projection.</li>

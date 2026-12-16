@@ -152,6 +152,11 @@ export function DiversificationHelp() {
       </p>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Sectors tab (Sector Exposure)</h3>
+      <HelpScreenshot
+        src="./help-screenshots/diversification/sector-exposure.png"
+        alt="Sector Exposure tab with the weight and synthetic-fund toggles, the concentration summary and donut chart, and the list of sector weights"
+        caption="The Sectors tab as a share of equities: the concentration badge and summary, the donut, and each sector&apos;s weight with the number of holdings behind it. Dollar amounts and share counts are blurred."
+      />
       <p style={{ marginBottom: '0.75rem' }}>
         The menu&apos;s <strong>Sector Exposure</strong> opens this tab directly. It folds the same look-through up to the
         eleven GICS sectors and names the holdings behind every weight, so a sector you never bought directly still
@@ -428,6 +433,11 @@ export function AnalyticsHelp() {
       </p>
 
       <h3 style={heading}>Reading the results</h3>
+      <HelpScreenshot
+        src="./help-screenshots/analytics/grade-card.png"
+        alt="Portfolio Analytics grade card with the letter grade, score and the Grade Breakdown of each component"
+        caption="The grade card after Analyze my portfolio: the overall grade and score, and the breakdown of each component with its weight."
+      />
       <ul style={list}>
         <li><strong>Portfolio Grade and Grade Breakdown</strong> - an A+ to F grade and score, with each component&apos;s
           score and weight. The portfolio is scored on the same risk-adjusted metrics as each holding, applied to the
@@ -468,6 +478,11 @@ export function AnalyticsHelp() {
       </p>
 
       <h3 style={heading}>What would it take? (reach a grade)</h3>
+      <HelpScreenshot
+        src="./help-screenshots/analytics/what-would-it-take.png"
+        alt="What would it take? panel with plan option cards, the current and model grade, and the holdings to add to and trim"
+        caption="A What would it take? result: the option cards, the grade before and after, and the holdings to add to and trim with the income each change adds or gives up. Dollar amounts and share counts are blurred."
+      />
       <p style={{ marginBottom: '0.75rem' }}>
         Pick a grade (B by default) and select <strong>What would it take?</strong>, or use the prompt under the grade
         card when the portfolio is below it. It re-weights only the holdings you already own, on the same period and
@@ -525,6 +540,11 @@ export function ConsolidationHelp() {
 
       {/* Overlap Tab */}
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Tab 1: Overlap Map</h3>
+      <HelpScreenshot
+        src="./help-screenshots/consolidation/overlap-map.png"
+        alt="Overlap Map with the correlation threshold, summary bar and the first cluster card showing 1-year returns, the BEST marker, shaded correlations and Simulate buttons"
+        caption="The Overlap Map at the default 0.80 threshold: the summary bar and the largest cluster, with BEST on its top 1-year performer and a Simulate button on every fund. Dollar amounts and share counts are blurred."
+      />
       <p style={{ marginBottom: '0.75rem' }}>
         Groups your holdings by how closely their daily total returns moved over the last year. Funds in the same
         cluster rise and fall together, so holding several of them adds little diversification.

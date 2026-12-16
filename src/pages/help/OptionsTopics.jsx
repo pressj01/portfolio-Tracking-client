@@ -549,6 +549,11 @@ export function OptionProbabilityCalculatorHelp() {
         example, how likely a price is to stay above a put you might sell. It works from a volatility you type in, or
         from the implied volatility of a real contract.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/options/probability-calculator.png"
+        alt="Option Probability Calculator with an SPY call contract applied, targets 5% either side of the price, the standard-deviation prices and the three probability zones"
+        caption="An SPY contract applied, with the targets set 5% below and above the price: the expected move, the price at each standard deviation, and the chance of finishing in each zone."
+      />
 
       <h3 style={heading}>Optional: use a contract&apos;s implied volatility</h3>
       <ol style={list}>
