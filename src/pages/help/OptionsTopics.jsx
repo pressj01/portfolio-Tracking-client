@@ -40,9 +40,21 @@ export function OptionsHelp() {
         Risk Profile combines every active stock, call, and put leg into one profit-and-loss graph. Move the analysis
         date forward, move the <strong>Vol surface</strong> bar, widen the displayed price range, and compare the
         open-position curve with expiration payoff. Summary cards show entry debit or credit, theoretical maximum profit and loss,
-        breakevens, and portfolio Greeks. Probability shading and draggable strike handles make it easier to test
-        how the structure changes.
+        breakevens, and portfolio Greeks. The analysis date, time slider, vol surface, price range and day-step lines sit
+        inside the chart frame, so they stay next to the curves and move with the graph into the expanded view. The
+        breakeven is a dotted line across the whole graph, which makes it easy to see whether a day-step line is in
+        profit.
       </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Price slices</strong> - three orange dashed lines, the middle one on the current price. Drag any line
+          to read its price and the P/L of each day-step line at that price; the percentage gaps between the slices show
+          across the top. <strong>Set slices</strong> picks the spacing (±5% to ±30%) and, chosen again, puts the lines
+          back. The table under the graph lists the Greeks and P/L at each slice, with the current-price row
+          highlighted.</li>
+        <li><strong>Prob range</strong> - shades the range the underlying is expected to finish inside by expiration:
+          1σ (68.27% of outcomes), 2σ (95.45%) or 3σ (99.73%), from at-the-money IV, or Off. The band narrows as the
+          analysis date moves toward expiration.</li>
+      </ul>
       <p style={{ marginBottom: '0.75rem' }}>
         Choose <strong>Add from option chain</strong> without leaving Risk Profile to build on a scanner trade or any
         simulated position. Every listed expiration is available with its DTE; select <strong>All strikes</strong> for
@@ -84,8 +96,8 @@ export function OptionsHelp() {
         before placing an order.
       </p>
       <p style={{ marginBottom: '0.75rem' }}>
-        Use <strong>Zoom</strong> and drag over the graph to inspect a narrower underlying-price region, or choose
-        <strong> Pan</strong> and drag the plot left or right through the visible prices. The mouse wheel and the
+        Dragging the graph pans it left or right through the prices; choose <strong>Zoom</strong> and drag over the graph
+        to inspect a narrower price region. Zoom stops at 5% of the price, so the graph never shrinks to a sliver. The mouse wheel and the
         <strong> +</strong>/<strong>−</strong> buttons change only the price axis; the profit/loss height stays locked so
         the upper and lower curves remain visible. <strong>Fit</strong> or a double-click restores the full price range.
         <strong> Expand</strong> opens a larger
@@ -161,6 +173,17 @@ export function OptionsHelp() {
         readings. <em>Reached by then</em> is a path measure — the chance the target is available at least once on or before
         that date, which is what a resting good-till-cancelled closing order needs in order to fill. <em>Still there on the
         day</em> is a single-moment measure, and is always lower, because a target reached early can be handed back.
+      </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        A target that the structure cannot be worth by a checkpoint reads <strong>Out of reach</strong> rather than 0%.
+        A long butterfly, for example, only approaches its maximum value near expiration, so half its maximum profit may
+        be out of reach in the early weeks whatever the price does.
+      </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The Unbalanced Butterfly, Unbalanced Put Condor and Double-Hedge Put Butterfly also show a <strong>Holding it
+        out</strong> table: what the trade is worth each month to expiration if the underlying sits at one of three
+        prices on that date (today&apos;s, 5% toward the tent, and 5% away from it), with the odds of reaching each price.
+        Each row highlights its own best month.
       </p>
       <div className="alert alert-info" style={{ marginBottom: '1.25rem' }}>
         <strong>Why &ldquo;by expiration&rdquo; can exceed the probability of success:</strong> a trade can show 88.3%
@@ -509,6 +532,68 @@ export function GeneralOptionScannerHelpEntry() {
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
         <a className="btn btn-sm btn-primary" href="#/general-option-scanner/help">Open the complete Option Scanner guide</a>
         <a className="btn btn-sm btn-outline" href="#/general-option-scanner/strategies">Every strategy&apos;s inputs, explained</a>
+      </div>
+    </div>
+  )
+}
+
+export function OptionProbabilityCalculatorHelp() {
+  const heading = { color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }
+  const list = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+  return (
+    <div>
+      <h2>Option Probability Calculator</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        The Probability Calculator estimates where a stock or fund could be trading on a future date, and the chance it
+        finishes below, between, or above two prices you choose. Use it to judge strikes before building a trade: for
+        example, how likely a price is to stay above a put you might sell. It works from a volatility you type in, or
+        from the implied volatility of a real contract.
+      </p>
+
+      <h3 style={heading}>Optional: use a contract&apos;s implied volatility</h3>
+      <ol style={list}>
+        <li>Enter the <strong>Underlying</strong> and select <strong>Find contracts</strong>. The expiration nearest your
+          future date is picked, and the current price shows at the top.</li>
+        <li>Choose the <strong>Expiration</strong>, <strong>Option type</strong> (call or put) and <strong>Strike</strong>.
+          Implied volatility belongs to one exact contract, so pick the one you are studying.</li>
+        <li>Review the contract strip: implied volatility, bid and ask, mid and last price, volume and open interest. The
+          premium cards show roughly what one contract brings in if sold at the mid price, or costs if bought (mid × 100
+          shares), before commissions and slippage.</li>
+        <li>Select <strong>Apply to calculator</strong> to copy the current price, the strike (as both targets), the
+          expiration and the implied volatility into the inputs below. If the data feed has no implied volatility for that
+          contract, enter one yourself.</li>
+      </ol>
+
+      <h3 style={heading}>Scenario inputs</h3>
+      <ul style={list}>
+        <li><strong>Current underlying price</strong> - today&apos;s price.</li>
+        <li><strong>Future date</strong> and <strong>Days ahead</strong> - the horizon in calendar days. Changing one
+          updates the other.</li>
+        <li><strong>Future volatility</strong> - annualized volatility in percent: a contract&apos;s implied volatility or
+          your own estimate. It stays editable after a lookup.</li>
+        <li><strong>First</strong> and <strong>Second target price</strong> - the two prices that split the outcomes into
+          three zones. They are sorted automatically, so the order you type them in does not matter.</li>
+      </ul>
+
+      <h3 style={heading}>Reading the results</h3>
+      <ul style={list}>
+        <li><strong>Expected move (1σ)</strong> - price × volatility × √(days ÷ 365.25): the size of a typical move over
+          the horizon, in dollars and as a percentage of the price.</li>
+        <li><strong>One-standard-deviation range</strong> - today&apos;s price minus and plus that move.</li>
+        <li><strong>Price at each standard deviation</strong> - the price at −3σ to +3σ, never below $0.</li>
+        <li><strong>Probability of finishing in each zone</strong> - below the lower target, between the two, and above the
+          upper target on the future date, shown as cards and as one bar that adds up to 100%.</li>
+        <li><strong>Annualized return at each target</strong> - the stock&apos;s simple return if it ends at each target,
+          over the horizon and annualized (return × 365.25 ÷ days). It ignores option premium and leverage.</li>
+      </ul>
+
+      <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+        <strong>How it is calculated, and what it leaves out:</strong> the probabilities come from a zero-drift lognormal
+        model, with volatility scaled by the square root of calendar time; the standard-deviation prices use a straight
+        price × move. They describe where the price ends up on that date only, not whether it touches a level along the way,
+        and they leave out drift, dividends, changes in skew, sudden jumps, early exercise and fees. A contract&apos;s
+        implied volatility is the market&apos;s current pricing for that one option, not a forecast. Market data may be
+        delayed.
       </div>
     </div>
   )

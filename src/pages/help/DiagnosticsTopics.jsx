@@ -151,6 +151,35 @@ export function DiversificationHelp() {
         the funds worth defining by hand first.
       </p>
 
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Sectors tab (Sector Exposure)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The menu&apos;s <strong>Sector Exposure</strong> opens this tab directly. It folds the same look-through up to the
+        eleven GICS sectors and names the holdings behind every weight, so a sector you never bought directly still
+        shows which funds brought it in. Closed-end funds are never placed from their own quote (Yahoo labels most of
+        them Financial Services); they go through their holdings like any other fund.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Show weights as</strong> - <strong>Share of equities</strong> makes the eleven sectors add to 100%
+          and reports bonds, cash, commodities and anything unclassified separately. <strong>Share of portfolio</strong>
+          makes the sectors plus those non-equity buckets add to 100%.</li>
+        <li><strong>Synthetic funds</strong> - <strong>Economic exposure</strong> places a fund by what it is built to
+          track where that is defined (a gold fund holding T-bills counts as gold); <strong>Literal holdings</strong>
+          uses what the fund actually files.</li>
+        <li><strong>Resolve gaps</strong> reads sector data only for holdings that do not have it yet; <strong>Refresh
+          all</strong> reads it again for every holding. The first pass on a computer takes a couple of minutes, with a
+          progress bar; after that each holding&apos;s sector is cached. Securities that could not be read are listed.</li>
+        <li><strong>Your current sector allocation</strong> - a Broadly spread, Somewhat concentrated or Concentrated
+          badge, how many of the eleven sectors the equities touch, the largest sector, any sector carrying more than
+          double an even share, and a donut chart.</li>
+        <li><strong>Sector weights</strong> - one bar per sector with its percentage, dollars and number of holdings.
+          Select a sector to see how much is held directly and how much comes through each fund; the fund names link to
+          Security Research.</li>
+        <li><strong>Outside the sector split</strong> - bonds, cash, commodities and Unclassified, which are not sectors.
+          Unclassified is mostly the part of a fund its issuer does not disclose, so when it is large every sector weight
+          above is a floor rather than an estimate. Positions that could not be placed at all are counted at the bottom;
+          defining them on <strong>Fund Definitions</strong> feeds this tab too.</li>
+      </ul>
+
       <StressTestTabHelp />
     </div>
   )
@@ -366,83 +395,114 @@ export function CorrelationHelp() {
 }
 
 export function AnalyticsHelp() {
+  const heading = { color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }
+  const list = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }
   return (
     <div>
       <h2>Portfolio Analytics</h2>
       <p style={{ marginBottom: '1rem' }}>
-        Portfolio Analytics is the most comprehensive analysis tool in the app. It grades and scores
-        any set of tickers using a full suite of risk-adjusted metrics, identifies weaknesses, suggests
-        replacement ETFs, and can optimize your allocation to maximize returns, income, or a balance of both.
-        You can analyze your live portfolio with one click or build any custom set of tickers.
+        Portfolio Analytics grades a set of tickers over a lookback you choose. It gives the whole mix and each holding
+        a letter grade for the return earned against the swings and drops taken, shows the Dashboard&apos;s NAV erosion
+        result for each fund, and can model a different mix: one that favors returns, income or a blend, or the smallest
+        change to your own holdings that reaches a grade such as B. Nothing is traded; every result is a model to study.
+      </p>
+      <p style={{ marginBottom: '1rem' }}>
+        The page explains itself before the first run, and <strong>How this screen works</strong> at the top describes
+        every button in detail.
       </p>
 
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/analytics/Screenshot 2026-05-09 121143.jpg" alt="Portfolio Analytics dashboard" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-      </div>
-
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Loading Tickers</h3>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Manual entry</strong> — Type a ticker and click Add (or Enter). Repeat for each ticker. Remove with the × chip button.</li>
-        <li><strong>Load Portfolio</strong> — Instantly loads all your current portfolio holdings. The button shows the count.</li>
-        <li><strong>Clear</strong> — Resets the ticker list.</li>
-      </ul>
-
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Settings</h3>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Benchmark</strong> — Defaults to SPY. Change to any ticker for comparison.</li>
-        <li><strong>Period</strong> — 1M, 3M, 6M, YTD, 1Y, 2Y, 5Y, or Max.</li>
-      </ul>
-
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Analysis Mode</h3>
-      <p style={{ marginBottom: '0.75rem' }}>Click <strong>Analyze</strong> to run the base analysis. Results include:</p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Portfolio Grade Card</strong> — Letter grade (A+ through F) and numeric score with a breakdown bar showing individual grades and weights for Risk, Income, Diversification, and other dimensions.</li>
-        <li><strong>Raw NAV Erosion and Yield-Funding Coverage</strong> — Raw e, distribution rate d, and accounting return r share one trailing-year starting-NAV basis. Coverage is benchmark-gated and lower-is-better. The overall score also credits price-only recovery on benchmark up days, without letting that credit reduce confirmed coverage or relative drag.</li>
-        <li><strong>Yield-Funding Coverage Chart</strong> — Per-ticker benchmark-gated coverage ratios with low/moderate/high thresholds. Tickers above 0.75, down 50%+, or carrying a 5%+ share deficit deserve a closer look.</li>
-        <li><strong>Per-Ticker Metrics Table</strong> — One row per ticker with all risk metrics (see columns below). Sortable by any column.</li>
-      </ul>
-
-      <h4 style={{ marginBottom: '0.4rem' }}>Per-Ticker Table Columns</h4>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Ticker, Grade, Score, Weight %</strong></li>
-        <li><strong>Ulcer Index</strong> — Measures depth and duration of drawdowns. Lower is better.</li>
-        <li><strong>Sharpe Ratio</strong> — Return per unit of total volatility.</li>
-        <li><strong>Sortino Ratio</strong> — Return per unit of downside volatility.</li>
-        <li><strong>Calmar Ratio</strong> — Annual return divided by maximum drawdown.</li>
-        <li><strong>Omega Ratio</strong> — Probability-weighted gain vs loss ratio.</li>
-        <li><strong>Max Drawdown</strong> — Largest peak-to-trough decline.</li>
-        <li><strong>Up Capture %</strong> — How much of benchmark upside the ticker captures.</li>
-        <li><strong>Down Capture %</strong> — How much of benchmark downside the ticker absorbs. Lower is better.</li>
-        <li><strong>Annual Return %</strong> — Annualized price return.</li>
-        <li><strong>Total Return %</strong> — Including dividends.</li>
-        <li><strong>Annual Volatility %</strong> — Annualized standard deviation of returns.</li>
-        <li><strong>Coverage / e</strong> — Benchmark-gated yield-funding coverage above raw trailing-year NAV erosion e. Hover to see e, d, r and the identity e = d − r.</li>
-      </ul>
-
-      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Optimization Modes</h3>
-      <p style={{ marginBottom: '0.75rem' }}>
-        After running Analyze, three optimization buttons appear:
+      <h3 style={heading}>The typical path</h3>
+      <ol style={list}>
+        <li><strong>Load Portfolio (N)</strong> adds every holding in the selected account, or type tickers and press
+          <strong> Add</strong>. Select <strong>Analyze my portfolio</strong> to do both steps at once.</li>
+        <li>Pick a period (1M, 3M, 6M, YTD, 1Y, 2Y, 5Y or Max) and a <strong>Bench</strong>mark (SPY by default). 1M, 3M,
+          YTD and 1Y use the same calendar windows as the Dashboard, so a 1M grade here matches the Dashboard&apos;s 1M
+          grade for the same holdings. After the first run, choosing a period re-runs on it.</li>
+        <li>Select <strong>Analyze</strong>, then read the grade card and the per-ticker table.</li>
+        <li>Optionally re-weight with the optimizers or <strong>What would it take?</strong>, or open the chart tabs.</li>
+      </ol>
+      <p style={{ marginBottom: '1rem' }}>
+        A button that cannot run yet says why when you hover it. The re-weighting tools need at least two tickers.
+        <strong> Suggested Growth / Income ETFs</strong> chips appear after Analyze when the mix leans one way; click one,
+        or <strong>Add All</strong>, then Analyze again.
       </p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Optimize Returns</strong> — Finds the allocation that maximizes risk-adjusted total return.</li>
-        <li><strong>Optimize Income</strong> — Maximizes dividend yield while maintaining quality thresholds.</li>
-        <li><strong>Balanced</strong> — Blends return and income optimization. An <strong>income/safety slider</strong> appears to tune the balance between income generation and capital preservation.</li>
+
+      <h3 style={heading}>Reading the results</h3>
+      <ul style={list}>
+        <li><strong>Portfolio Grade and Grade Breakdown</strong> - an A+ to F grade and score, with each component&apos;s
+          score and weight. The portfolio is scored on the same risk-adjusted metrics as each holding, applied to the
+          blended return, plus <strong>Diversification</strong> (the effective number of holdings),
+          <strong> Diversification Ratio</strong> (how much the holdings offset one another, from their correlations),
+          <strong> Capture Ratio</strong> (upside capture divided by downside capture), and NAV health where erosion
+          data exists. Stale, delisted or flat-lined price series score 0 rather than being rewarded for no
+          volatility. Open <strong>How it&apos;s computed</strong> under the card for the thresholds and a worked
+          example. Re-running on the same window gives the same scores.</li>
+        <li><strong>NAV erosion</strong> - the same result the Dashboard and NAV Erosion screens show, for each fund.
+          When the list matches your portfolio it is the Dashboard&apos;s assessment; otherwise the Dashboard&apos;s
+          method is applied to only the tickers listed. NAV lag (a covered-call fund trailing its underlying) is shown
+          but never counted as erosion.</li>
+        <li><strong>Per-ticker table</strong> - grade and score, weight, Ulcer Index, Sharpe, Sortino, Calmar, Omega,
+          max drawdown, up and down capture, annual price return, total return (price plus dividend yield), annual
+          volatility, and the NAV result. Hover a column heading for what good and poor values look like; click it to
+          sort.</li>
+      </ul>
+
+      <h3 style={heading}>Re-weighting the mix</h3>
+      <ul style={list}>
+        <li><strong>Optimize Returns</strong> - re-weights the listed tickers toward better return for the risk taken
+          (about 60% Sharpe, 40% Sortino). Each name is capped near 40%, and one run cannot cut a current holding below
+          about a quarter of its weight. Single-stock option ETFs get no model weight.</li>
+        <li><strong>Optimize Income</strong> - re-weights toward higher cash yield (about 70% of the objective) while
+          still scoring quality (30%). Yield is reduced by the price decline of funds flagged for NAV erosion, so a big
+          distribution on a falling NAV does not win. Each holding is capped near 20%.</li>
+        <li><strong>Balanced</strong> - blends the two. The <strong>Safety ↔ Income</strong> slider runs from capital
+          preservation (0%) to income (100%); move it, then select Balanced again to re-run.</li>
       </ul>
       <p style={{ marginBottom: '1rem' }}>
-        Optimization results appear as an illustrative <strong>Scenario: Model Allocation Changes</strong> table:
-        a <strong>Model Shift</strong> badge (Increase / Decrease / No change), ticker, dollar change, approximate
-        share equivalent at the last close, current price, NAV change %, current allocation %, and the model's
-        allocation %. The table is an example of how the model mix differs from yours, not a recommendation to
-        buy or sell. Save snapshots to compare multiple optimization scenarios side by side.
+        In all three, funds the NAV assessment flags for erosion get a smaller maximum weight (NAV lag is not penalized),
+        and the result is a <strong>Scenario: Model Allocation Changes</strong> table: whether the model would increase,
+        decrease or keep each ticker, the dollar change and approximate shares at the last close, the NAV result, and the
+        current and model weights. <strong>Impact Analysis</strong> compares the ratios before and after.
+        <strong> Export CSV</strong> downloads the changes, and <strong>Save Snapshot</strong> keeps a few runs to
+        compare under <strong>Compare Scenarios</strong>.
       </p>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Chart Tabs</h3>
-      <p style={{ marginBottom: '1rem' }}>After analysis, tabs appear with additional visuals:</p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Risk & Returns</strong> — Scatter and return charts.</li>
-        <li><strong>Income & Allocation</strong> — Income breakdown and allocation visuals.</li>
-        <li><strong>Backtesting</strong> — Historical performance of the current allocation.</li>
-        <li><strong>Tools</strong> — Additional utility charts.</li>
+      <h3 style={heading}>What would it take? (reach a grade)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Pick a grade (B by default) and select <strong>What would it take?</strong>, or use the prompt under the grade
+        card when the portfolio is below it. It re-weights only the holdings you already own, on the same period and
+        benchmark, trimming the holdings that drag the score most and adding to the ones that lift it most. Tickers on
+        the list that you do not own are left out.
+      </p>
+      <ul style={list}>
+        <li><strong>Up to five options</strong> - the main plan, plus alternatives such as <em>Keeps income</em> (money
+          moves only into holdings that pay at least as much, so estimated income does not fall), <em>Keeps</em> a
+          holding the main plan trims, <em>Without adding to</em> a holding the main plan grows, and <em>Fewer
+          changes</em>. Each option card shows its grade, dollars moved, income change and number of changes, and
+          badges mark the one with the least moved, the fewest changes, or the most income.</li>
+        <li><strong>The plan</strong> - current and model grade, the target score, the amount shifted, then each holding
+          to add to or trim with the dollar amount, approximate shares, weight before and after, and the estimated
+          income each change adds or gives up at the holding&apos;s current yield. It also names which grade categories
+          the change lifts.</li>
+        <li><strong>Limits</strong> - no holding grows past 25%. Single-stock ETFs, funds flagged for NAV erosion and
+          holdings with unreliable or distressed price history can only shrink; <strong>Search limits and excluded
+          holdings</strong> lists them. If the target is not reached, the plan shows the best mix tested.</li>
+      </ul>
+      <p style={{ marginBottom: '1rem' }}>
+        The plan describes the past window. It does not forecast future grades or include taxes and trading costs.
+        <strong> View full comparison and export</strong> opens the same scenario table as the optimizers.
+      </p>
+
+      <h3 style={heading}>Chart tabs</h3>
+      <ul style={list}>
+        <li><strong>Risk &amp; Returns</strong> - risk vs return scatter, correlation heatmap, drawdown path, and after an
+          optimization the efficient-frontier and yield-vs-risk charts.</li>
+        <li><strong>Income &amp; Allocation</strong> - sector and type mix, monthly income calendar, trailing yield
+          trend, and NAV vs distributions for a selected ticker.</li>
+        <li><strong>Backtesting</strong> - growth of $10,000 over a period you pick, risk contribution by holding, and
+          rolling Sharpe and Sortino.</li>
+        <li><strong>Tools</strong> - a peer lookup for a ticker, and a What-If slider that estimates income and
+          volatility if one holding&apos;s weight changes. It does not edit your portfolio.</li>
       </ul>
     </div>
   )
@@ -459,31 +519,33 @@ export function ConsolidationHelp() {
         tool for cleaning up an over-diversified portfolio where multiple holdings are doing the same thing.
       </p>
       <p style={{ marginBottom: '1rem' }}>
-        The page has three tabs: <strong>Overlap</strong>, <strong>Consolidation Simulator</strong>,
-        and <strong>Market Regime</strong>.
+        The page has three tabs: <strong>Overlap Map</strong>, <strong>Consolidation Simulator</strong>,
+        and <strong>Market Regime Analysis</strong>.
       </p>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/consolidation/Screenshot 2026-05-09 124407.jpg" alt="Consolidation Analysis" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-      </div>
 
       {/* Overlap Tab */}
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Tab 1: Overlap Analysis</h3>
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Tab 1: Overlap Map</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        Scans your portfolio for clusters of tickers that move together (high correlation), indicating
-        redundancy. If QYLD and XYLD have a 0.95 correlation, they're essentially the same bet.
+        Groups your holdings by how closely their daily total returns moved over the last year. Funds in the same
+        cluster rise and fall together, so holding several of them adds little diversification.
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
-        <li><strong>Correlation Threshold slider</strong> — Range 0.50–0.95 (default 0.80). Lower threshold = catches weaker overlaps and produces more clusters. Higher = only flags very strong duplicates.</li>
-        <li>Click <strong>Analyze Overlap</strong> to run.</li>
+        <li><strong>Correlation Threshold</strong> - 0.50 to 0.95 (default 0.80). Lower catches weaker overlaps and makes more clusters; higher flags only near duplicates. After moving it, select <strong>Analyze Overlap</strong> again to regroup; until then the page says which threshold the clusters were built at.</li>
+        <li><strong>Summary bar</strong> - clusters found, how many funds overlap, the dollars in clusters as a share of your holdings, and how many funds have no close match.</li>
       </ul>
-      <p style={{ marginBottom: '0.75rem' }}>Results show:</p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Summary bar</strong> — Clusters found, tickers in clusters, unique tickers.</li>
-        <li><strong>Cluster cards</strong> — One card per cluster. Each lists the member tickers with their correlation to the group, current value, monthly income, and yield. A totals row sums value and income for the cluster.</li>
-        <li><strong>Unclustered Tickers table</strong> — Tickers that don't fit in any cluster, with their nearest cluster and distance score.</li>
-        <li><strong>Quick simulate</strong> — Click any ticker name in a cluster card to jump to the Consolidation Simulator with that ticker pre-selected as the "Sell" candidate.</li>
+      <p style={{ marginBottom: '0.75rem' }}><strong>Cluster cards</strong>, largest first. Each is named for what its funds track (for example Gold, Bitcoin, S&amp;P 500 or Small Cap) and shows its share of your holdings. Each fund row lists:</p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Shares, Value, Monthly Income and Yield</strong> - for the portfolio you are viewing. An Owner view adds up shares across its portfolios.</li>
+        <li><strong>1Y Total Return</strong> - one year with distributions reinvested. <strong>BEST</strong> marks the highest full-year return in the cluster. A fund with less than a year of history shows a shorter period with <strong>*</strong> and is not ranked.</li>
+        <li><strong>Correlation</strong> - the fund&apos;s average correlation with the others in its cluster. The darker the shading, the more alike: 0.95 or higher is a near duplicate, 0.90 to 0.95 very high overlap. Hover for the level.</li>
+        <li><strong>Simulate → [fund]</strong> - opens the Consolidation Simulator selling this fund and buying the cluster&apos;s BEST performer (the next best if this fund is the best). The <strong>▾</strong> beside it lets you buy any other fund in the cluster or in your holdings instead, each listed with its 1-year return.</li>
       </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The <strong>Totals</strong> row adds up value and monthly income, with the cluster&apos;s blended yield and the average of every pair&apos;s correlation. <strong>Pair correlations</strong> opens a grid of every pair in the cluster and names the closest and loosest pairs.
+      </p>
+      <p style={{ marginBottom: '1rem' }}>
+        <strong>No Close Match</strong> lists the funds in no cluster at your threshold, with their nearest cluster (click it to jump there) and their average correlation with that cluster. Your Overlap Map results stay in place while you visit the simulator.
+      </p>
 
       {/* Simulator Tab */}
       <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Tab 2: Consolidation Simulator</h3>
@@ -493,7 +555,7 @@ export function ConsolidationHelp() {
         tickers' historical performance metrics.
       </p>
       <ol style={{ paddingLeft: '1.5rem', lineHeight: '2' }}>
-        <li>Select the <strong>Sell</strong> ticker from your holdings dropdown.</li>
+        <li>Select the <strong>Sell</strong> ticker from your holdings dropdown, or use <strong>Simulate</strong> on the Overlap Map to fill in both tickers.</li>
         <li>Select the <strong>Buy Into</strong> ticker (can be any symbol, not just your holdings).</li>
         <li>Select a <strong>period</strong> (6M, 1Y, 2Y) for the comparison chart.</li>
         <li>Click <strong>Simulate</strong>.</li>
@@ -502,7 +564,7 @@ export function ConsolidationHelp() {
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
         <li><strong>Before/After cards</strong> — Portfolio value, monthly income, and yield before and after the trade, with delta indicators.</li>
         <li><strong>Income Change highlight</strong> — Large colored display showing the income dollar and percentage change from the trade.</li>
-        <li><strong>Performance Comparison table</strong> — Sell vs Buy metrics: Total Return, Price Return, Volatility, Max Drawdown, and Sharpe for the selected period.</li>
+        <li><strong>Historical Performance Comparison</strong> — Sell vs Buy: Total Return (distributions reinvested), Price Return, Volatility, Max Drawdown, and Sharpe Ratio, over the trading dates both funds share in the selected period.</li>
         <li><strong>Total Return Comparison chart</strong> — Line chart comparing both tickers' total return over the selected period, normalized to 100.</li>
       </ul>
 

@@ -772,59 +772,97 @@ export function ETFScreenHelp() {
 }
 
 export function DistCompareHelp() {
+  const heading = { color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }
+  const list = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }
   return (
     <div>
       <h2>Distribution Compare</h2>
       <p style={{ marginBottom: '1rem' }}>
-        Distribution Compare simulates two or three funds head-to-head over the same time horizon,
-        with optional withdrawal strategies and DRIP settings. It's designed to answer questions like:
-        <em> "If I put $50,000 into JEPI vs SCHD and withdraw $300/month, which fund lasts longer and
-        generates more total income?"</em> It compares sustainability, income adequacy, and total return
-        between income and/or growth strategies.
+        Distribution Compare runs two or three funds, or two or three whole baskets, side by side over the same period
+        with the same withdrawals, and shows which one lasts longer and leaves you better off. It answers questions like
+        <em> &ldquo;If I put $50,000 into an income fund or a growth fund and take $300 a month, which comes out
+        ahead?&rdquo;</em>
+      </p>
+      <p style={{ marginBottom: '1rem' }}>
+        There are two tabs. <strong>Funds</strong> compares single tickers. <strong>Portfolios</strong> compares baskets:
+        a saved portfolio or a list of tickers on each side.
       </p>
 
       <div style={{ marginBottom: '1.5rem' }}>
         <img src="./help-screenshots/dist-compare/Screenshot 2026-05-09 123641.jpg" alt="Distribution Compare analysis" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
       </div>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Mode & Comparison Type</h3>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Historical</strong> — Uses actual dividend and price history for the simulation.</li>
-        <li><strong>Simulation</strong> — Projects forward using a selected market condition.</li>
-        <li><strong>Comparison Type</strong> — Choose Income vs Growth, Growth vs Growth, or Income vs Income to set the framing of the analysis.</li>
-        <li><strong>Market Condition</strong> — Neutral, Bull, or Bear (for Simulation mode).</li>
-        <li><strong>Duration</strong> — 1–20 years for simulation mode.</li>
+      <h3 style={heading}>Funds tab</h3>
+      <ul style={list}>
+        <li><strong>Mode</strong> - <strong>Historical</strong> replays actual prices and distributions;
+          <strong> Simulation</strong> projects forward in a <strong>Neutral</strong>, <strong>Bullish</strong> or
+          <strong> Bearish</strong> market.</li>
+        <li><strong>Compare</strong> - Income vs Growth, Income vs Income, or Growth vs Growth. This sets which fund is
+          treated as the income side and which as the growth side.</li>
+        <li><strong>Fund A and Fund B</strong> - type a ticker (your holdings are suggested) and select
+          <strong> Lookup</strong>. Set the <strong>Investment</strong>, optionally a <strong>Yield Override</strong>
+          (leave blank to use the detected yield), and whether to <strong>Reinvest excess dividends (DRIP)</strong>.
+          With DRIP off, income left after the withdrawal builds up as cash.</li>
+        <li><strong>+ Add Benchmark (Fund C)</strong> - adds a third fund to compare against.</li>
       </ul>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Configuring Funds</h3>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li>Set <strong>Fund A</strong> and <strong>Fund B</strong> tickers — type the symbol and click Lookup to fetch live data.</li>
-        <li>Optionally add <strong>Fund C</strong> as a third comparison or benchmark.</li>
-        <li>Enter an <strong>investment amount</strong> per fund.</li>
-        <li>Override the <strong>yield</strong> if you want to test a different dividend rate than the current one.</li>
-        <li>Toggle <strong>DRIP on/off</strong> per fund — when on, distributions buy more shares; when off, income is taken as cash.</li>
+      <h3 style={heading}>Portfolios tab</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        A forward simulation of one basket against another, in the market you pick. For each side (A, B, and optionally C
+        with <strong>+ Add Third Side</strong>):
+      </p>
+      <ul style={list}>
+        <li><strong>Portfolio</strong> - one of your saved portfolios, using its <strong>Actual $ amounts</strong>, or an
+          <strong> Even split</strong> of a total you enter.</li>
+        <li><strong>Manual tickers</strong> - your own list, with a dollar amount per ticker or an even split of a total.</li>
+        <li><strong>Role</strong> - Income or Growth, which decides how withdrawals are funded (see below), and DRIP on or off.</li>
+        <li><strong>Exclude penny stocks from portfolios</strong> - drops portfolio holdings priced under the amount you
+          set; an even split spreads across the rest. Manual tickers are not affected.</li>
       </ul>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Withdrawal Settings</h3>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Monthly Withdrawal</strong> — Dollar amount withdrawn each month from distributions.</li>
-        <li><strong>Strategy</strong> — Fixed amount, dynamic (adjusts with income), or percentage of portfolio value.</li>
-        <li><strong>Inflation Adjustment</strong> — Check to increase withdrawal by an inflation rate each year, simulating real-world spending increases.</li>
-        <li><strong>Dynamic Reduction</strong> — Automatically reduce the withdrawal by a set % when the portfolio falls below a threshold, extending longevity.</li>
+      <h3 style={heading}>Withdrawals (both tabs)</h3>
+      <ul style={list}>
+        <li><strong>Fixed Amount</strong> - the same dollar amount every month.</li>
+        <li><strong>Percentage of Current Value</strong> - a yearly percentage of what the fund or basket is worth at the time.</li>
+        <li><strong>4% Rule (of cost)</strong> and <strong>8% Rule (of cost)</strong> - 4% or 8% of each side&apos;s
+          starting cost every year, whatever it is worth later.</li>
+        <li><strong>Dynamic (Reduce on Drawdown)</strong> - a fixed amount that is cut by the percentage you set while the
+          value is below a share of the starting amount.</li>
+        <li><strong>Cash Flow Plan</strong> - takes the withdrawals from one of your Cash Flow &amp; Sustainability plans.
+          <strong> Portfolio must fund</strong> chooses all expenses or only the expenses left after your additional income;
+          the page shows the normalized monthly need, and future simulations follow the plan month by month.</li>
+        <li><strong>Inflation adjust</strong> - raises the withdrawal each year by the rate you enter (not offered with a
+          Cash Flow Plan, which has its own schedule).</li>
+        <li><strong>Duration</strong> - 1 to 20 years; Historical mode also offers <strong>Max</strong>.</li>
+        <li><strong>Cash Wedge ($)</strong> - a cash reserve given to the growth side. Its withdrawals come from the
+          wedge first, then from distributions, and only then from selling shares. Not used for Income vs Income.</li>
       </ul>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Results</h3>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Monthly Tables</strong> — Month-by-month breakdown per fund showing: Month, Price, Shares, Portfolio Value, Distribution/Share, Income, Withdrawal, Excess/Shortfall (green = income covers withdrawal; red = shortfall), Cumulative Income, and ROI.</li>
-        <li><strong>Summary Cards</strong> — Side-by-side final values: Final Portfolio Value, Total Withdrawn, Total Distributions, Initial vs Remaining Shares, Total Value.</li>
-        <li><strong>Grade Panel</strong> — Winner verdict with individual letter grades and a comparison metrics table covering ROI, Income Adequacy, Max Drawdown, Recovery Time, Ulcer Index, and whether the fund was depleted.</li>
-        <li><strong>Charts</strong> — Portfolio Value Over Time, Total Value with crossover annotations, Cumulative Distributions, Share Count, and Price Trend for all funds on the same axes.</li>
+      <h3 style={heading}>Results</h3>
+      <ul style={list}>
+        <li><strong>Grade panel</strong> - the winner, each side&apos;s letter grade, and recap cards for the winner and
+          loser: Total Value, End Portfolio, Distributions, Withdrawn, Starting and Ending Shares, Total ROI, and whether
+          (and in which month) it ran out. The metrics table compares investment, shares at the start and end, shares
+          bought and sold, total distributions and withdrawals, final and total value, total ROI, how often income
+          covered the withdrawal, max drawdown, recovery time, Ulcer Index, whether it ran out, and the cash wedge.</li>
+        <li><strong>What Drove the Result</strong> (when a side holds more than one ticker) - how far the winner leads and why. It splits the lead into
+          each ticker&apos;s profit or loss and any difference in starting capital or cash, then lists the tickers that
+          widened the lead and the ones that helped the runner-up narrow it. <strong>Best Performers</strong> and
+          <strong> Worst Performers</strong> show each basket&apos;s top and bottom holdings. Their return counts ending
+          value, distributions, funded withdrawals and cash kept, not price alone.</li>
+        <li><strong>Charts</strong> - portfolio value, total value, cumulative distributions, share count (single funds),
+          and price over time, for every side on the same axes.</li>
+        <li><strong>Monthly tables</strong> - one per side: price, shares, portfolio value, distribution per share,
+          income, withdrawal, cash wedge drawn and balance, cash accumulated (DRIP off), excess or shortfall, shares
+          bought or sold, growth or loss, cumulative income and ROI. Red rows are months where income did not cover the
+          withdrawal.</li>
       </ul>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Saving and Exporting</h3>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Save Setup</strong> — Persists your fund configuration and settings as a named chip. Click any saved chip to reload it instantly.</li>
-        <li><strong>Export Excel</strong> — Exports the full monthly detail tables for all funds to a spreadsheet.</li>
+      <h3 style={heading}>Saving and exporting</h3>
+      <ul style={list}>
+        <li><strong>Save Setup</strong> (Funds tab) - saves the funds and settings as a named chip; click the chip to reload it.</li>
+        <li><strong>Save Scenario</strong> - keeps up to three results (S1 to S3) to compare; <strong>Clear Scenarios</strong> removes them.</li>
+        <li><strong>Export to Excel</strong> - the monthly tables for every fund.</li>
       </ul>
     </div>
   )

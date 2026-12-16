@@ -29,7 +29,7 @@ export function HoldingsHelp() {
         <li><strong>Sorting</strong> — Click any column header to sort ascending/descending. An arrow indicates the active sort.</li>
         <li><strong>Frozen columns</strong> — Ticker, Description, Category, and Shares stay visible as you scroll horizontally.</li>
         <li><strong>Totals row</strong> — The footer sums share and dollar columns (Shares, Cost Basis, Value, Gain/Loss, income, dividends, realized G/L). Percentage columns are recomputed from those totals rather than adding the percents: G/L % is total gain ÷ total cost, YOC is estimated annual income ÷ cost, Yield is estimated annual income ÷ current value, and % Acct should total about 100%. Per-share prices (Price Paid, Current, Div/Share) are left blank because summing them is not meaningful.</li>
-        <li><strong>Shared Performance Date Range</strong> — The same 1D / 7D / YTD / 1Y / <em>All Market</em> / <em>Open G/L</em> / Custom control used on Total Return, Gains &amp; Losses, Growth, and the Dashboard. Changing it on any of those screens updates the others. <strong>Open G/L</strong> is current open-position cost-basis G/L and matches Holdings; <strong>All Market</strong> is the time-weighted tracker replay from the first recorded trade.</li>
+        <li><strong>Shared Performance Date Range</strong> — The same 1D / 7D / 1M / 3M / 6M / YTD / 1Y / 2Y / 3Y / 5Y–10Y / <em>All Market</em> / <em>Open G/L</em> / Custom control used on Total Return, Gains &amp; Losses, Growth, and the Dashboard. A year range longer than the portfolio&apos;s history is grayed out. Changing it on any of those screens updates the others. <strong>Open G/L</strong> is current open-position cost-basis G/L and matches Holdings; <strong>All Market</strong> is the time-weighted tracker replay from the first recorded trade.</li>
         <li><strong>TR/Und</strong> — Fund total return divided by its underlying&apos;s total return over the Shared Performance Date Range, both with distributions reinvested. Changing the range recomputes it. 100% means the fund matched its underlying. The underlying is the fund&apos;s documented exposure (SOXX for CHPY), not the NAV benchmark box. When the underlying fell or rose less than 2%, the cell shows the gap in points instead of a ratio. If the ETF has not been around long enough for that window, the cell is N/A and the hover explains when its history starts. Blank for stocks, BDCs, mortgage REITs, skipped funds, and Open G/L. Available from Columns.</li>
         <li><strong>Gain/Loss and G/L %</strong> — Follow the shared range. Three different measurements exist, and screens that share a measurement use the same number:
           <ul>
@@ -123,6 +123,7 @@ export function HoldingsHelp() {
           DRIP is turned on if <em>any</em> sub-account has it on, and off only if <em>all</em> sub-accounts have it off.
           Also calculates the DRIP-eligible share count for each ticker — if a ticker is held in multiple accounts
           but only some have DRIP enabled, only those accounts' shares count toward DRIP reinvestment in simulations.</li>
+        <li><strong>Transaction History</strong> — Every trade across your positions, closed ones included, with a Status column: Open, Closed position, or <strong>No sale on file</strong>. That last status means shares were bought and never sold in the ledger, yet the account no longer holds them, so they show up in neither Holdings nor realized gains (for example after a closed position&apos;s history was deleted and only the older buys were re-imported). A banner names each one with a button to add the missing sale; adding it, or re-importing the broker file that has it, clears the flag. Leftover fractions under 0.01 share from rounded DRIP buys still count as closed.</li>
         <li><strong>+ Add Holding</strong> — Opens the Add/Edit form to create a new position directly (no transaction). Use this when you want to manually enter shares, price, and dividend information without recording individual BUY/SELL lots.</li>
         <li><strong>+ Add/Edit via Transaction</strong> — Opens the Transaction modal to add a brand-new ticker by recording a BUY transaction. Use this when you want the system to track your cost basis and transaction history for future capital gains calculations and lot tracking.</li>
       </ul>
@@ -495,6 +496,14 @@ export function HoldingsHelp() {
       <p style={{ marginBottom: '0.75rem' }}>
         The form opens pre-filled with all current values. The Ticker field is locked (you cannot rename a ticker — delete and re-add instead).
       </p>
+      <p style={{ marginBottom: '0.75rem' }}>
+        <strong>One-time distribution</strong> — tick this for a payout that will not repeat, such as a large year-end
+        capital-gain distribution. Without it, a fund whose only payment on record is one big payout reads as an annual
+        payer, and that payout is projected forward as a huge yield. When ticked, the payment stays in income received
+        but is left out of every forward estimate: annual and monthly income, yields, Dividend Analysis, the Dashboard,
+        projections and the dividend calendar. The flag applies to every account holding the fund, and the table marks
+        its Div/Share with a <strong>1×</strong> badge. A newly declared payment still shows on the calendar.
+      </p>
       <div className="alert alert-info" style={{ marginTop: '1rem', marginBottom: '1.5rem' }}>
         Clicking the ticker name (blue link) in the table instead opens the Security Research sheet for that
         ticker — a quick lookup of NAV trend, distribution coverage, checklist score, and closure risk. It doesn't
@@ -547,7 +556,7 @@ export function HoldingsHelp() {
       <ol style={{ paddingLeft: '1.5rem', lineHeight: '2' }}>
         <li>Click "SELL" (red button) to switch the form to sell mode.</li>
         <li>Enter Shares Sold (required), Price Per Share, Fees, and Notes.</li>
-        <li>Leave the lot mode on <strong>FIFO</strong> to let the app consume your oldest open buy lots automatically, or switch to <strong>Specific Lots</strong> to choose exactly which buy lots are being sold.</li>
+        <li>Leave the lot mode on <strong>FIFO</strong> to let the app consume your oldest open buy lots automatically, or switch to <strong>Specific Lots</strong> to choose exactly which buy lots are being sold. Each lot row has an <strong>All</strong> checkbox that fills in that lot&apos;s full remaining shares; unticking it puts back what you typed before. Shares Sold adds up the lots you pick.</li>
         <li>Click "Add via Transaction". The position recalculates (shares decrease). A realized gain/loss is calculated using the selected lot allocation, or FIFO if no specific lots are chosen.</li>
       </ol>
 
@@ -697,339 +706,210 @@ export function HoldingsHelp() {
 }
 
 export function ReinvestmentImpactHelp() {
+  const heading = { color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }
+  const subheading = { color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }
+  const list = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }
   return (
     <div>
       <h2>Reinvestment Impact</h2>
       <p style={{ marginBottom: '1rem' }}>
-        The <strong>Reinvestment Impact</strong> page shows how dividend reinvestment (DRIP) is reshaping your
-        portfolio over time — decomposing payout growth into share accumulation, distribution-rate changes,
-        and price effects — and projects how reinvestment compounds income forward under different market
-        scenarios. It has three modes: <strong>Historical</strong>, <strong>Projection</strong>, and <strong>Price Impact</strong>.
+        <strong>Reinvestment Impact</strong> shows how reinvesting distributions (DRIP) has grown your income, and
+        how it could keep compounding. It has three tabs. <strong>Historical</strong> uses your recorded payments.
+        <strong> Projection</strong> simulates future income. <strong>Price Impact</strong> tests what a sudden price
+        drop or rally does to income. Income figures use the same estimate as the Dashboard, so the two screens agree.
       </p>
-
       <p style={{ marginBottom: '1rem' }}>
-        The page always shows the portfolio's current DRIP rate in the subtitle:
-        <em> "Currently reinvesting 33.8% of this portfolio's monthly income."</em> This is the
-        income-weighted fraction — the dollar amount reinvested divided by total estimated monthly income —
-        and is kept in sync with the DRIP toggles on the Holdings page and the DRIP Matrix.
+        Every tile, chart and table has an <strong>ⓘ</strong>. Hover it for the exact definition.
       </p>
 
-      {/* ── Historical ─────────────────────────────────────────── */}
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Historical Tab</h3>
-      <p style={{ marginBottom: '0.75rem' }}>
-        Replays your portfolio's dividend-reinvestment history using recorded payments and Yahoo Finance
-        price history, then charts that history at Annual, Monthly, or Weekly granularity. Use the filters
-        to focus on any time window, category slice, or individual holding.
-      </p>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Filters</h4>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Granularity</strong> — Annual, Monthly, or Weekly grouping of the data.</li>
-        <li><strong>Time Range</strong> — adjusts to the granularity (e.g. 3 Mo – 24 Mo for Weekly; 2 – 10 Yr for Annual).</li>
-        <li><strong>Categories</strong> — multi-select dropdown to restrict the view to one or more portfolio categories (Anchors, Boosters, etc.). All Holdings is the default.</li>
-        <li><strong>Scope</strong> — zoom in to a single ticker. Selecting a fund narrows all charts to that holding and reveals the Break-Even panel and the per-share rate trend chart.</li>
-      </ul>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Summary Tiles</h4>
-      <p style={{ marginBottom: '0.5rem' }}>Six tiles summarise the selected window at a glance:</p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Total Distributions</strong> — the total cash paid out to you across all holdings in the window.</li>
-        <li><strong>DRIP Shares Added</strong> — cumulative new shares purchased by reinvesting those distributions. Shows in purple.</li>
-        <li><strong>Growth From DRIP</strong> — what fraction of your total payout change came from owning more shares (via DRIP), as opposed to the funds raising or cutting their rates. A high number means compounding is doing real work; a low number means rate changes are the dominant driver.</li>
-        <li><strong>Annual Run-Rate</strong> — the most recent period's payout annualised (e.g. last month × 12). This is your current income pace, not a year-to-date total.</li>
-        <li><strong>Extra from Reinvesting</strong> — the additional income you collected over the window because you reinvested, compared to what you'd have received had you taken all distributions as cash instead. The percentage shows how much bigger your income stream became through compounding alone.</li>
-        <li><strong>% Reinvested</strong> — the share of total distributions that went back into buying shares (DRIP on) versus being taken as cash (DRIP off). The sub-label shows the raw dollar amount taken as cash, flagging how much is not compounding.</li>
-      </ul>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/historical-overview.jpg" alt="Reinvestment Impact historical overview" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Historical tab: all six summary tiles, Distributions Over Time (with the "if not reinvested" dotted line and cumulative amber line), and DRIP Share Growth chart.</p>
-      </div>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Charts</h4>
-
-      <p style={{ marginBottom: '0.5rem' }}><strong>Distributions Over Time</strong></p>
-      <p style={{ marginBottom: '0.75rem' }}>
-        The main bar chart shows total payouts per period. <span style={{ color: 'var(--pos)' }}>Green bars</span> are actual recorded payments from your dividend history; <span style={{ color: 'var(--p-38bdf8)' }}>blue bars</span> are reconstructed from Yahoo Finance price and dividend-per-share data (used where individual lot history isn't imported). The chart hybridises the two: actual payments take priority where available.
-      </p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Dotted line — "Income if not reinvested"</strong>: what each period's income would have been had you taken distributions as cash instead of reinvesting. Because DRIP adds shares over time, this line sits below the bars — the gap between the bar and the dotted line in any period is the extra income that compounding created.</li>
-        <li><strong>Amber line (right axis) — "Cumulative received"</strong>: the running total of all distributions collected since the start of the window. A steadily rising slope confirms consistent income; a flattening slope signals slower recent growth.</li>
-      </ul>
-
-      <p style={{ marginBottom: '0.5rem' }}><strong>DRIP Share Growth</strong></p>
-      <p style={{ marginBottom: '0.75rem' }}>
-        <span style={{ color: 'var(--p-a855f7)' }}>Purple bars</span> show the incremental new shares bought each period by reinvesting that period's cash. The <span style={{ color: 'var(--p-f59e0b)' }}>amber line</span> (right axis) is the running cumulative total of all DRIP shares purchased since the window start. The cumulative line growing smoothly upward means compounding is working as intended; a plateau means reinvestment slowed (rate cut, DRIP turned off, etc.).
-      </p>
-
-      <p style={{ marginBottom: '0.5rem' }}><strong>Distribution per Share</strong> <span style={{ color: 'var(--p-6a7892)', fontSize: '0.85em' }}>(single-ticker scope only)</span></p>
-      <p style={{ marginBottom: '0.75rem' }}>
-        When you scope to a single fund, this chart appears showing the fund's actual distribution paid per share each period. This is the most direct measure of whether a fund is sustaining, growing, or eroding its payout. A falling line means the fund is paying less per share — regardless of how many shares you hold. Combine this with the Distributions Over Time chart: if your total bars are still rising while this line is falling, it means DRIP is masking underlying rate erosion by adding more shares.
-      </p>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/historical-attribution.jpg" alt="Why Payouts Changed attribution chart" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Why Payouts Changed chart in per-period mode, with the Per period / Cumulative toggle top-right.</p>
-      </div>
-
-      <p style={{ marginBottom: '0.5rem' }}><strong>Why Payouts Changed</strong></p>
-      <p style={{ marginBottom: '0.75rem' }}>
-        This attribution chart answers the question: <em>why did my income go up or down?</em> Every period's payout change is split into three forces:
-      </p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
-        <li><span style={{ color: 'var(--pos)' }}>■ <strong>Share growth (DRIP)</strong></span> — the portion of the change explained purely by owning more shares from reinvesting. This is always a small, steady positive contribution — it compounds quietly every period.</li>
-        <li><span style={{ color: 'var(--p-38bdf8)' }}>■ <strong>Distribution rate</strong></span> — the portion caused by the fund itself raising or cutting its per-share payment. This is usually the dominant driver of big swings: a large blue bar above zero means a rate raise lifted income; a large blue bar below zero means a rate cut hit it.</li>
-        <li><span style={{ color: 'var(--p-f59e0b)' }}>■ <strong>Interaction</strong></span> — a small mathematical cross-term that appears when both share count and rate change in the same period. It's usually tiny and can be ignored; it just ensures the three pieces add up exactly to the total change.</li>
+      <h3 style={heading}>Choosing what to analyze</h3>
+      <ul style={list}>
+        <li><strong>Use a Portfolio Builder model</strong> - run every tab on a model from Portfolio Builder (from any
+          account) instead of the selected portfolio. See <em>Using a Builder model</em> below.</li>
+        <li><strong>Scope</strong> - the whole portfolio, or one ticker. A ticker you have sold can still be the scope
+          when you pick it from a table; it shows as <em>closed</em>.</li>
+        <li><strong>Categories</strong> - limit the page to one or more categories or sub-categories. Hidden while a
+          single ticker is in scope.</li>
+        <li><strong>Scoped to</strong> - the chip at the top right names the current scope. Select
+          <strong> ✕ Whole Portfolio</strong> to clear the ticker and category filters.</li>
       </ul>
       <p style={{ marginBottom: '1rem' }}>
-        Bars above zero mean income rose that period; bars below zero mean it fell. Toggle <strong>Per period</strong> to see each period's change in isolation, or <strong>Cumulative</strong> to see the running total of each effect since the window start — the cumulative view directly answers "over the whole window, how much of my income growth came from DRIP versus rate changes?"
+        The bar under the controls shows the scope&apos;s <strong>DRIP setting</strong>: the share of estimated income
+        set to reinvest, split into monthly DRIP and cash dollars, plus the estimated annual income. For a fund held in
+        several accounts it adds how many accounts have DRIP on. <strong>Last 3 full mo actual</strong> is what was
+        really reinvested over the last three completed months.
       </p>
 
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/historical-rate-changes.jpg" alt="Notable rate changes and DRIP off panels" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Notable rate changes (left) and DRIP off — cash not compounding (right), followed by the Top Contributors table.</p>
-      </div>
-
-      <p style={{ marginBottom: '0.5rem' }}><strong>Notable Rate Changes</strong></p>
+      <h3 style={heading}>Historical tab</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        Shows the top three rate raises (<span style={{ color: 'var(--pos)' }}>▲ green</span>) and top three rate cuts (<span style={{ color: 'var(--neg-3)' }}>▼ red</span>) by dollar impact across the window. The dollar figure next to each ticker is how much that fund's distribution-rate change added or subtracted from your total income — these are the funds driving the blue bars in the attribution chart. Click any ticker to scope all charts to that holding.
+        Pairs each recorded payment with the <strong>[DRIP]</strong> purchase it paid for, so it can tell reinvested
+        income from cash. A [DRIP] purchase with no matching payment row (from before your payment history was
+        imported) still counts as a distribution.
       </p>
+      <ul style={list}>
+        <li><strong>Granularity</strong> - Annual, Monthly or Weekly bars.</li>
+        <li><strong>Window</strong> - how far back to look. Annual offers 5, 10 or 20 years; Monthly 2, 3, 5 or 10
+          years; Weekly 3, 6, 12 or 24 months.</li>
+      </ul>
 
-      <p style={{ marginBottom: '0.5rem' }}><strong>DRIP Off — Cash Not Compounding</strong></p>
-      <p style={{ marginBottom: '0.75rem' }}>
-        Lists holdings that have DRIP turned off, along with the total cash each paid out this window. These distributions were collected as cash rather than reinvested, so they did not compound. The panel header shows the total cash amount taken across all DRIP-off holdings. Use this to identify where enabling DRIP would immediately begin adding to your share count and future income.
-      </p>
+      <h4 style={subheading}>Summary tiles</h4>
+      <ul style={list}>
+        <li><strong>Window Distributions</strong> - everything paid in the window for this scope.</li>
+        <li><strong>Window % Reinvested</strong> - the share of those payments that actually bought shares. Underneath:
+          the DRIP and cash dollars, and <em>Now set to</em>, today&apos;s DRIP setting for the scope.</li>
+        <li><strong>DRIP Shares Bought</strong> - shares bought by reinvesting during the window. If some were sold
+          since, the line underneath shows how many are still held and what they are worth today.</li>
+        <li><strong>Extra Earned from DRIP</strong> - distributions paid on the shares that reinvesting bought: income
+          you would not have had by taking cash. Underneath, compared with what the window would have paid with
+          nothing reinvested.</li>
+        <li><strong>Est. Annual Income</strong> - the forward estimate for the holdings in scope, the same as the
+          Dashboard&apos;s Est. Annual Income. <em>Realized</em> is what was actually paid over the recent period it
+          names.</li>
+      </ul>
 
-      <p style={{ marginBottom: '0.5rem' }}><strong>Top Contributors Table</strong></p>
-      <p style={{ marginBottom: '1rem' }}>
-        A table of up to 15 holdings ranked by total distributions paid in the window. Shows the ticker, fund name, total distributions received, DRIP shares added (purple), and whether reinvestment is on (✓) or off (—). Click any row to scope all charts to that ticker.
-      </p>
-
-      {/* ── Break-Even Panel ──────────────────────────────────── */}
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Break-Even Panel (Single Ticker)</h3>
-      <p style={{ marginBottom: '0.75rem' }}>
-        When you scope to a single holding (via Scope in Historical mode, or Fund in Projection mode),
-        a <strong>Break-Even</strong> panel appears showing how far the position is from recovering
-        its cost basis — and how reinvestment alone can close that gap over time.
-      </p>
-
-      <p style={{ marginBottom: '0.5rem' }}>The panel shows two legs side by side:</p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li>
-          <strong>Cost Basis</strong> — compares position value (shares × current price) to what you paid.
-          <ul style={{ paddingLeft: '1.25rem', marginTop: '0.25rem', lineHeight: '1.7' }}>
-            <li>If <em>underwater</em>: shows <span style={{ color: 'var(--p-f59e0b)' }}>% still needed to break even</span>, how many more shares at today's price would close the gap, and approximately how long reinvestment alone takes to get there at a flat price.</li>
-            <li>If <em>recovered</em>: shows <span style={{ color: 'var(--pos)' }}>% above break-even ✓</span>.</li>
+      <h4 style={subheading}>Charts</h4>
+      <ul style={list}>
+        <li><strong>Distributions Over Time</strong> - total paid each period. Green bars are recorded payments, blue
+          bars are modeled from market history where there are no payment records, and teal is both. A faded last
+          bar is a period still in progress. Hover a bar to see how much was reinvested, taken as cash, and earned by
+          earlier DRIP shares. The dotted line is what the same periods would have paid with nothing reinvested since
+          the window began. The orange line (right axis) is the running total received.</li>
+        <li><strong>Distribution Paid per Share</strong> (one ticker in scope) - what a single share paid in each
+          period, so it shows whether the fund raised or cut its payout regardless of how many shares you own. Months
+          with five weekly payments read higher than four-payment months.</li>
+        <li><strong>DRIP Shares Purchased Over Time</strong> - purple bars are shares bought each period by
+          reinvesting; the orange line (right axis) is the running total. Shares sold later still count here.</li>
+        <li><strong>What Drove Payout Changes</strong> - splits each change in payouts into four causes:
+          <ul style={{ paddingLeft: '1.25rem', lineHeight: '1.7', marginTop: '0.25rem' }}>
+            <li><span style={{ color: 'var(--pos)' }}>Green</span> - more shares from DRIP.</li>
+            <li><span style={{ color: 'var(--p-a855f7)' }}>Purple</span> - shares bought or sold for cash, including new positions.</li>
+            <li><span style={{ color: 'var(--p-38bdf8)' }}>Blue</span> - the fund changing its per-share payout.</li>
+            <li><span style={{ color: 'var(--p-f59e0b)' }}>Orange</span> - share and rate changes landing in the same period.</li>
           </ul>
-        </li>
-        <li>
-          <strong>Total Return</strong> — the same calculation but counts dividends already collected (value + dividends received vs. cost). For income-focused funds this leg often crosses break-even even while the price is still below cost.
-        </li>
+          <strong>Cumulative</strong> adds the changes up from the window start; <strong>Period-over-Period</strong>
+          compares each period with the one before. A fund&apos;s first period has nothing to compare with, so its
+          starting payout is not attributed.</li>
       </ul>
+
+      <h4 style={subheading}>Panels and table (whole portfolio or categories)</h4>
+      <ul style={list}>
+        <li><strong>Largest Per-Share Payout Rate Shifts</strong> - the funds whose per-share payout changed the most
+          in dollars: each change in the per-share payout times the shares held before it. ▲ raises, ▼ cuts.</li>
+        <li><strong>Cash Distributions Not Currently Reinvesting</strong> - open holdings where at least one account
+          takes cash, with the cash paid in the window (payments with no matching [DRIP] purchase). A fund reinvesting
+          in some accounts shows its current DRIP share.</li>
+        <li><strong>Top Contributors in Window</strong> - the funds that paid the most, with Distributions, Window
+          Reinv % (share actually reinvested), DRIP Shares, Extra from DRIP, and Current DRIP Setting (On, Off,
+          Partial with the accounts that have it on, or Closed position).</li>
+      </ul>
+      <p style={{ marginBottom: '1rem' }}>Click a ticker in any panel, or a table row, to scope the page to that fund.</p>
+
+      <h3 style={heading}>Break-Even Check (one ticker)</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        The time-to-break-even estimate assumes the price stays flat and distributions continue at the current annual rate — it is a rough guide, not a guarantee.
-        For positions that are deeply underwater (&gt;90% down) the panel shows the drawdown percentage and a note about recovery practicality instead of an impractically large share count.
+        When one ticker is in scope, every tab shows how far the position is from what you paid. The header lists the
+        cost basis, current market value, distributions collected, and value plus distributions.
       </p>
-
-      {/* ── Projection ──────────────────────────────────────────── */}
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Projection Tab</h3>
-      <p style={{ marginBottom: '0.75rem' }}>
-        Projects how portfolio income and share count evolve over 1–20 years under three market scenarios
-        simultaneously, using the current distribution rate and your chosen reinvestment percentage.
-      </p>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/projections_new.jpg" alt="Projection tab for the whole portfolio showing the Fund, Categories, Horizon, Market, Reinvest %, and Monthly Add controls with the Est and Actual 3-month reinvestment seeds beneath Reinvest %, the Current Annual Income / Projected / Growth tiles, and the Projected Income and Share Count Growth charts" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Projection tab for the whole portfolio in the neutral scenario over 10 years. Note the header line "Currently reinvesting X%" and the two clickable seeds — <strong>Est</strong> and <strong>Actual 3mo</strong> — directly under the Reinvest % input.</p>
-      </div>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Controls</h4>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Fund</strong> — project a single holding instead of the whole portfolio. Selecting a fund reveals the Break-Even panel and clears any active category filter.</li>
-        <li><strong>Categories</strong> — multi-select to restrict the projection to one or more portfolio categories (e.g. project only your Boosters). Hidden when a specific Fund is selected.</li>
-        <li><strong>Horizon</strong> — 1, 3, 5, 10, or 20 years. Horizons ≤ 5 yr show a monthly income series; longer horizons use an annual series.</li>
-        <li><strong>Market</strong> — Neutral (modest +1%/yr distribution growth), Bullish (+4%/yr), or Bearish (first-year shock then gradual recovery). All three scenarios are computed simultaneously; the income chart switches instantly when you change Market without re-fetching.</li>
-        <li><strong>Reinvest %</strong> — the fraction of each distribution that is reinvested as new shares. It auto-seeds from your estimated DRIP mix so you start from a real-world baseline, and you can freely override it to model what-if scenarios. Two clickable seeds sit beneath the input:
-          <ul style={{ paddingLeft: '1.25rem', lineHeight: '1.7', marginTop: '0.3rem' }}>
-            <li><strong style={{ color: 'var(--pos-muted)' }}>Est: X%</strong> — your estimated DRIP mix from the reinvest settings (the default seed). Click to apply.</li>
-            <li><strong style={{ color: 'var(--p-38bdf8)' }}>Actual 3mo: Y%</strong> — the share of distributions you <em>actually</em> reinvested over the trailing <strong>3 completed months</strong>, from recorded payments split per account. Click to apply.</li>
-          </ul>
-          The actual figure deliberately uses completed months and excludes the in-progress month, so it is stable and available from the first of any month — no start-of-month ramp-up. The two often agree closely; when they diverge it reflects recent payment timing.</li>
-        <li><strong>Monthly Add $</strong> — a fixed dollar contribution added each month, allocated across holdings by market value weight.</li>
-      </ul>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/projections-categories.jpg" alt="Projection with categories filter" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Projection scoped to a single category (e.g. Boosters), showing only that slice of the portfolio's projected income.</p>
-      </div>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Summary Tiles</h4>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Current Annual Income</strong> — computed as Σ(latest declared distribution × frequency × shares) for the selected scope. This can differ slightly from the dashboard's "Est. Annual Income," which uses a smoothed per-holding estimate; the gap is largest for variable-payout option-income funds whose most recent declared distribution differs from their trailing average.</li>
-        <li><strong>Projected in N yr</strong> — the annualised income in the final year of the simulation for the selected market scenario.</li>
-        <li><strong>Growth</strong> — percentage change from current to projected.</li>
-      </ul>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Charts</h4>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Projected Income</strong> — line chart for the selected market scenario. Shows monthly income for horizons ≤ 5 yr, annual totals for longer horizons.</li>
-        <li><strong>Share Count Growth by Scenario</strong> — all three scenarios (Bullish, Neutral, Bearish) plotted together so you can see how differently compounding plays out under each market path. For single-fund views this shows clean per-fund share growth; the whole-portfolio view sums shares across all funds (different prices, so the absolute number is less meaningful).</li>
-      </ul>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/projection-all-holdings.jpg" alt="Projection all holdings scenario comparison" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Share Count Growth chart showing all three scenarios side by side for easy comparison.</p>
-      </div>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/projection-individualtop.jpg" alt="Projection individual fund top" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <img src="./help-screenshots/reinvestment-impact/projection-indiv-bottom.jpg" alt="Projection individual fund bottom" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)', marginTop: '0.75rem' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Projecting a single fund shows the Break-Even panel, the income chart, and the per-fund share-count growth across all three scenarios.</p>
-      </div>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>How the Projection Model Works</h4>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li>Each holding's latest declared distribution per share grows at the scenario's annual rate (Neutral +1%, Bullish +4%, Bearish shock then recovery).</li>
-        <li>Distributions flagged for reinvestment buy new shares at the drifted price; those shares earn dividends in every subsequent period — compounding.</li>
-        <li>The Bearish scenario models a first-year distribution shock (~35% down in month 12) followed by gradual recovery; this is a market scenario, not a sustainability haircut — high-yielding option-income funds are not capped.</li>
-        <li>Monthly contributions are allocated across holdings by market-value weight and also earn dividends once invested.</li>
-        <li>Holdings with no declared dividend per share are excluded from income calculations but still receive contribution-based share purchases.</li>
-      </ul>
-
-      <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.5rem' }}>
-        <strong>Note on high-yield funds:</strong> The projection does not impose a yield ceiling or sustainability
-        haircut. Option-income ETFs and CEFs with yields above 12% are modelled at face value because their
-        distributions are largely sustainable (funded by options premiums, not return-of-capital erosion).
-        The scenario growth rates (±1–4% / yr) still apply, so projections reflect modestly growing or
-        declining distributions rather than holding them flat forever.
-      </div>
-
-      {/* ── Price Impact ───────────────────────────────────────── */}
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Price Impact Tab</h3>
-      <p style={{ marginBottom: '0.75rem' }}>
-        The <strong>Price Impact</strong> tab answers a different question than Projection:
-        <em> if portfolio prices fell or rose today, how would current income and reinvested future income change?</em>
-        It is a price-shock model, not a market-scenario model. Projection asks how income grows under Bullish,
-        Neutral, or Bearish paths over time; Price Impact holds the selected price change constant and shows how
-        cheaper or more expensive shares affect income, reinvestment, and monthly additions.
-      </p>
-
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/price-impact-top.png" alt="Reinvestment Impact Price Impact tab top section showing controls, summary tiles, math help, break-even panel, and current income by price change chart" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Price Impact tab top section: Fund, Horizon, Price Change slider, Reinvest %, Monthly Add, summary tiles, Math help, Break-Even panel, and the Current Income by Portfolio Price Change chart.</p>
-      </div>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Controls</h4>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Fund</strong> — choose a single ticker or leave it on Whole Portfolio. Selecting one fund clears category filters and reveals the Break-Even panel for that holding.</li>
-        <li><strong>Categories</strong> — when viewing the whole portfolio, restrict the model to one or more categories or sub-categories. This lets you test how a price shock affects only one sleeve of the portfolio.</li>
-        <li><strong>Horizon</strong> — 1, 3, 5, 10, or 20 years. This controls the forward reinvestment projection, not the current-income snapshot.</li>
-        <li><strong>Price Change</strong> — the main what-if input. The slider and quick buttons model a portfolio price drop as low as <strong>-60%</strong> or a price rise as high as <strong>+100%</strong>. The number box lets you type an exact percentage.</li>
-        <li><strong>Reinvest %</strong> — how much of each modeled distribution is reinvested in the forward projection. The <strong>Est</strong> and <strong>Actual 3mo</strong> shortcuts work the same way they do on Projection.</li>
-        <li><strong>Monthly Add</strong> — a fixed monthly contribution included in the forward projection. It buys shares at the adjusted price, so lower modeled prices buy more shares and higher modeled prices buy fewer.</li>
-      </ul>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Summary Tiles</h4>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Price Change</strong> — the selected shock and the portfolio value before and after the shock. Example: $552,182 to $607,400 at +10%.</li>
-        <li><strong>Current Monthly</strong> — the modeled current monthly income after applying the price shock and payout-sensitivity model. The small "base" value underneath is today's unshocked monthly income.</li>
-        <li><strong>Current Annual</strong> — the modeled current annual income after the same price shock. The small "base" value underneath is today's unshocked annual income.</li>
-        <li><strong>Monthly in N yr</strong> — the final projected monthly income at the selected horizon after reinvestment and monthly additions are compounded at the adjusted price.</li>
-        <li><strong>Annual in N yr</strong> — the final projected annual income at the selected horizon after reinvestment and monthly additions.</li>
-        <li><strong>Projected Change</strong> — the difference between projected annual income at the selected horizon and the price-adjusted current annual income. This is intentionally compared to the adjusted current income, not the original baseline, so the percentage reflects compounding after the shock.</li>
-      </ul>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Math Help Panel</h4>
-      <p style={{ marginBottom: '0.75rem' }}>
-        The <strong>Math help</strong> disclosure explains the assumptions used by this tab. The most important point is that
-        income does <strong>not</strong> move one-for-one with price. Each holding gets an <strong>income beta</strong> based on its
-        income strategy, and the model applies only that fraction of the price move to the payout.
-      </p>
-      <p style={{ marginBottom: '0.5rem' }}>The payout formula is:</p>
-      <pre style={{ whiteSpace: 'pre-wrap', background: 'var(--p-0f141c)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.75rem', marginBottom: '1rem' }}>
-{`adjusted distribution per share =
-latest distribution per share × (1 + price change × income beta)`}
-      </pre>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Covered-call / option-income funds</strong> — use a lower payout beta because their income comes from option premium, volatility, strategy rules, and distribution policy as much as NAV. A price drop does not automatically mean the payout drops by the same percentage.</li>
-        <li><strong>BDCs, CEFs, preferreds, bonds, loans, and fixed-income style holdings</strong> — also use dampened payout betas because income is tied more to portfolio holdings, credit, and distribution policy than to market price alone.</li>
-        <li><strong>Declared-dividend holdings</strong> — use the default lower sensitivity because a stock price move does not automatically change the declared dividend immediately.</li>
-      </ul>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Break-Even Panel in Price Impact</h4>
-      <p style={{ marginBottom: '0.75rem' }}>
-        When a single fund is selected, the Break-Even panel appears above the charts. It uses the same single-ticker logic as the other tabs:
-        Cost Basis compares current position value to what you paid, while Total Return includes dividends already collected. This helps you
-        interpret the Price Impact model alongside your actual recovery position. For example, a BDC may still be below cost basis on price,
-        but above break-even on total return after years of distributions.
-      </p>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Current Income by Portfolio Price Change</h4>
-      <p style={{ marginBottom: '0.75rem' }}>
-        This chart is the cleanest view of the immediate payout model. It shows how current monthly and current annual income change across
-        the full -60% to +100% price range. The orange dotted vertical line marks the selected price change. The chart is read-only, so dragging
-        on it cannot change the model or reshape the axes.
-      </p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Current monthly</strong> — modeled monthly income after the price shock and payout beta.</li>
-        <li><strong>Current annual</strong> — modeled annual income after the price shock and payout beta.</li>
-        <li><strong>Selected price</strong> — the vertical reference line showing the price-change setting currently selected in the controls.</li>
+      <ul style={list}>
+        <li><strong>Price Only (Unrealized)</strong> - market value against cost.</li>
+        <li><strong>Total Return (With Distributions)</strong> - market value plus distributions collected, against
+          cost. An income fund often clears this even while its price is below cost.</li>
       </ul>
       <p style={{ marginBottom: '1rem' }}>
-        If this line slopes gently instead of sharply, that is expected: the model is intentionally not assuming payout moves one-for-one with price.
-        Covered-call funds, BDCs, CEFs, and similar income funds should generally show dampened current-income movement.
+        Above cost, each leg shows how far above. Below cost, it shows the dollar gap, the price gain needed to
+        recover, or the DRIP shares at today&apos;s price that would close the gap, with roughly how long that takes
+        reinvesting 100% of the fund&apos;s estimated distributions at a flat price. A position too far down to recover
+        says so instead. Builder models have no cost basis, so they never show this panel.
       </p>
 
-      <div style={{ marginBottom: '1.5rem' }}>
-        <img src="./help-screenshots/reinvestment-impact/price-impact-bottom.png" alt="Price Impact bottom section showing projected income after reinvestment chart, chart-specific help, projected monthly income chart, and top contributors table" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-        <p style={{ fontSize: '0.9rem', color: 'var(--p-aaa)', marginTop: '0.5rem' }}>Price Impact bottom section: Projected Income After Reinvestment chart, chart-specific help, Projected Monthly Income chart, and Top Income Contributors table.</p>
-      </div>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Projected Income After Reinvestment by Price Change</h4>
+      <h3 style={heading}>Projection tab</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        This chart is easy to misunderstand because it is <strong>not</strong> only showing the immediate payout change. It shows the projected result
-        after the selected horizon, reinvestment rate, and monthly additions have compounded. That means lower prices can sometimes produce higher
-        projected income even though current payout is modeled lower.
+        Simulates income forward from the Dashboard&apos;s Est. Annual Income for the holdings in scope, and compares
+        reinvesting with taking every distribution as cash. One-time special distributions are left out of the
+        starting estimate.
       </p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Projected annual after reinvestment</strong> — the final annual income at the selected horizon after reinvested distributions and monthly additions buy shares at each price-change level.</li>
-        <li><strong>Projected monthly after reinvestment</strong> — the same final-period income expressed monthly.</li>
-        <li><strong>Current annual payout</strong> — dashed reference line showing the modeled current annual payout after the price shock, before compounding. Compare this to the projected line to separate payout pressure from future share accumulation.</li>
-        <li><strong>Selected price</strong> — orange dotted vertical line marking the current price-change setting.</li>
+      <ul style={list}>
+        <li><strong>Horizon</strong> - 1, 3, 5, 10 or 20 years. Up to 5 years the chart shows months; longer, years.</li>
+        <li><strong>Market Scenario</strong> - Bullish, Neutral or Bearish (see below).</li>
+        <li><strong>Reinvest %</strong> - the share of each distribution that buys new shares. The shortcuts under the
+          box fill it in: <strong>Setting</strong> is your current DRIP setting (the Dashboard&apos;s Est. %
+          Reinvested), <strong>Actual 3mo</strong> is what was really reinvested over the last three completed months,
+          and <strong>All</strong> is 100%.</li>
+        <li><strong>Monthly Add ($)</strong> - a fixed amount invested every month, spread across holdings by value.</li>
       </ul>
-      <p style={{ marginBottom: '0.75rem' }}>
-        The chart-specific help below the graph explains the key interpretation: if the dashed payout line falls while the projected line rises,
-        the model is saying income is lower today, but reinvestment at cheaper prices may buy enough extra shares to produce more future income
-        by the selected horizon.
-      </p>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Projected Monthly Income at Selected Price Change</h4>
-      <p style={{ marginBottom: '0.75rem' }}>
-        This chart switches from the full price range to the single selected price change. It shows the month-by-month income path through the selected horizon.
-        It is useful for seeing whether the projected income improvement is immediate, gradual, or mostly back-loaded from compounding. A flatter line means
-        the payout and share count are changing slowly; a steeper line means reinvestment and additions are meaningfully increasing shares.
-      </p>
-
-      <h4 style={{ color: 'var(--accent-2)', marginTop: '1rem', marginBottom: '0.4rem' }}>Top Income Contributors at Adjusted Price</h4>
-      <p style={{ marginBottom: '0.75rem' }}>
-        The table explains which holdings drive the projected income number. It ranks holdings by projected annual income at the adjusted price and shows:
-      </p>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>Ticker / Description</strong> — the holding being modeled.</li>
-        <li><strong>Price</strong> — today's price.</li>
-        <li><strong>Adjusted</strong> — the price after applying the selected price change.</li>
-        <li><strong>Income Model</strong> — the strategy bucket and beta used for the holding, such as Income fund (10%) or Option income (20%). This makes the math auditable.</li>
-        <li><strong>End Shares</strong> — simulated shares after reinvestment and monthly additions.</li>
-        <li><strong>Projected Annual</strong> — final annual income for the holding at the selected horizon.</li>
-        <li><strong>Growth</strong> — percentage growth from adjusted current annual income to projected annual income for that holding.</li>
+      <ul style={list}>
+        <li><strong>Current Annual Income</strong> - today&apos;s estimate, the simulation&apos;s starting point.</li>
+        <li><strong>Projected in N yr</strong> - annual income at the end of the horizon, at your Reinvest % and
+          Monthly Add, in the chosen scenario.</li>
+        <li><strong>Gain from Reinvesting</strong> - that projected income minus the same holdings with nothing
+          reinvested and nothing added.</li>
+        <li><strong>N yr Income Change</strong> - projected annual income against today&apos;s.</li>
+      </ul>
+      <ul style={list}>
+        <li><strong>Projected Income</strong> - the solid line reinvests (and adds); the dashed line reinvests
+          nothing and adds nothing. The shaded wedge between them is what compounding adds.</li>
+        <li><strong>Projected Share Count by Scenario</strong> - shares held over time in all three scenarios. For a
+          whole portfolio this adds shares of funds with different prices, so pick one ticker for a meaningful curve.</li>
       </ul>
 
-      <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.5rem' }}>
-        <strong>How to read this tab:</strong> Use <strong>Current Income by Portfolio Price Change</strong> to understand
-        immediate payout sensitivity. Use <strong>Projected Income After Reinvestment</strong> to understand what compounding
-        might do after reinvestment and monthly additions. If those two charts point in different directions, the model is
-        separating today's payout pressure from future share accumulation at cheaper or more expensive prices.
-      </div>
+      <h4 style={subheading}>The market scenarios</h4>
+      <ul style={list}>
+        <li><strong>Neutral</strong> - distributions grow about 1% a year and prices about 3%.</li>
+        <li><strong>Bullish</strong> - distributions grow about 4% a year and prices about 8%.</li>
+        <li><strong>Bearish</strong> - over the first year distributions fall 35% and prices 25%, then both recover
+          at the bullish rates from that lower base. Cheaper prices in the downturn let reinvested dollars buy more
+          shares.</li>
+      </ul>
+      <p style={{ marginBottom: '1rem' }}>
+        No yield ceiling is applied: high-yield option-income funds and CEFs follow the scenario path at their current
+        payout rather than being cut back.
+      </p>
+
+      <h3 style={heading}>Price Impact tab</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Applies an instant price change to every holding in scope, then shows today&apos;s income after it and what
+        reinvesting at the new price builds over the horizon.
+      </p>
+      <ul style={list}>
+        <li><strong>Price Change</strong> - from -60% to +100%, with the slider, the number box, or the quick
+          buttons. Horizon, Reinvest % and Monthly Add work as on Projection.</li>
+      </ul>
+      <ul style={list}>
+        <li><strong>Price Shock</strong> - the change you chose, and the scope&apos;s market value before and after.</li>
+        <li><strong>Immediate Monthly</strong> and <strong>Immediate Annual</strong> - income right after the price
+          change, before any reinvesting. The base value underneath is today&apos;s income.</li>
+        <li><strong>Monthly in N yr</strong> and <strong>Annual in N yr</strong> - income at the end of the horizon,
+          reinvesting at your Reinvest % (and adding your Monthly Add) at the new price.</li>
+        <li><strong>N yr Reinvest Lift</strong> - how much higher income is at the end of the horizon than right
+          after the price change: what compounding at the new price adds.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Income does not move one-for-one with price. Open <strong>How the Price Impact model works</strong> on the page
+        for the sensitivities used: a payout moves by a fraction of the price change, largest for option-income funds
+        (35% of a drop, 20% of a rise), then CEFs, BDCs and fixed income (20% / 10%), and least for declared stock
+        dividends (10% / 5%).
+      </p>
+      <ul style={list}>
+        <li><strong>Immediate Income by Portfolio Price Shock</strong> - monthly (left axis) and annual (right axis)
+          income across the whole -60% to +100% range. The dotted line marks your choice.</li>
+        <li><strong>Year-N Annual Income vs. Immediate Payout Across Price Shocks</strong> - green is annual income at
+          the end of the horizon after reinvesting; dashed is the immediate payout with nothing reinvested. A drop lowers
+          today&apos;s payout, but each reinvested dollar buys more shares, so the green line falls less.</li>
+        <li><strong>Projected Monthly Income Trajectory</strong> - month by month at the price change you chose,
+          reinvesting (solid) against nothing reinvested (dashed).</li>
+        <li><strong>Top Income Contributors at Adjusted Price</strong> - each holding&apos;s price and shocked price,
+          the income sensitivity applied, end shares, projected annual income, and the compounding lift. Click a row to
+          scope to that fund.</li>
+      </ul>
+
+      <h3 style={heading}>Using a Builder model</h3>
+      <p style={{ marginBottom: '1rem' }}>
+        A model was never bought, so it has no payment records. Its history is modeled instead: each fund&apos;s actual
+        past distributions on the shares the model buys today, with every payment reinvested at that day&apos;s close
+        from the start of the window. Funds that began trading after the window started pay only part of it, and funds
+        with no market history are left out; the note above the tabs names them. Projection and Price Impact start
+        from the model&apos;s estimated income, modeled as if every distribution is reinvested. Models have no DRIP
+        settings or cost basis, so the Break-Even Check does not appear.
+      </p>
     </div>
   )
 }
@@ -2362,7 +2242,7 @@ export function WatchlistHelp() {
       <h2>Watchlist</h2>
       <p style={{ marginBottom: '1rem' }}>
         Watchlists are named lists of tickers you are researching. You can keep more than one.
-        The list badged <strong>Home</strong> is the one that also appears on the dashboard.
+        The list badged <strong>Home</strong> is the one that can also appear on the Dashboard.
         The page opens from what is already saved. Price, yield, dividend growth, and NAV
         readings fill in afterward. A blank cell means that figure is not available yet.
         It is not a zero.
@@ -2429,8 +2309,12 @@ export function WatchlistHelp() {
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Home</h3>
       <p style={{ marginBottom: '1rem' }}>
-        The dashboard shows Symbol, Name, Price, Daily, and Yield for the Home list.
-        Editing that list here updates the card. If you delete the Home list, the next list takes its place.
+        The Dashboard can show the Home list as a card with Symbol, Name, Price, Daily, and Yield. The card is off
+        until you tick <strong>Show the watchlist on the Dashboard</strong> on this page, and while it is hidden it makes no requests,
+        so it adds nothing to Dashboard load time. The card has its own <strong>Hide</strong> link.
+        Editing the Home list here updates the card. If you delete the Home list, the next list takes its place.
+        The card&apos;s yield is annualized from the distributions the fund actually paid, falling back to
+        Yahoo&apos;s quoted yield only when there is no payment history.
       </p>
     </div>
   )
@@ -2716,6 +2600,7 @@ export function CashFlowHelp() {
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
         <li><strong>Add income</strong> - save outside income sources like Social Security, pension, salary, or rent.</li>
         <li><strong>Tax %</strong> - each income item can carry its own tax treatment, separate from the portfolio-income tax assumption.</li>
+        <li><strong>Medicare deduction per payment</strong> - under <em>Dates, taxes, Medicare and notes</em>. Medicare premiums are normally withheld only from Social Security, Railroad Retirement and some pensions, so the field sits behind a checkbox that starts ticked for those (or when an amount is already saved) and unticked otherwise. Turning it off clears the amount when you save. Income tax is figured on the payment minus Medicare, and the table lists Medicare before the tax rate in that order.</li>
         <li><strong>Annual change %</strong> - how much the income grows each year. Blank means it stays flat. Social Security normally gets a yearly cost-of-living increase, so the screen reminds you when a Social Security entry has none set and offers a 2.5% starting point.</li>
         <li><strong>Move</strong> - transfers the saved income source to another account or aggregate when you want that income tied somewhere else.</li>
         <li><strong>Save off</strong> - archives the income source without deleting it so it can be restored later.</li>

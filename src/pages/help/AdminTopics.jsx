@@ -853,7 +853,7 @@ export function CommandPaletteHelp() {
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '1rem' }}>
         <li><strong>Pages</strong> — every screen in the app, including ones you hid from the menu. Hidden pages are labeled Hidden.</li>
-        <li><strong>Tickers</strong> — holdings and watchlist symbols. Choosing one opens Security Research for that ticker.</li>
+        <li><strong>Tickers</strong> — holdings and watchlist symbols. Choosing one opens the research sheet for that ticker over the page you are on, the same sheet as clicking a ticker on Holdings or the Dashboard: your position, NAV trend, distribution coverage and frequency, checklist score, closure risk and, for a closed-end fund, its discount, with links to the full research tools. Close it to carry on where you were.</li>
         <li><strong>Actions</strong> — refresh prices, open Import or Help, switch portfolio, or switch cost basis.</li>
       </ul>
       <p style={{ marginBottom: '1rem' }}>
