@@ -1,0 +1,29 @@
+.ra { max-width: 1240px; margin: 0 auto; color: var(--text); }
+.ra p, .ra small, .ra figcaption { color: var(--text-dim); line-height: 1.5; }
+.ra p { margin: .6rem 0 1rem; font-size: .91rem; }
+.ra h1 { margin: 0; font-size: 1.55rem; }
+.ra form, .ra figure, .ra-stats > div { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 1.1rem; }
+.ra-grid, .ra-stats, .ra-leg { display: grid; gap: 1rem; align-items: end; }
+.ra-grid { grid-template-columns: 2fr 1fr 1.3fr; }
+.ra-leg { grid-template-columns: 1.5fr 1fr 1fr 6rem; margin-top: .65rem; }
+.ra label { display: grid; gap: .35rem; color: var(--text-dim); font-size: .86rem; min-width: 0; }
+.ra input, .ra select { color: var(--text); width: 100%; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 6px; padding: .6rem; min-width: 0; font: inherit; }
+.ra-actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-top: 1rem; }
+.ra-actions .btn-primary { margin-left: auto; }
+.ra-stats { grid-template-columns: repeat(3, 1fr); margin-top: 1rem; }
+.ra-stats > div { color: var(--text-dim); font-size: .9rem; }
+.ra-stats strong { display: block; color: var(--text); font-size: 1.45rem; margin-top: .3rem; }
+.ra-scroll { overflow-x: auto; }
+.ra table { width: 100%; border-collapse: collapse; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .9rem; }
+.ra caption { text-align: left; padding: 1.2rem 0 .7rem; font-size: 1.15rem; font-weight: 600; }
+.ra th, .ra td { text-align: right; padding: .65rem .8rem; border-bottom: 1px solid var(--border); }
+.ra tr > :first-child { text-align: left; }
+.ra thead, .ra tbody tr:nth-child(even) { background: var(--surface); }
+.ra thead { color: var(--accent); }
+.ra figure { margin: 1rem 0; }
+.ra figure svg { width: 100%; display: block; margin: .75rem 0; }
+.ra figure text { fill: var(--text-dim); font-size: 13px; }
+@media (max-width: 760px) {
+  .ra-grid, .ra-stats { grid-template-columns: 1fr; }
+  .ra-leg { grid-template-columns: 1fr 1fr; border-top: 1px solid var(--border); padding-top: .6rem; }
+}

@@ -404,7 +404,8 @@ def nav_erosion_portfolio_data():
                 "months_checked": persistence.get("supportive_intervals"),
                 "erosion_months": persistence.get("qualifying_intervals"),
                 "strategy": (price.get("strategy") or row["guidance"].get("screen_strategy") or {}).get("label"),
-                "published_nav_change_rate": (row.get("metrics") or {}).get("capital_change_rate")}
+                "published_nav_change_rate": (row.get("metrics") or {}).get("capital_change_rate"),
+                "nav_distribution_rate": (row.get("metrics") or {}).get("distribution_rate_on_start")}
         try:
             market = _app._nav_screen_market_history(sym, start, end)
             if not market:

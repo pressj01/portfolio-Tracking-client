@@ -156,12 +156,23 @@ class NavErosionScreensTest(unittest.TestCase):
         self.assertEqual(on_dashboard["code"], "nav_lag")
         self.assertEqual(single["assessment"]["finding"], on_dashboard)
         self.assertEqual(screener["results"][0]["finding"], on_dashboard)
+        self.assertIsNone(screener["results"][0]["nav_distribution_rate"])
         self.assertEqual(on_dashboard["label"], "NAV lag — not erosion")
         self.assertEqual(single["summary"]["benchmark"], "QQQ")
         self.assertEqual(single["summary"]["benchmark_source"], "Automatic")
         self.assertEqual(screener["results"][0]["nav_lag"]["status"], "lag")
         self.assertEqual([item["ticker"] for item in screener["verdict"]["nav_lag"]], ["QQQI"])
         self.assertEqual(screener["verdict"]["label"], "No NAV Erosion")
+
+    def test_screener_returns_distribution_rate_on_starting_nav(self):
+        source = {"basis": "published_nav", "nav": [{"date": START.isoformat(), "nav": 100},
+                                                     {"date": END.isoformat(), "nav": 95}],
+                  "distributions": [{"date": END.isoformat(), "amount": 8}],
+                  "distributions_complete": True, "corporate_actions_resolved": True}
+        with patch.object(app_module, "_nav_assessment_source", return_value=source):
+            row = self.screener([{"ticker": "QQQI", "amount": 10000}])["results"][0]
+        self.assertAlmostEqual(row["nav_distribution_rate"], 0.08)
+        self.assertAlmostEqual(row["published_nav_change_rate"], -0.05)
 
     def test_backtest_uses_the_assessment_dates_and_payouts(self):
         cash = self.single()["summary"]
@@ -199,6 +210,7 @@ class NavErosionScreensTest(unittest.TestCase):
         result = self.screener([{"ticker": "JNJ", "amount": 1000, "reinvest_pct": 0, "benchmark": "SPY"}])
         row = result["results"][0]
         self.assertEqual(row["finding"]["code"], "not_applicable")
+        self.assertIsNone(row["nav_distribution_rate"])
         self.assertIsNone(row["error"])
         self.assertAlmostEqual(row["cash_taken"], 5.0 * PAYOUTS)
 

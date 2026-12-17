@@ -615,6 +615,7 @@ def dividend_calc_lookup(ticker):
             "ticker": ticker,
             "name": name,
             "kind": "ETF" if quote_type == "ETF" else "Stock",
+            "currency": info.get("currency"),
             "price": round(price, 4),
             "annual_dividend": round(annual_div, 4),
             "ttm_dividend": round(ttm_div, 4),

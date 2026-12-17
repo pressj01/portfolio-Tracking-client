@@ -12,7 +12,7 @@ import { Overview, ActionCenterHelp, DashboardHelp } from './help/GeneralTopics'
 import { NavErosionHelp, NavScreenerHelp, DripScoreHelp, IncomeSimHelp, IncomeGrowthHelp } from './help/IncomeRiskTopics'
 import { FinancialNewsHelp, MacroHistoryHelp, CommoditiesHelp, MarketSnapshotHelp } from './help/MarketsTopics'
 import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, GeneralOptionScannerHelpEntry, OptionProbabilityCalculatorHelp } from './help/OptionsTopics'
-import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp } from './help/PlanningTopics'
+import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp, ReplacementAnalyzerHelp } from './help/PlanningTopics'
 import { HoldingsHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
 import { SecurityResearchHelp, ETFScreenHelp, DistCompareHelp, ETFComparerHelp, EtfOverlapHelp, StockComparerHelp, StockValuationHelp } from './help/ResearchTopics'
 import { GeneralScannerHelp, BuySellHelp, SingleStrategyHelp } from './help/ScreenerTopics'
@@ -162,6 +162,7 @@ const GROUPS = [
       { type: 'heading', label: 'Planning & Optimization' },
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
       { id: 'portfolio-builder', label: 'Portfolio Builder' },
+      { id: 'replacement-analyzer', label: 'Portfolio Replacement Analyzer' },
       { id: 'portfolio-tester', label: 'Portfolio Tester' },
       { id: 'rebalance-wizard', label: 'Rebalance Wizard' },
     ],
@@ -236,6 +237,7 @@ const CONTENT_MAP = {
   'fund-definitions': FundDefinitionsHelp,
   analytics: AnalyticsHelp,
   'portfolio-builder': PortfolioBuilderHelp,
+  'replacement-analyzer': ReplacementAnalyzerHelp,
   'portfolio-tester': PortfolioTesterHelp,
   'cash-flow': CashFlowHelp,
   'cash-flow-calendar': CashFlowCalendarHelp,

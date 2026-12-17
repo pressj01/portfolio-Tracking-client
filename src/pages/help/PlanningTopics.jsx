@@ -1,5 +1,15 @@
 import { HelpScreenshot } from './shared'
 
+export function ReplacementAnalyzerHelp() {
+  return <div>
+    <h2>Portfolio Replacement Analyzer</h2>
+    <p>Under Analysis → Planning &amp; Optimization, choose a holding, the percentage to sell and up to five replacement symbols. Adding or removing a symbol resets the allocations to equal weights. Adjust them to total 100% and click Compare replacement.</p>
+    <p>The comparison uses valued long holdings in the selected portfolio and assumes fractional shares at the displayed prices. Estimated realized gain uses a proportional share of the selected cost basis. No transactions are saved. Changing accounts or cost basis starts a new scenario.</p>
+    <p>Use the yield override to test a different annual payout rate. Expenses start with normalized monthly expenses from Cash Flow. Coverage compares average gross monthly distributions to that amount, excluding outside income.</p>
+    <p>Portfolio concentration is the sum of squared percentage weights. A single position scores 10,000. Historical returns and worst drawdown compare only the exchanged amount over shared dates. NAV payout coverage divides the change in published NAV plus distributions by distributions. A value below 100% means NAV declined over the period. Dashes indicate unavailable or inapplicable metrics.</p>
+  </div>
+}
+
 export function PortfolioBuilderHelp() {
   return (
     <div>

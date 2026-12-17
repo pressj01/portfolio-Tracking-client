@@ -41,6 +41,7 @@ import PortfolioIncomeSim from './pages/PortfolioIncomeSim'
 import Correlation from './pages/Correlation'
 import Analytics from './pages/Analytics'
 import PortfolioBuilder from './pages/PortfolioBuilder'
+import ReplacementAnalyzer from './pages/ReplacementAnalyzer'
 import DistributionCompare from './pages/DistributionCompare'
 import ManagePortfolios from './pages/ManagePortfolios'
 import Export from './pages/Export'
@@ -197,6 +198,7 @@ export const PAGE_GROUPS = [
       { path: '/macro-dashboard', label: 'Macro Regime Dashboard', element: <MacroRegimeDashboard /> },
       { path: '/growth-income-freedom', label: 'Growth & Income Freedom', element: <GrowthIncomeFreedom /> },
       { path: '/portfolio-builder', label: 'Portfolio Builder', element: <PortfolioBuilder /> },
+      { path: '/replacement-analyzer', label: 'Portfolio Replacement Analyzer', element: <ReplacementAnalyzer /> },
       { path: '/portfolio-tester', label: 'Portfolio Tester', element: <PortfolioTester /> },
       { path: '/rebalance-wizard', label: 'Rebalance Wizard', element: <RebalanceWizard /> },
     ],

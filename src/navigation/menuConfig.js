@@ -116,6 +116,7 @@ export const NAVIGATION_ITEMS = [
       items: [
         link('growth-income-freedom', 'Growth & Income Freedom', '/growth-income-freedom'),
         link('portfolio-builder', 'Portfolio Builder', '/portfolio-builder'),
+        link('replacement-analyzer', 'Portfolio Replacement Analyzer', '/replacement-analyzer'),
         link('portfolio-tester', 'Portfolio Tester', '/portfolio-tester'),
         link('rebalance-wizard', 'Rebalance Wizard', '/rebalance-wizard'),
       ],
