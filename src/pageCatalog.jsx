@@ -61,6 +61,7 @@ import GrowthIncomeFreedom from './pages/GrowthIncomeFreedom'
 import RetirementReadiness from './pages/RetirementReadiness'
 import CashFlowSustainability from './pages/CashFlowSustainability'
 import CashFlowCalendar from './pages/CashFlowCalendar'
+import MonthlyReport from './pages/MonthlyReport'
 import DividendHistory from './pages/DividendHistory'
 import DividendLedger from './pages/DividendLedger'
 import ReinvestmentImpact from './pages/ReinvestmentImpact'
@@ -140,6 +141,7 @@ export const PAGE_GROUPS = [
     group: 'Portfolio',
     pages: [
       { path: '/holdings', label: 'Holdings', element: <ManageHoldings /> },
+      { path: '/monthly-report', label: 'Monthly Portfolio Report', element: <MonthlyReport /> },
       { path: '/categories', label: 'Categories', element: <Categories /> },
       { path: '/holding-targets', label: 'Holding Targets', element: <HoldingTargets /> },
       { path: '/growth', label: 'Growth', element: <GrowthWorkspace /> },

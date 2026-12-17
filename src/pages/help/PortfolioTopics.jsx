@@ -1,6 +1,16 @@
 import GradePeriodHelp from '../../components/GradePeriodHelp'
 import { HelpScreenshot } from './shared'
 
+export function MonthlyReportHelp() {
+  return <div>
+    <h2>Monthly Portfolio Report</h2>
+    <p>Open the report from Portfolio. It starts with the last complete month. Use the arrows or month picker to review earlier periods. This month compares results to date with the full prior month.</p>
+    <p>Opening value is the prior trading month’s last close. A missing boundary value or gaps in imported activity can prevent performance calculations. Worst drawdown uses the available flow-adjusted valuations.</p>
+    <p>Recorded income excludes estimates. A forecast saved partway through a month is compared only with payments after it was saved. The projected monthly rate uses the regular payout frequency and shares held at each date. It can change even when no cash arrived that month.</p>
+    <p>Save report keeps one snapshot per month and portfolio in local device storage. Replace saved copy overwrites it. Print / PDF opens the print dialog. Choose a PDF destination to keep a separate file.</p>
+  </div>
+}
+
 export function HoldingsHelp() {
   return (
     <div>

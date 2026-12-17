@@ -751,6 +751,44 @@ def api_performance_inception():
     return jsonify({"inception_date": _app._portfolio_inception_date(holdings, transactions)})
 
 
+@_route("/api/monthly-report", methods=["GET"])
+def monthly_portfolio_report():
+    import monthly_report as report
+    import option_trade_tracker as options
+
+    today = datetime.date.today()
+    try:
+        first, last = report.window(request.args.get("month", ""), today)
+    except ValueError:
+        return jsonify(error="Choose a current or past month in YYYY-MM format."), 400
+    prior_end = first - datetime.timedelta(days=1)
+    history = api_nav_history().get_json()
+    aggregate, profiles = _app.get_profile_filter()
+    conn = _app.get_connection()
+    try:
+        ids = _app._cash_profile_ids_for_read(conn, aggregate, profiles)
+        option_ids = options._option_trade_read_scope(conn, aggregate, profiles)[0] if profiles else []
+        trades = options.load_trades(conn, option_ids)
+        plan = _app._cash_flow_plan_for_scope(conn)
+
+        def summarize(start, end):
+            gaps = _nav_history_flow_gaps(conn, ids, report.close_date(start - datetime.timedelta(days=1)),
+                                          report.close_date(end))
+            payments = report.income(conn, ids, start, end, _app._distribution_coverage_contains_window)
+            realized = [float(e["amount"]) for t in trades for e in t.get("realized_events") or []
+                        if start.isoformat() <= str(e.get("date") or "")[:10] <= end.isoformat()]
+            budget = _app._expand_cash_flow_plan(conn, plan["id"], start, 1)[0]
+            return dict(month=start.isoformat()[:7], end=end.isoformat(),
+                        performance=report.performance(history, start, end, gaps, to_date=end >= today),
+                        income=payments, expenses=budget["expenses"],
+                        options=dict(count=len(realized), net=round(sum(realized), 2)))
+
+        return jsonify(as_of=today.isoformat(), plan=plan["name"],
+                       current=summarize(first, last), previous=summarize(prior_end.replace(day=1), prior_end))
+    finally:
+        conn.close()
+
+
 @_route("/api/nav/history", methods=["GET"])
 def api_nav_history():
     """Return portfolio NAV snapshots for the current profile."""

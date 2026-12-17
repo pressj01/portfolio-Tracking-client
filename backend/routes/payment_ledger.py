@@ -224,13 +224,25 @@ def portfolio_income_changes():
         finally:
             conn.close()
 
+    include_prices = request.args.get("report") == "1"
+
     def analyze(symbol):
         accounts = positions[symbol]
         hint = next((a["frequency"] for a in accounts if a.get("frequency")), "")
         frequency = _app._distribution_frequency_code(hint) or hint.upper()
         try:
             market = model["markets"].get(symbol) if model else _distribution_full_market_history(symbol)
-            return analyze_ticker(symbol, accounts, market, start, end, today, frequency)
+            row = analyze_ticker(symbol, accounts, market, start, end, today, frequency)
+            if include_prices:
+                from monthly_report import price_contribution
+                row = row or {"ticker": symbol, "status": "unchanged"}
+                # Price history is extra for the report; a symbol whose prices
+                # cannot be read keeps its payout analysis, just unpriced.
+                try:
+                    row.update(price_contribution(accounts, market, start, end) or {})
+                except Exception:
+                    _app.app.logger.info("Report price change unavailable for %s", symbol, exc_info=True)
+            return row
         except Exception:
             _app.app.logger.warning("Income change history unavailable for %s", symbol, exc_info=True)
             return {"ticker": symbol, "status": "unavailable", "message": "Could not load distribution history."}

@@ -1,0 +1,49 @@
+.monthly-report { max-width: 1180px; margin: 0 auto; }
+.monthly-toolbar { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; margin: 1rem 0; }
+.monthly-toolbar input, .monthly-toolbar select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: .55rem; font: inherit; }
+.monthly-toolbar .btn-primary { margin-left: auto; }
+.monthly-report p, .month-sheet p { line-height: 1.5; color: var(--text-dim); font-size: .9rem; margin: .6rem 0; }
+.monthly-report [role=alert] { color: var(--neg); }
+.month-sheet { font-variant-numeric: tabular-nums; color: var(--text); }
+.month-sheet h2 { margin: .45rem 0; font-size: 1.6rem; }
+.month-sheet h3 { margin: 0 0 .65rem; font-size: 1.1rem; }
+.month-sheet header, .month-sheet section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.2rem; margin-top: 1rem; }
+.month-sheet header { border-top: 3px solid var(--accent); }
+.month-sheet small { color: var(--accent); font-weight: 600; }
+.month-facts, .month-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.month-facts { grid-template-columns: repeat(4,minmax(0,1fr)); margin-top: 1.25rem; }
+.month-facts div { font-size: .85rem; color: var(--text-dim); }
+.month-facts strong { display: block; color: var(--text); font-size: 1.36rem; margin-top: .4rem; overflow-wrap: anywhere; }
+.month-sheet .positive { color: var(--pos); }
+.month-sheet .negative { color: var(--neg); }
+/* Long tables scroll inside their section so the column headers stay in view
+   (the page-wide sticky th only works inside a box that scrolls vertically). */
+.month-sheet .month-scroll { overflow: auto; max-height: 70vh; }
+.month-sheet thead th { position: sticky; top: 0; z-index: 2; }
+.month-sheet tbody th { position: static; }
+.month-sheet tfoot th, .month-sheet tfoot td { position: sticky; bottom: 0; z-index: 2; background: var(--border); font-weight: 600; border-bottom: none; }
+.month-sheet table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.month-sheet th, .month-sheet td { padding: .65rem .4rem; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.month-sheet th:first-child { text-align: left; white-space: normal; }
+.month-sheet tbody th { font-weight: 500; }
+.month-sheet thead { color: var(--accent); }
+.month-sheet li { font-size: .92rem; margin: .5rem 0 .5rem 1rem; }
+.monthly-print { display: none; }
+@media screen and (max-width: 850px) {
+  .month-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .month-columns { display: block; }
+}
+@media print {
+  body:has(> .monthly-print) > :not(.monthly-print) { display: none !important; }
+  body:has(> .monthly-print), html:has(.monthly-print) { overflow: visible !important; height: auto !important; background: white !important; }
+  .monthly-print { display: block; font-size: 10pt; --text: #13233b; --surface: white; --text-dim: #354054; --accent: #135890; --border: #ced6e1; --pos: #086145; --neg: #932f28; }
+  .monthly-print header, .monthly-print section { padding: 8pt; margin-top: 8pt; break-inside: avoid; }
+  .monthly-print .month-scroll { overflow: visible; max-height: none; }
+  .monthly-print thead th, .monthly-print tfoot th, .monthly-print tfoot td { position: static; }
+  .monthly-print .month-columns { display: block; }
+  .monthly-print .month-facts strong { font-size: 12pt; }
+  .monthly-print table, .monthly-print p, .monthly-print li { font-size: 9pt; }
+  .monthly-print th, .monthly-print td { padding: 4pt; }
+  .monthly-print tr { break-inside: avoid; }
+  .monthly-print h3 { break-after: avoid; }
+}
