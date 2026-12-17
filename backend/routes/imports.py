@@ -24,6 +24,31 @@ def _route(rule, **options):
     return decorator
 
 
+def _is_csv_upload(filename):
+    return str(filename or "").strip().lower().endswith(".csv")
+
+
+def _read_generic_positions_csv(path):
+    """Read a Generic Positions CSV the way read_excel reads the workbook.
+
+    Everything is read as text first so tickers such as NA, NAN or TRUE are
+    not turned into blanks or booleans; a column whose every filled cell is a
+    number is then made numeric, as it would be from Excel.
+    """
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    df.columns = [str(c).strip() for c in df.columns]
+    df = df.apply(lambda col: col.str.strip())
+    df = df.replace("", None)
+    for name in df.columns:
+        filled = df[name].dropna()
+        if filled.empty:
+            continue
+        numbers = pd.to_numeric(filled, errors="coerce")
+        if numbers.notna().all():
+            df[name] = pd.to_numeric(df[name], errors="coerce")
+    return df
+
+
 # ── Import endpoints ──────────────────────────────────────────────────────────
 
 @_route("/api/import/excel", methods=["POST"])
@@ -116,6 +141,82 @@ def api_import_excel():
             pass
 
 
+_CSV_MULTI_SHEET_ERROR = (
+    "A CSV file has only one sheet. Uncheck \"Import all tabs as separate portfolios\" "
+    "to import it into the selected portfolio, or use the Excel template for several "
+    "portfolios at once."
+)
+
+
+def _generic_upload_sheets(path, filename, multi):
+    """Yield (sheet name, DataFrame) the way the generic import reads the file."""
+    if _is_csv_upload(filename):
+        return [(None, _read_generic_positions_csv(path))]
+    if not multi:
+        return [(None, pd.read_excel(path, engine="openpyxl"))]
+    import openpyxl
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    names = [s for s in wb.sheetnames if s != "Instructions"]
+    wb.close()
+    sheets = []
+    for name in names:
+        df = pd.read_excel(path, sheet_name=name, engine="openpyxl")
+        if not df.dropna(how="all").empty:
+            sheets.append((name, df))
+    return sheets
+
+
+@_route("/api/import/generic/preview", methods=["POST"])
+def api_import_generic_preview():
+    """Show what a generic positions import would do. Writes nothing."""
+    from import_data import preview_upload
+
+    blocked = _app._reject_rollup_import_target("A generic positions import")
+    if blocked:
+        return blocked
+    if "file" not in request.files:
+        return jsonify({"error": "No file uploaded"}), 400
+    f = request.files["file"]
+    multi = request.form.get("multi_sheet", "false").lower() == "true"
+    if multi and _is_csv_upload(f.filename):
+        return jsonify({"error": _CSV_MULTI_SHEET_ERROR}), 400
+    profile_id = _app.get_profile_id()
+    path = _app._upload_path("", f.filename)
+    f.save(path)
+    conn = _app.get_connection()
+    try:
+        sheets = []
+        for name, df in _generic_upload_sheets(path, f.filename, multi):
+            if name is None:
+                target_id = profile_id
+                row = conn.execute("SELECT name FROM profiles WHERE id = ?", (profile_id,)).fetchone()
+                target_name = (row[0] if row else None) or f"Portfolio {profile_id}"
+                creates = False
+            else:
+                row = conn.execute("SELECT id FROM profiles WHERE name = ?", (name,)).fetchone()
+                target_id = row[0] if row else None
+                target_name = name
+                creates = row is None
+            try:
+                result = preview_upload(df, target_id, conn)
+            except ValueError as e:
+                result = {"rows": [], "skipped": [], "summary": None, "error": str(e)}
+            result.update({"sheet": name, "profile_name": target_name, "creates_portfolio": creates})
+            sheets.append(result)
+        if not sheets:
+            return jsonify({"error": "The file has no rows to import."}), 400
+        return jsonify({"sheets": sheets, "multi_sheet": multi, "format": "csv" if _is_csv_upload(f.filename) else "excel"})
+    except Exception as e:
+        return jsonify({"error": f"Could not read the file: {e}"}), 400
+    finally:
+        conn.close()
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass
+
+
 @_route("/api/import/generic", methods=["POST"])
 def api_import_generic():
     """Import a generic user spreadsheet (Ticker + Shares minimum)."""
@@ -133,6 +234,9 @@ def api_import_generic():
     try:
         multi = request.form.get("multi_sheet", "false").lower() == "true"
         as_txns = request.form.get("as_transactions", "false").lower() == "true"
+        is_csv = _is_csv_upload(f.filename)
+        if multi and is_csv:
+            return jsonify({"error": _CSV_MULTI_SHEET_ERROR}), 400
         if multi:
             # Snapshot all existing profiles before import
             pre_snaps = {}
@@ -169,7 +273,10 @@ def api_import_generic():
         else:
             # Snapshot BEFORE import
             pre_snap = _app._snapshot_positions(profile_id) if as_txns else None
-            df = pd.read_excel(path, engine="openpyxl")
+            if is_csv:
+                df = _read_generic_positions_csv(path)
+            else:
+                df = pd.read_excel(path, engine="openpyxl")
             count, msg = _app.import_from_upload(df, profile_id)
             _app._preserve_standalone_owner_import(profile_id)
             if as_txns:

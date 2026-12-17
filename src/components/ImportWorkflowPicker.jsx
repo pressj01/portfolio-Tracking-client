@@ -1,4 +1,6 @@
 import {
+  GENERIC_BROKER_ID,
+  GENERIC_BROKER_LABEL,
   IMPORT_BROKERS,
   IMPORT_STEPS,
   TXN_FORMATS,
@@ -43,6 +45,7 @@ export default function ImportWorkflowPicker({
   format,
   step,
   workflow,
+  genericSelected = false,
   completedSteps,
   autoAdvance = false,
   hasPositions,
@@ -123,6 +126,16 @@ export default function ImportWorkflowPicker({
                 </button>
               )
             })}
+            <button
+              type="button"
+              className={`btn ${genericSelected ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => onSelectBroker(GENERIC_BROKER_ID)}
+              disabled={isRollupTarget}
+              aria-pressed={genericSelected}
+              title="Any other broker: fill in the app's own Excel or CSV template"
+            >
+              {GENERIC_BROKER_LABEL}
+            </button>
           </div>
         </>
       )}
@@ -163,6 +176,14 @@ export default function ImportWorkflowPicker({
         </>
       )}
 
+      {genericSelected && step !== 'refresh' && (
+        <p style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', margin: '0 0 0.85rem' }}>
+          {step === 'positions'
+            ? <>For a broker not listed here: fill in the Generic holdings template (Excel or CSV) and import it into <strong>{currentProfileName}</strong>. Step 2 takes the Generic Transactions template.</>
+            : <>Fill in the Generic Transactions template (Excel or CSV) with this account&apos;s buys, sells, dividends and DRIP for <strong>{currentProfileName}</strong>.</>}
+        </p>
+      )}
+
       {step === 'positions' && broker && !broker.positionsMultiFormat && (
         <p style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', margin: '0 0 0.85rem' }}>
           Import the current Positions export for <strong>{currentProfileName}</strong>.
@@ -170,7 +191,7 @@ export default function ImportWorkflowPicker({
         </p>
       )}
 
-      {step === 'transactions' && !brokerMultiFormat && (
+      {step === 'transactions' && !brokerMultiFormat && !genericSelected && (
         <p style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', margin: '0 0 0.85rem' }}>
           Transaction files record dividends, DRIP, buys, and sells for{' '}
           <strong>{currentProfileName}</strong>. They are not a second snapshot of what you own.

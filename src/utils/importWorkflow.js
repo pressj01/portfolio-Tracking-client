@@ -5,6 +5,13 @@
 
 export const NO_FORMAT = ''
 
+// "Generic" sits in the Broker row for accounts at any other broker: Positions
+// uses the Generic Positions upload and Transactions the Generic Transactions
+// format, both from the app's own Excel/CSV templates. It is not one of
+// IMPORT_BROKERS, which map a broker's own export files.
+export const GENERIC_BROKER_ID = 'generic'
+export const GENERIC_BROKER_LABEL = 'Generic (Excel/CSV template)'
+
 export const IMPORT_BROKERS = [
   {
     id: 'schwab',

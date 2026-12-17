@@ -422,3 +422,15 @@ test('an All-Accounts re-send reuses the applied routing and skips the other acc
   })
   assert.deepEqual(JSON.parse(fields.accept_broker_quantity), [{ profile_id: 2, ticker: 'SPYI' }])
 })
+
+test('Generic is offered beside the brokers without being mistaken for one', async () => {
+  const wf = await import('./importWorkflow.js')
+  assert.equal(wf.GENERIC_BROKER_ID, 'generic')
+  // Not a broker export mapping: no portfolio's broker_source can select it,
+  // and the generic formats keep their own tabs.
+  assert.equal(wf.IMPORT_BROKERS.some((b) => b.id === wf.GENERIC_BROKER_ID), false)
+  assert.equal(wf.brokerIdFromSource(''), '')
+  assert.equal(wf.brokerIdFromSource('generic'), '')
+  assert.equal(wf.formatForWorkflow({ brokerId: wf.GENERIC_BROKER_ID, role: 'positions' }), wf.NO_FORMAT)
+  assert.equal(wf.isPinnableFormat('generic_transactions'), false)
+})

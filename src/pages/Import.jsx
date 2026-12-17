@@ -5,6 +5,7 @@ import { useMarketRefresh } from '../context/MarketRefreshContext'
 import ImportWorkflowPicker, { TransactionOrderWarning } from '../components/ImportWorkflowPicker'
 import RecordsCheck from '../components/RecordsCheck'
 import { clearAllDashboardCache } from '../utils/dashboardCache'
+import { downloadFile } from '../utils/fileDownload'
 import { convertMoneyText, formatMoney as formatDisplayMoney } from '../utils/money'
 import {
   NO_FORMAT,
@@ -24,6 +25,7 @@ import {
   brokerIdFromSource,
   needsPositionsSnapshotFirst,
   nextWorkflowStepAfterImport,
+  GENERIC_BROKER_ID,
   preservedQuantityItems,
   readAutoAdvancePreference,
   workflowStepForFormat,
@@ -163,6 +165,11 @@ function FileUpload({ onFileSelect, accept, file }) {
         <>
           <p>Drag & drop your spreadsheet here</p>
           <p style={{ fontSize: '0.85rem' }}>or click to browse</p>
+          {accept && (
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-dim-2)' }}>
+              Accepts {accept.split(',').map((ext) => ext.trim()).filter(Boolean).join(', ')}
+            </p>
+          )}
         </>
       )}
     </div>
@@ -438,6 +445,191 @@ function SnowballImportTypeSwitch({ format, onSelect }) {
   )
 }
 
+// One template, two formats: Excel first (the default), CSV beside it at the same size.
+function TemplateFormatButtons({ label, onDownload, guideKind }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        <strong>{label}:</strong>
+        <button className="btn btn-secondary" onClick={() => onDownload('xlsx')}>
+          Excel (.xlsx) — default
+        </button>
+        <button className="btn btn-secondary" onClick={() => onDownload('csv')}>
+          CSV (.csv)
+        </button>
+        <span style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem' }}>
+          Pick either one; both formats import the same way.
+        </span>
+      </div>
+      {guideKind && <TemplateColumnGuide kind={guideKind} />}
+    </div>
+  )
+}
+
+// The Excel template's Instructions tab, shown on the page: a CSV has room for
+// the data only, so this is where CSV users find what each column means.
+function TemplateColumnGuide({ kind }) {
+  const [guide, setGuide] = useState(null)
+  const [guideError, setGuideError] = useState(null)
+  const [loadingGuide, setLoadingGuide] = useState(false)
+
+  const load = async () => {
+    if (guide || loadingGuide) return
+    setLoadingGuide(true)
+    setGuideError(null)
+    try {
+      const res = await fetch(`${API_BASE}/api/template/guide/${kind}`)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `Could not load the column guide (${res.status}).`)
+      setGuide(data)
+    } catch (e) {
+      setGuideError(e.message)
+    } finally {
+      setLoadingGuide(false)
+    }
+  }
+
+  return (
+    <details
+      style={{ marginTop: '0.6rem', fontSize: '0.85rem' }}
+      onToggle={(e) => { if (e.currentTarget.open) load() }}
+    >
+      <summary style={{ cursor: 'pointer', color: 'var(--accent-bright)' }}>
+        Column guide: what goes in each column (for the CSV, or any file you build yourself)
+      </summary>
+      <div style={{ marginTop: '0.5rem' }}>
+        {loadingGuide && <span className="spinner" />}
+        {guideError && <div className="alert alert-error">{guideError}</div>}
+        {guide && (
+          <>
+            {guide.intro?.map((line) => (
+              <p key={line} style={{ margin: '0 0 0.5rem' }}>{line}</p>
+            ))}
+            <div style={{ maxHeight: '360px', overflowY: 'auto' }}>
+              <table className="data-table" style={{ fontSize: '0.8rem' }}>
+                <thead>
+                  <tr>{guide.headers.map((h) => <th key={h}>{h}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {guide.columns.map((col) => (
+                    <tr key={col[guide.headers[0]]}>
+                      {guide.headers.map((h, i) => (
+                        <td key={h} style={i === 0 ? { whiteSpace: 'nowrap', fontWeight: 600 } : undefined}>{col[h]}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {guide.notes?.map((note) => (
+              <p key={note} style={{ margin: '0.5rem 0 0', color: 'var(--text-dim-2)' }}>{note}</p>
+            ))}
+            <p style={{ margin: '0.5rem 0 0', color: 'var(--text-dim-2)' }}>
+              Keep the header row as it is. The same guide is on the Excel template&apos;s Instructions tab.
+            </p>
+          </>
+        )}
+      </div>
+    </details>
+  )
+}
+
+const GENERIC_PREVIEW_ACTION = {
+  new: { label: 'New', color: 'var(--green, #4caf50)' },
+  update: { label: 'Update', color: 'var(--accent)' },
+  unchanged: { label: 'No change', color: 'var(--text-dim-2)' },
+}
+
+const formatPreviewShares = (value) => (
+  value === null || value === undefined ? '—' : Number(value).toLocaleString(undefined, { maximumFractionDigits: 6 })
+)
+
+// What a Generic Positions file will import, one table per portfolio.
+function GenericPositionsPreview({ preview }) {
+  const sheets = preview.sheets || []
+  return (
+    <div style={{ marginTop: '1rem' }}>
+      {sheets.map((sheet, si) => {
+        const s = sheet.summary
+        const counts = s ? [
+          `${s.rows} holding${s.rows === 1 ? '' : 's'} to import`,
+          s.new ? `${s.new} new` : null,
+          s.update ? `${s.update} updated` : null,
+          s.unchanged ? `${s.unchanged} unchanged` : null,
+          s.skipped ? `${s.skipped} row${s.skipped === 1 ? '' : 's'} skipped` : null,
+        ].filter(Boolean).join(' · ') : null
+        return (
+          <div key={sheet.sheet ?? si} className="card" style={{ marginBottom: '0.75rem', padding: '0.75rem 1rem' }}>
+            <div style={{ fontWeight: 600, marginBottom: '0.35rem' }}>
+              {sheet.sheet ? `Tab "${sheet.sheet}" → ` : 'Into '}
+              {sheet.profile_name}
+              {sheet.creates_portfolio && (
+                <span style={{ color: 'var(--text-dim-2)', fontWeight: 400 }}> (new portfolio, created on import)</span>
+              )}
+            </div>
+            {sheet.error && <div className="alert alert-error" style={{ margin: '0.5rem 0' }}>{sheet.error}</div>}
+            {counts && <div style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', marginBottom: '0.5rem' }}>{counts}</div>}
+            {s?.duplicates?.length > 0 && (
+              <div className="alert alert-warning" style={{ margin: '0.5rem 0' }}>
+                Listed more than once: <strong>{s.duplicates.join(', ')}</strong>. Combine each ticker into one row before importing.
+              </div>
+            )}
+            {s && s.current_holdings > 0 && (
+              <div style={{ color: 'var(--text-dim-2)', fontSize: '0.8rem', marginBottom: '0.5rem' }}>
+                Holdings already in this portfolio but not in the file stay as they are.
+              </div>
+            )}
+            {sheet.rows.length > 0 && (
+              <div style={{ maxHeight: '320px', overflowY: 'auto' }}>
+                <table className="data-table" style={{ fontSize: '0.8rem' }}>
+                  <thead>
+                    <tr>
+                      <th>Ticker</th>
+                      <th style={{ textAlign: 'right' }}>Shares in file</th>
+                      <th style={{ textAlign: 'right' }}>Shares now</th>
+                      <th style={{ textAlign: 'right' }}>Price paid</th>
+                      <th>Category</th>
+                      <th>Change</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sheet.rows.map((r) => {
+                      const action = GENERIC_PREVIEW_ACTION[r.action] || GENERIC_PREVIEW_ACTION.update
+                      return (
+                        <tr key={`${r.row}-${r.ticker}`}>
+                          <td title={r.description || undefined}><strong>{r.ticker}</strong></td>
+                          <td style={{ textAlign: 'right' }}>{formatPreviewShares(r.shares)}</td>
+                          <td style={{ textAlign: 'right' }}>{formatPreviewShares(r.current_shares)}</td>
+                          <td style={{ textAlign: 'right' }}>{r.price_paid === null ? 'market price' : formatMoney(r.price_paid)}</td>
+                          <td>{r.category || '—'}</td>
+                          <td style={{ color: action.color }}>{action.label}{r.duplicate ? ' (repeat)' : ''}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {sheet.skipped.length > 0 && (
+              <details style={{ marginTop: '0.5rem', fontSize: '0.85rem' }}>
+                <summary style={{ cursor: 'pointer' }}>{sheet.skipped.length} row{sheet.skipped.length === 1 ? '' : 's'} will be skipped</summary>
+                <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.25rem' }}>
+                  {sheet.skipped.map((k) => (
+                    <li key={k.row}>Row {k.row}{k.ticker ? ` (${k.ticker})` : ''}: {k.reason}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )
+      })}
+      <div style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem' }}>
+        Nothing has been imported yet. Prices, dividends and descriptions left blank are filled from market data when you import.
+      </div>
+    </div>
+  )
+}
+
 function GenericImportTypeSwitch({ activeType, onPositions, onTransactions, onCombined }) {
   return (
     <div
@@ -534,6 +726,12 @@ export default function Import() {
   const [importMonthly, setImportMonthly] = useState(true)
   const [importMonthlyTickers, setImportMonthlyTickers] = useState(true)
   const [asTransactions, setAsTransactions] = useState(false)
+  // Generic Positions preview: what the file would import, read without writing.
+  const [genericPreview, setGenericPreview] = useState(null)
+  const [genericPreviewLoading, setGenericPreviewLoading] = useState(false)
+  // Broker Import with "Generic" chosen as the broker: Positions uses the generic
+  // positions upload, Transactions uses the Generic Transactions format.
+  const [brokerGeneric, setBrokerGeneric] = useState(false)
 
   // Transaction History tab state
   const [txnFormat, setTxnFormat] = useState(readDefaultBrokerFormat)
@@ -845,7 +1043,8 @@ export default function Import() {
     setError(null)
   }
 
-  const applyTxnFormat = useCallback((nextFormat, nextStep, { preserveFeedback = false } = {}) => {
+  const applyTxnFormat = useCallback((nextFormat, nextStep, { preserveFeedback = false, keepGeneric = false } = {}) => {
+    setBrokerGeneric(keepGeneric)
     setTxnFormat(nextFormat)
     setTxnPreview(null)
     setTxnAccountMap({})
@@ -905,6 +1104,10 @@ export default function Import() {
       setLastImportKind('')
     }
     if (step === 'refresh') return
+    if (brokerGeneric) {
+      applyTxnFormat(step === 'transactions' ? 'generic_transactions' : NO_FORMAT, step, { preserveFeedback, keepGeneric: true })
+      return
+    }
     if (workflow.brokerId) {
       applyTxnFormat(formatForWorkflow({
         brokerId: workflow.brokerId,
@@ -921,6 +1124,10 @@ export default function Import() {
 
   const selectImportBroker = (brokerId) => {
     const role = workflowStep === 'transactions' ? 'transactions' : 'positions'
+    if (brokerId === GENERIC_BROKER_ID) {
+      applyTxnFormat(role === 'transactions' ? 'generic_transactions' : NO_FORMAT, role, { keepGeneric: true })
+      return
+    }
     applyTxnFormat(formatForWorkflow({
       brokerId,
       role,
@@ -1015,6 +1222,7 @@ export default function Import() {
 
   const handleBrokerageImportTab = () => {
     handleTabChange('txnHistory')
+    if (brokerGeneric) return
     if (txnFormat === 'generic_transactions' || txnFormat === 'portfolio_export' || isSnowballFormat(txnFormat)) {
       const fallback = defaultTxnFormat || formatForWorkflow({
         brokerId: brokerIdFromSource(currentProfile?.broker_source) || 'schwab',
@@ -1161,14 +1369,147 @@ export default function Import() {
     }
   }
 
+  // The Generic Positions upload: its own tab, and step 1 of Broker Import when
+  // "Generic" is the chosen broker.
+  const renderGenericPositionsPanel = ({ inBrokerWorkflow }) => (
+        <>
+          <p style={{ color: 'var(--text-dim-2)', marginBottom: '1rem' }}>
+            Upload an Excel or CSV file with at minimum <strong>Ticker</strong> and <strong>Shares</strong> columns.
+            Optional columns: Price Paid, Dividend, Frequency, Ex-Div Date, DRIP.
+            Market data will be enriched automatically via Yahoo Finance.{' '}
+            {inBrokerWorkflow
+              ? <>This imports into <strong>{currentProfileName || 'the selected portfolio'}</strong>. Use the Excel template&apos;s first tab, or the CSV template.</>
+              : 'The Excel template includes up to 12 portfolio tabs and an Instructions tab; the CSV template holds one portfolio.'}
+          </p>
+
+          <div style={{ marginBottom: '0.75rem' }}>
+            <TemplateFormatButtons label="Download holdings template" onDownload={handleDownloadTemplate} guideKind="positions" />
+          </div>
+
+          <FileUpload
+            onFileSelect={setFile}
+            accept=".xlsx,.xlsm,.xls,.csv"
+            file={file}
+          />
+          {snapshotDateControl}
+
+          <div style={{ marginTop: '1rem' }}>
+            {!inBrokerWorkflow && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', marginBottom: '1rem' }}>
+              <input
+                type="checkbox"
+                checked={multiSheet}
+                onChange={(e) => setMultiSheet(e.target.checked)}
+              />
+              <strong>Import all tabs as separate portfolios</strong>
+              <span style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', marginLeft: '0.5rem' }}>
+                (each filled tab creates a portfolio named after the tab)
+              </span>
+            </label>
+            )}
+
+            {hasData && (
+              <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+                Merge mode: existing holdings will be updated with spreadsheet values. New tickers will be added. App-only fields are preserved unless the spreadsheet provides them.
+              </div>
+            )}
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', marginBottom: '1rem' }}>
+              <input
+                type="checkbox"
+                checked={asTransactions}
+                onChange={(e) => setAsTransactions(e.target.checked)}
+              />
+              <strong>Import rows as transactions</strong>
+              <span style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', marginLeft: '0.5rem' }}>
+                (compares imported shares to current position — creates a BUY or SELL transaction for the difference)
+              </span>
+            </label>
+
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                className="btn btn-secondary"
+                onClick={handleGenericPreview}
+                disabled={!file || genericPreviewLoading || loading}
+              >
+                {genericPreviewLoading ? <><span className="spinner" /> Reading file...</> : 'Preview'}
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={handleGenericImport}
+                disabled={!file || loading || marketRefreshing || waitingForRefresh}
+              >
+                {waitingForRefresh || marketRefreshing
+                  ? <><span className="spinner" /> Waiting for price refresh...</>
+                  : loading
+                    ? <><span className="spinner" /> Importing...</>
+                    : genericMulti
+                      ? 'Import File (each tab to its own portfolio)'
+                      : `Import File into ${currentProfileName || 'this portfolio'}${hasData ? ' (merge)' : ''}`}
+              </button>
+              {!file && (
+                <span style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem' }}>Choose a file above to preview or import it.</span>
+              )}
+            </div>
+
+            {genericPreviewCurrent && <GenericPositionsPreview preview={genericPreviewCurrent} />}
+
+            {error && (
+              <div className="alert alert-error" style={{ marginTop: '1rem' }}>{error}</div>
+            )}
+            {result && (
+              <div className="alert alert-success" style={{ marginTop: '1rem' }}>
+                {result.map((msg, i) => (
+                  <div key={i}>{msg}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+  )
+
+  // Broker Import step 1 with "Generic" chosen: one file into the selected account.
+  const brokerGenericPositions = activeTab === 'txnHistory' && brokerGeneric && workflowStep === 'positions'
+  const genericMulti = multiSheet && !brokerGenericPositions
+
+  // A preview describes one file, one portfolio and one tab setting; any change makes it stale.
+  const genericPreviewCurrent = genericPreview
+    && genericPreview.file === file
+    && genericPreview.multiSheet === genericMulti
+    && genericPreview.selection === selection
+    ? genericPreview.data
+    : null
+
+  const handleGenericPreview = async () => {
+    if (!file) return
+    setGenericPreviewLoading(true)
+    setGenericPreview(null)
+    setResult(null)
+    setError(null)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      if (genericMulti) formData.append('multi_sheet', 'true')
+      const res = await pf('/api/import/generic/preview', { method: 'POST', body: formData })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `Preview failed (${res.status})`)
+      setGenericPreview({ file, multiSheet: genericMulti, selection, data })
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setGenericPreviewLoading(false)
+    }
+  }
+
   const handleGenericImport = async () => {
     setLoading(true)
     setResult(null)
     setError(null)
+    setGenericPreview(null)
 
     try {
       await waitForRefreshBeforeImport()
-      const extraFields = multiSheet ? { multi_sheet: 'true' } : {}
+      const extraFields = genericMulti ? { multi_sheet: 'true' } : {}
       extraFields.nav_date = navSnapshotDate
       if (asTransactions) extraFields.as_transactions = 'true'
       const data = await uploadFile(`/api/import/generic`, extraFields)
@@ -1176,6 +1517,14 @@ export default function Import() {
       if (data.details) {
         setResult([data.message, ...data.details.map(d => `  ${d.profile_name}: ${d.message}`)])
         refreshProfiles()
+      }
+      if (brokerGenericPositions) {
+        // Step 1 of Broker Import is done; move on as the other brokers do.
+        setFile(null)
+        setLastImportKind('positions')
+        setCompletedSteps((prev) => ({ ...prev, positions: true }))
+        const nextStep = nextWorkflowStepAfterImport('positions', ['positions'], autoAdvanceWorkflow)
+        if (nextStep) selectWorkflowStep(nextStep, { preserveFeedback: true })
       }
       clearAllDashboardCache()
       await loadDataStats()
@@ -1187,72 +1536,84 @@ export default function Import() {
     }
   }
 
-  const handleDownloadTemplate = () => {
-    window.open(`${API_BASE}/api/template/download`, '_blank')
+  // Fetch first so a backend error is shown, not saved as a .json "template".
+  const downloadTemplate = async (route, fallbackName) => {
+    try {
+      await downloadFile(`${API_BASE}/api/template/${route}`, fallbackName)
+    } catch (e) {
+      window.alert(`Couldn't download ${fallbackName}.\n\n${e.message}`)
+    }
   }
 
-  const handleDownloadGenericTransactionsTemplate = () => {
-    window.open(`${API_BASE}/api/template/generic-transactions-download`, '_blank')
+  // Excel is the default; CSV is offered beside it for spreadsheet tools that prefer it.
+  const handleDownloadTemplate = (format = 'xlsx') => {
+    if (format === 'csv') downloadTemplate('download?format=csv', 'generic_positions_template.csv')
+    else downloadTemplate('download', 'generic_positions_template.xlsx')
+  }
+
+  const handleDownloadGenericTransactionsTemplate = (format = 'xlsx') => {
+    if (format === 'csv') downloadTemplate('generic-transactions-download?format=csv', 'generic_transactions_template.csv')
+    else downloadTemplate('generic-transactions-download', 'generic_transactions_template.xlsx')
   }
 
   const handleDownloadEtradeTemplate = () => {
-    window.open(`${API_BASE}/api/template/etrade-download`, '_blank')
+    downloadTemplate('etrade-download', 'etrade_positions_template.csv')
   }
 
   const handleDownloadSchwabTemplate = () => {
-    window.open(`${API_BASE}/api/template/schwab-download`, '_blank')
+    downloadTemplate('schwab-download', 'schwab_positions_template.csv')
   }
 
   const handleDownloadSchwabTransactionsTemplate = () => {
-    window.open(`${API_BASE}/api/template/schwab-transactions-download`, '_blank')
+    downloadTemplate('schwab-transactions-download', 'schwab_transactions_template.csv')
   }
 
   const handleDownloadSnowballHoldingsTemplate = () => {
-    window.open(`${API_BASE}/api/template/snowball-holdings-download`, '_blank')
+    downloadTemplate('snowball-holdings-download', 'snowball_holdings_template.csv')
   }
 
   const handleDownloadEtradeTransactionsTemplate = () => {
-    window.open(`${API_BASE}/api/template/etrade-transactions-download`, '_blank')
+    downloadTemplate('etrade-transactions-download', 'etrade_transactions_template.xlsx')
   }
 
   const handleDownloadFidelityTemplate = () => {
-    window.open(`${API_BASE}/api/template/fidelity-download`, '_blank')
+    downloadTemplate('fidelity-download', 'fidelity_positions_template.xlsx')
   }
 
   const handleDownloadFidelityTransactionsTemplate = () => {
-    window.open(`${API_BASE}/api/template/fidelity-transactions-download`, '_blank')
+    downloadTemplate('fidelity-transactions-download', 'fidelity_transactions_template.xlsx')
   }
 
   const handleDownloadFidelity401kTemplate = () => {
-    window.open(`${API_BASE}/api/template/fidelity-401k-download`, '_blank')
+    downloadTemplate('fidelity-401k-download', 'fidelity_401k_history_template.csv')
   }
 
   const handleDownloadRobinhoodHoldingsTemplate = () => {
-    window.open(`${API_BASE}/api/template/robinhood-holdings-download`, '_blank')
+    downloadTemplate('robinhood-holdings-download', 'robinhood_holdings_template.csv')
   }
 
   const handleDownloadRobinhoodTransactionsTemplate = () => {
-    window.open(`${API_BASE}/api/template/robinhood-transactions-download`, '_blank')
+    downloadTemplate('robinhood-transactions-download', 'robinhood_transactions_template.csv')
   }
 
   const handleDownloadInteractiveBrokersTemplate = () => {
-    window.open(`${API_BASE}/api/template/interactive-brokers-download`, '_blank')
+    downloadTemplate('interactive-brokers-download', 'interactive_brokers_positions_template.csv')
   }
 
   const handleDownloadInteractiveBrokersTransactionsTemplate = () => {
-    window.open(`${API_BASE}/api/template/interactive-brokers-transactions-download`, '_blank')
+    downloadTemplate('interactive-brokers-transactions-download', 'interactive_brokers_transactions_template.csv')
   }
 
   const handleDownloadRbcHoldingsTemplate = () => {
-    window.open(`${API_BASE}/api/template/rbc-holdings-download`, '_blank')
+    downloadTemplate('rbc-holdings-download', 'rbc_holdings_template.csv')
   }
 
   const handleDownloadRbcActivityTemplate = () => {
-    window.open(`${API_BASE}/api/template/rbc-activity-download`, '_blank')
+    downloadTemplate('rbc-activity-download', 'rbc_activity_template.csv')
   }
 
   const handleDownloadWatchlistTemplate = () => {
-    window.open(`${API_BASE}/api/template/watchlist-download`, '_blank')
+    downloadTemplate('watchlist-download', 'watchlist_template.xlsx')
   }
 
   const handleWatchlistImport = async () => {
@@ -1346,7 +1707,7 @@ export default function Import() {
 
       <div className="tabs">
         <button
-          className={`tab ${activeTab === 'txnHistory' && txnFormat !== 'generic_transactions' && txnFormat !== 'portfolio_export' && !isSnowballFormat(txnFormat) ? 'active' : ''}`}
+          className={`tab ${activeTab === 'txnHistory' && (brokerGeneric || (txnFormat !== 'generic_transactions' && txnFormat !== 'portfolio_export' && !isSnowballFormat(txnFormat))) ? 'active' : ''}`}
           onClick={handleBrokerageImportTab}
         >
           Broker Import
@@ -1360,7 +1721,7 @@ export default function Import() {
           Generic Positions
         </button>
         <button
-          className={`tab ${activeTab === 'txnHistory' && txnFormat === 'generic_transactions' ? 'active' : ''}`}
+          className={`tab ${activeTab === 'txnHistory' && txnFormat === 'generic_transactions' && !brokerGeneric ? 'active' : ''}`}
           onClick={handleGenericTransactionsTab}
           disabled={isRollupTarget}
           title={isRollupTarget ? 'Select a single account to use Generic Transactions' : undefined}
@@ -1509,65 +1870,7 @@ export default function Import() {
               </div>
             </div>
           )}
-          <p style={{ color: 'var(--text-dim-2)', marginBottom: '1rem' }}>
-            Upload an Excel file with at minimum <strong>Ticker</strong> and <strong>Shares</strong> columns.
-            Optional columns: Price Paid, Dividend, Frequency, Ex-Div Date, DRIP.
-            Market data will be enriched automatically via Yahoo Finance.
-            The template includes up to 12 portfolio tabs.
-          </p>
-
-          <div style={{ marginBottom: '0.5rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <button className="btn btn-secondary" onClick={handleDownloadTemplate}>
-              Download Holdings Template
-            </button>
-          </div>
-
-          <FileUpload
-            onFileSelect={setFile}
-            accept=".xlsx,.xlsm,.xls,.csv"
-            file={file}
-          />
-          {snapshotDateControl}
-
-          <div style={{ marginTop: '1rem' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', marginBottom: '1rem' }}>
-              <input
-                type="checkbox"
-                checked={multiSheet}
-                onChange={(e) => setMultiSheet(e.target.checked)}
-              />
-              <strong>Import all tabs as separate portfolios</strong>
-              <span style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', marginLeft: '0.5rem' }}>
-                (each filled tab creates a portfolio named after the tab)
-              </span>
-            </label>
-
-            {hasData && (
-              <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
-                Merge mode: existing holdings will be updated with spreadsheet values. New tickers will be added. App-only fields are preserved unless the spreadsheet provides them.
-              </div>
-            )}
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', marginBottom: '1rem' }}>
-              <input
-                type="checkbox"
-                checked={asTransactions}
-                onChange={(e) => setAsTransactions(e.target.checked)}
-              />
-              <strong>Import rows as transactions</strong>
-              <span style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', marginLeft: '0.5rem' }}>
-                (compares imported shares to current position — creates a BUY or SELL transaction for the difference)
-              </span>
-            </label>
-
-            <button
-              className="btn btn-primary"
-              onClick={handleGenericImport}
-              disabled={!file || loading || marketRefreshing || waitingForRefresh}
-            >
-              {waitingForRefresh || marketRefreshing ? <><span className="spinner" /> Waiting...</> : loading ? <><span className="spinner" /> Importing...</> : hasData ? 'Merge Portfolio' : 'Import Portfolio'}
-            </button>
-          </div>
+          {renderGenericPositionsPanel({ inBrokerWorkflow: false })}
 
           <div style={{ marginTop: '2rem', paddingTop: '1.5rem', borderTop: '1px solid var(--p-2a3344)' }}>
             <h2 style={{ marginTop: 0 }}>Import Watchlist</h2>
@@ -1622,7 +1925,7 @@ export default function Import() {
       {activeTab === 'txnHistory' && (
         <div className="card">
           <h2>
-            {txnFormat === 'generic_transactions'
+            {txnFormat === 'generic_transactions' && !brokerGeneric
               ? 'Import Generic Transactions'
               : txnFormat === 'portfolio_export'
                 ? 'Import Generic Positions + Transactions'
@@ -1643,8 +1946,9 @@ export default function Import() {
               />
             </>
           )}
-          {txnFormat !== 'generic_transactions' && txnFormat !== 'portfolio_export' && !isSnowballFormat(txnFormat) && (
+          {(brokerGeneric || (txnFormat !== 'generic_transactions' && txnFormat !== 'portfolio_export' && !isSnowballFormat(txnFormat))) && (
             <ImportWorkflowPicker
+              genericSelected={brokerGeneric}
               format={txnFormat}
               step={workflowStep}
               workflow={workflow}
@@ -1675,7 +1979,7 @@ export default function Import() {
               refreshMessage={refreshMessage}
             />
           )}
-          {txnFormat === 'generic_transactions' && (
+          {txnFormat === 'generic_transactions' && !brokerGeneric && (
             <GenericImportTypeSwitch
               activeType="transactions"
               onPositions={() => handleTabChange('generic')}
@@ -1702,7 +2006,7 @@ export default function Import() {
               />
             </>
           )}
-          {(txnFormat === 'generic_transactions' || isSnowballFormat(txnFormat)) && (
+          {((txnFormat === 'generic_transactions' && !brokerGeneric) || isSnowballFormat(txnFormat)) && (
             <TransactionOrderWarning
               format={txnFormat}
               hasPositions={hasPositions}
@@ -1711,7 +2015,8 @@ export default function Import() {
               onTxnOrderAckChange={setTxnOrderAck}
             />
           )}
-          {(txnFormat === 'generic_transactions' || workflowStep !== 'refresh') && (
+          {brokerGenericPositions && renderGenericPositionsPanel({ inBrokerWorkflow: true })}
+          {!(brokerGeneric && workflowStep !== 'transactions') && (txnFormat === 'generic_transactions' || workflowStep !== 'refresh') && (
           <>
           <p style={{ color: 'var(--text-dim-2)', marginBottom: '1rem' }}>
             {txnFormat === 'portfolio_export'
@@ -1784,11 +2089,9 @@ export default function Import() {
 
           {txnFormat === 'generic_transactions' && (
             <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
-              <strong>Generic transactions template available:</strong> download the XLSX template, replace the sample rows, and keep one transaction per row. DEPOSIT, WITHDRAWAL, TRANSFER IN, and TRANSFER OUT rows record money and shares moving in or out for the Dashboard&apos;s Account Alpha. A SPLIT row (Ticker, Date, and a Split Ratio such as 20:1) restates that ticker&apos;s earlier trades in post-split shares. CSV files with the same headers are also supported.
+              <strong>Generic transactions template available:</strong> download the template as Excel or CSV, replace the sample rows, and keep one transaction per row. DEPOSIT, WITHDRAWAL, TRANSFER IN, and TRANSFER OUT rows record money and shares moving in or out for the Dashboard&apos;s Account Alpha. A SPLIT row (Ticker, Date, and a Split Ratio such as 20:1) restates that ticker&apos;s earlier trades in post-split shares. Excel and CSV files with the same headers both import.
               <div style={{ marginTop: '0.75rem' }}>
-                <button className="btn btn-secondary" onClick={handleDownloadGenericTransactionsTemplate}>
-                  Download Generic Transactions Template
-                </button>
+                <TemplateFormatButtons label="Download transactions template" onDownload={handleDownloadGenericTransactionsTemplate} guideKind="transactions" />
               </div>
             </div>
           )}
@@ -2139,7 +2442,7 @@ export default function Import() {
                     const nextKind = completedKinds.includes('transactions')
                       ? 'transactions'
                       : completedKinds[0] || ''
-                    const nextStep = workflow.brokerId
+                    const nextStep = workflow.brokerId || brokerGeneric
                       ? nextWorkflowStepAfterImport(workflowStep, completedKinds, autoAdvanceWorkflow)
                       : ''
                     setLastImportKind(nextKind)
@@ -2692,10 +2995,11 @@ export default function Import() {
       )}
 
       {/* ── Results ────────────────────────────────────────────────────── */}
-      {error && (
+      {/* Generic Positions shows its own beside its buttons, above the watchlist section. */}
+      {error && activeTab !== 'generic' && !brokerGenericPositions && (
         <div className="alert alert-error">{error}</div>
       )}
-      {result && (
+      {result && activeTab !== 'generic' && !brokerGenericPositions && (
         <div className="alert alert-success">
           {result.map((msg, i) => (
             <div key={i}>{msg}</div>

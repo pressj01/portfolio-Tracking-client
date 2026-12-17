@@ -825,7 +825,9 @@ def import_from_upload(df, profile_id):
     if 'quantity' not in df.columns:
         raise ValueError("Upload file must have a 'Shares' or 'Quantity' column.")
 
-    # Clean tickers
+    # Clean tickers. A blank cell is NaN, which astype(str) would turn into
+    # the "ticker" NAN, so drop those rows first.
+    df = df[df['ticker'].notna()].copy()
     df['ticker'] = df['ticker'].astype(str).str.strip().str.upper()
     df = df[df['ticker'].apply(lambda t: bool(_VALID_TICKER.match(t)))]
     # No slash in a stored ticker: BRK/B -> BRKB, BF/B -> BF-B (other spellings kept).
@@ -1209,6 +1211,88 @@ def import_from_upload(df, profile_id):
 
     conn.close()
     return row_count, msg
+
+
+def preview_upload(df, profile_id, conn):
+    """Describe what import_from_upload would do with ``df``, without writing.
+
+    Applies the same column names and row filters as the import (a valid
+    ticker and a positive share count), and compares each kept row with the
+    portfolio's current holdings. No market data is fetched.
+    Returns {"rows": [...], "skipped": [...], "summary": {...}}.
+    """
+    df = _normalize_upload_columns(df.copy())
+    if 'ticker' not in df.columns:
+        raise ValueError("Upload file must have a 'Ticker' or 'Symbol' column.")
+    if 'quantity' not in df.columns:
+        raise ValueError("Upload file must have a 'Shares' or 'Quantity' column.")
+
+    def _text(value):
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            return ""
+        return str(value).strip()
+
+    def _number(value):
+        number = pd.to_numeric(pd.Series([value]), errors='coerce').iloc[0]
+        return None if pd.isna(number) else float(number)
+
+    current = {}
+    if profile_id is not None:
+        for r in conn.execute(
+            "SELECT ticker, quantity, price_paid FROM all_account_info WHERE profile_id = ?",
+            (profile_id,),
+        ).fetchall():
+            current[r[0]] = (r[1], r[2])
+
+    rows, skipped, seen = [], [], {}
+    for idx, (_, raw) in enumerate(df.iterrows()):
+        line = idx + 2  # the header is row 1 of the file
+        raw_ticker = _text(raw.get('ticker'))
+        if not raw_ticker and _text(raw.get('quantity')) == "":
+            continue  # a blank row is not worth reporting
+        ticker = raw_ticker.upper()
+        if not _VALID_TICKER.match(ticker):
+            skipped.append({"row": line, "ticker": raw_ticker, "reason": "Not a valid ticker"})
+            continue
+        shares = _number(raw.get('quantity'))
+        if shares is None or shares <= 0:
+            skipped.append({"row": line, "ticker": ticker, "reason": "Shares missing or not above zero"})
+            continue
+        ticker = stored_symbol_for_ticker(ticker)
+        price_paid = _number(raw.get('price_paid')) if 'price_paid' in df.columns else None
+        held = current.get(ticker)
+        if held is None:
+            action = "new"
+        elif held[0] is not None and abs(float(held[0]) - shares) < 1e-9 and (
+            price_paid is None or (held[1] is not None and abs(float(held[1]) - price_paid) < 1e-6)
+        ):
+            action = "unchanged"
+        else:
+            action = "update"
+        entry = {
+            "row": line,
+            "ticker": ticker,
+            "shares": shares,
+            "current_shares": None if held is None else held[0],
+            "price_paid": price_paid,
+            "description": _text(raw.get('description')) if 'description' in df.columns else "",
+            "category": _text(raw.get('category')) if 'category' in df.columns else "",
+            "action": action,
+            "duplicate": ticker in seen,
+        }
+        seen[ticker] = seen.get(ticker, 0) + 1
+        rows.append(entry)
+
+    summary = {
+        "rows": len(rows),
+        "new": sum(1 for r in rows if r["action"] == "new"),
+        "update": sum(1 for r in rows if r["action"] == "update"),
+        "unchanged": sum(1 for r in rows if r["action"] == "unchanged"),
+        "skipped": len(skipped),
+        "duplicates": sorted(t for t, n in seen.items() if n > 1),
+        "current_holdings": len(current),
+    }
+    return {"rows": rows, "skipped": skipped, "summary": summary}
 
 
 # ── Multi-sheet import helpers ────────────────────────────────────────────────

@@ -75,7 +75,7 @@ export function ImportHelp() {
         <li><strong>RBC Direct Investing (Activity) template</strong> — an Account Activity CSV with buys, sells, dividends and their reinvestments, withholding tax, and contributions.</li>
         <li><strong>Snowball Holdings template</strong> — on the Snowball tab, for a migration-style holdings snapshot when moving from Snowball into the app.</li>
         <li><strong>Generic template</strong> — use this when your source does not match a brokerage template and you want the broadest flexible import format.</li>
-        <li><strong>Generic Transactions template</strong> — use this broker-neutral XLSX for one-row-per-event BUY, SELL, DIVIDEND, and DRIP history, plus the DEPOSIT, WITHDRAWAL, and share TRANSFER rows the Dashboard&apos;s Account Alpha needs.</li>
+        <li><strong>Generic Transactions template</strong> — use this broker-neutral Excel template (a CSV version is also offered) for one-row-per-event BUY, SELL, DIVIDEND, and DRIP history, plus the DEPOSIT, WITHDRAWAL, and share TRANSFER rows the Dashboard&apos;s Account Alpha needs.</li>
       </ul>
 
       <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem', marginTop: '0.5rem' }}>
@@ -189,7 +189,7 @@ export function ImportHelp() {
 
       <h4 style={{ marginBottom: '0.4rem' }}>Generic Transactions</h4>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li>Open the <strong>Generic Transactions</strong> tab, then download the XLSX template and replace its sample rows.</li>
+        <li>Open the <strong>Generic Transactions</strong> tab, then download the template as <strong>Excel</strong> (the default) or <strong>CSV</strong> and replace its sample rows.</li>
         <li>Required on every row: <strong>Date</strong> and <strong>Type</strong>. <strong>Ticker</strong> is required for every security row and left blank for DEPOSIT, WITHDRAWAL, FEE, and INTEREST.</li>
         <li>BUY, SELL, and DRIP rows also require <strong>Shares</strong> and <strong>Price Per Share</strong>. DIVIDEND, DEPOSIT, WITHDRAWAL, FEE, and INTEREST rows require <strong>Amount</strong> (older files with a <strong>Dividend Amount</strong> column still work). TRANSFER IN and TRANSFER OUT rows need a Ticker and Shares; a blank price values them at that day&apos;s close.</li>
         <li>Supported types are BUY, SELL, DIVIDEND, DRIP, DEPOSIT, WITHDRAWAL, TRANSFER IN, TRANSFER OUT, FEE, INTEREST, SPLIT, and REVERSE SPLIT. Enter amounts as positive numbers; the type decides whether money came in or went out. Fees and Notes are optional.</li>
@@ -384,7 +384,7 @@ export function ImportHelp() {
       </div>
 
       <p style={{ marginBottom: '0.75rem' }}>
-        This mode accepts any Excel file with at minimum a <strong>Ticker</strong> and <strong>Shares</strong> column.
+        This mode accepts any Excel or CSV file with at minimum a <strong>Ticker</strong> and <strong>Shares</strong> column.
         Missing data (prices, dividends, descriptions) is automatically enriched from Yahoo Finance.
         A downloadable generic template is available, along with brokerage templates for accounts such as E*TRADE, Schwab, and Fidelity.
       </p>
