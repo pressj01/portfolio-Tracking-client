@@ -8,7 +8,9 @@ import FullChartModal from '../components/FullChartModal'
 // Everything comes from /api/market-snapshot (backend/market_snapshot.py).
 
 const OPEN_REFRESH_MS = 60 * 1000
-const CLOSED_REFRESH_MS = 5 * 60 * 1000
+// Index futures, metals, oil and Bitcoin keep trading after the stock market
+// closes, so keep a short refresh then too.
+const CLOSED_REFRESH_MS = 2 * 60 * 1000
 const STATE_LABEL = {
   REGULAR: 'Market open', PRE: 'Pre-market', PREPRE: 'Pre-market', POST: 'After hours', POSTPOST: 'After hours', CLOSED: 'Market closed',
 }
@@ -183,7 +185,8 @@ export default function MarketSnapshot() {
   // Respect the provider's holiday and early-close state as well as the local clock.
   useEffect(() => {
     const every = data?.market_open ? OPEN_REFRESH_MS : CLOSED_REFRESH_MS
-    return marketPolling(load, every)
+    // No longer wait outside regular hours: load on every tick (paused while the tab is hidden).
+    return marketPolling(load, every, 0)
   }, [data?.market_open, load])
 
   const groups = data?.groups || []
@@ -215,6 +218,7 @@ export default function MarketSnapshot() {
       {data && <>
         <Headline data={data} />
         {byKey.indexes && <Group group={byKey.indexes} onOpen={setChart} />}
+        {byKey.index_futures && <Group group={byKey.index_futures} onOpen={setChart} />}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '0 1rem' }}>
           {byKey.volatility_rates && <Group group={byKey.volatility_rates} onOpen={setChart} min={190} />}
           {byKey.commodities && <Group group={byKey.commodities} onOpen={setChart} min={190} />}
@@ -224,10 +228,12 @@ export default function MarketSnapshot() {
         <p style={{ fontSize: '0.75rem', color: 'var(--text-dim-2)', lineHeight: 1.5 }}>
           <strong>Reading the tiles:</strong> the change compares the latest price with yesterday&apos;s close; green is up, red is down. The dashed line on
           each chart is yesterday&apos;s close, so the line above it means higher than yesterday. The day range bar runs from today&apos;s low to its high, and the dot
-          is the latest price. The VIX measures expected volatility and usually rises when stocks fall. The 10-year Treasury yield is a rate in percent, so its change is shown in basis points (0.01 percentage point each). Gold,
+          is the latest price. The index futures are the front-month E-mini contracts for the S&amp;P 500, Nasdaq 100 and Russell 2000; they trade nearly
+          around the clock, so before 9:30 ET and after 4:00 ET they show where the market is leaning. A futures price sits a little above or below its
+          index because of interest and dividends until expiry, so compare the change, not the level. The VIX measures expected volatility and usually rises when stocks fall. The 10-year Treasury yield is a rate in percent, so its change is shown in basis points (0.01 percentage point each). Gold,
           silver, copper and crude oil are front-month futures; they, the dollar index and Bitcoin trade almost around the clock, so their lines start before the
           stock market&apos;s 9:30 ET open (Bitcoin&apos;s day starts at 7 pm ET). Prices come from Yahoo Finance and some may be delayed up to 15 minutes. The page
-          refreshes every minute while the market is open{updated ? ` (last at ${updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : ''}.
+          refreshes every minute while the stock market is open and every 2 minutes outside its hours{updated ? ` (last at ${updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : ''}.
           {data.missing?.length > 0 && ` No price was returned for ${data.missing.join(', ')}.`}
         </p>
       </>}

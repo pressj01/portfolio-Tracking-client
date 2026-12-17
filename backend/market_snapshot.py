@@ -1,7 +1,7 @@
 """Market Snapshot: today's market at a glance.
 
-One payload for the page opened from the Dashboard: the major indexes,
-volatility, rates, the dollar, metals, energy, Bitcoin and the 11 S&P sector
+One payload for the page opened from the Dashboard: the major indexes, the
+S&P 500, Nasdaq 100 and Russell 2000 futures, volatility, rates, the dollar, metals, energy, Bitcoin and the 11 S&P sector
 funds, each with its live price, today's change against the previous close,
 the day's range and a 5-minute intraday line.
 
@@ -22,6 +22,13 @@ GROUPS = [
         ("^DJI", "Dow Jones", "index"),
         ("^RUT", "Russell 2000", "index"),
         ("RSP", "Equal-weight S&P 500", "etf"),
+    ]),
+    # E-mini front-month futures trade nearly around the clock, so they show
+    # where the indexes are heading before the open and after the close.
+    ("index_futures", "Index futures", [
+        ("ES=F", "S&P 500 futures", "future"),
+        ("NQ=F", "Nasdaq 100 futures", "future"),
+        ("RTY=F", "Russell 2000 futures", "future"),
     ]),
     ("volatility_rates", "Volatility, rates & dollar", [
         ("^VIX", "VIX (volatility)", "index"),
