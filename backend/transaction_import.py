@@ -1755,6 +1755,65 @@ _GENERIC_TRANSACTION_ALIASES = {
 }
 
 
+_SLASH_DATE = re.compile(r"^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})\s*$")
+
+
+def _generic_date_order(values):
+    """Decide whether a generic file's slash dates are month/day or day/month.
+
+    Returns (day_first, note). A first number above 12 (13/10/2026) can only be
+    day/month; a second number above 12 (1/15/2026) can only be month/day.
+    A file showing both is refused, since every ambiguous date in it could be
+    read either way. When nothing settles it, dates are read month/day (US) and
+    the note says so.
+    """
+    day_first_seen = month_first_seen = ambiguous = False
+    for value in values:
+        if value is None or isinstance(value, datetime):
+            continue
+        m = _SLASH_DATE.match(str(value))
+        if not m:
+            continue
+        first, second = int(m.group(1)), int(m.group(2))
+        if first > 12 and second <= 12:
+            day_first_seen = True
+        elif second > 12 and first <= 12:
+            month_first_seen = True
+        elif first != second:
+            ambiguous = True
+    if day_first_seen and month_first_seen:
+        raise ValueError(
+            "This file mixes month/day dates (like 1/15/2026) with day/month dates "
+            "(like 15/01/2026), so some dates cannot be read safely. Use one order "
+            "throughout, or write dates as YYYY-MM-DD."
+        )
+    if day_first_seen:
+        return True, "Dates were read as day/month (for example 13/10/2026 is 13 October)."
+    if ambiguous and not month_first_seen:
+        return False, (
+            "Dates like 03/10/2026 were read as month/day (US order: March 10). "
+            "If this file uses day/month, change the dates to YYYY-MM-DD and preview again."
+        )
+    return False, None
+
+
+def _generic_date_str(raw, day_first):
+    """A generic file's date as YYYY-MM-DD, honouring the file's date order."""
+    if raw is None or isinstance(raw, datetime):
+        return _parse_date_str(raw)
+    m = _SLASH_DATE.match(str(raw))
+    if m:
+        a, b, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if year < 100:
+            year += 2000
+        month, day = (b, a) if day_first else (a, b)
+        try:
+            return datetime(year, month, day).date().isoformat()
+        except ValueError:
+            return None
+    return _parse_date_str(raw)
+
+
 def parse_generic_transactions(file_path, filename):
     """Parse the app's generic transaction XLSX/CSV format."""
     rows = _read_table_rows(file_path, filename, "Transactions")
@@ -1801,6 +1860,12 @@ def parse_generic_transactions(file_path, filename):
     coverage_starts = []
     coverage_ends = []
 
+    date_columns = ("Date", "Ex Date", "Coverage Start", "Coverage End")
+    data_rows = [row for row in rows[header_idx + 1:] if _row_has_values(row)]
+    day_first, date_note = _generic_date_order(
+        _row_record(header, row).get(col) for row in data_rows for col in date_columns
+    )
+
     for row_idx, row in enumerate(rows[header_idx + 1:]):
         if not _row_has_values(row):
             continue
@@ -1809,10 +1874,10 @@ def parse_generic_transactions(file_path, filename):
         action = str(record.get("Type") or "").strip()
         action_key = re.sub(r"[^a-z0-9]+", " ", action.casefold()).strip()
         ticker = str(record.get("Ticker") or "").strip().upper()
-        date_str = _parse_date_str(record.get("Date"))
-        ex_date = _parse_date_str(record.get("Ex Date"))
-        coverage_start = _parse_date_str(record.get("Coverage Start"))
-        coverage_end = _parse_date_str(record.get("Coverage End"))
+        date_str = _generic_date_str(record.get("Date"), day_first)
+        ex_date = _generic_date_str(record.get("Ex Date"), day_first)
+        coverage_start = _generic_date_str(record.get("Coverage Start"), day_first)
+        coverage_end = _generic_date_str(record.get("Coverage End"), day_first)
         if coverage_start:
             coverage_starts.append(coverage_start)
         if coverage_end:
@@ -1957,6 +2022,8 @@ def parse_generic_transactions(file_path, filename):
         "splits": applied_splits,
         "source_format": "generic_transactions",
     }
+    if date_note:
+        result["date_note"] = date_note
     if coverage_starts and coverage_ends:
         result["distribution_coverage"] = {
             "start_date": min(coverage_starts),

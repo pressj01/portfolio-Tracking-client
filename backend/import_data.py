@@ -1,6 +1,6 @@
 import re
 import pandas as pd
-from datetime import date
+from datetime import date, datetime
 from config import get_connection
 from database import ensure_tables_exist
 import yahoo_gateway
@@ -699,7 +699,8 @@ UPLOAD_COL_MAP = {
     'ticker':                     ['ticker', 'symbol', 'stock', 'etf'],
     'description':                ['description', 'name', 'security name'],
     'classification_type':        ['type', 'classification', 'asset type'],
-    'quantity':                    ['shares', 'quantity', 'qty', 'units', 'amount'],
+    # Not 'amount': in the Generic Transactions template that column is dollars.
+    'quantity':                    ['shares', 'quantity', 'qty', 'units'],
     'price_paid':                  ['price paid', 'cost basis', 'avg cost', 'buy price', 'price_paid'],
     'current_price':               ['current price', 'market price', 'last price', 'current_price'],
     'purchase_value':              ['purchase value', 'cost value', 'purchase_value'],
@@ -735,7 +736,7 @@ UPLOAD_COL_MAP = {
 
 def _normalize_upload_columns(df):
     """Rename upload DataFrame columns to canonical SQL names using UPLOAD_COL_MAP."""
-    lower_map = {col.lower().strip(): col for col in df.columns}
+    lower_map = {str(col).lower().strip(): col for col in df.columns}
     rename = {}
     for canonical, aliases in UPLOAD_COL_MAP.items():
         for alias in aliases:
@@ -809,6 +810,115 @@ def _apply_category_assignments(cur, profile_id, category_assignments):
             apply_snowball_assignment(cur, profile_id, ticker, cat_name)
 
 
+def _parse_number(value):
+    """Read a number the way a person types it: 1,000 · $27.50 · (12.50) · 5%.
+
+    Excel writes formatted cells into a CSV as text, so a plain float() lost
+    the share count or cost of those rows. A percent becomes a fraction
+    (5% -> 0.05), matching the yield and gain columns the app computes.
+    Returns None for blanks and anything that is not a number.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return None if pd.isna(value) else float(value)
+    text = str(value).strip().replace("\u00a0", "").replace(" ", "")
+    if text in ("", "-", "--", "nan", "NaN", "None", "none"):
+        return None
+    negative = text.startswith("(") and text.endswith(")")
+    if negative:
+        text = text[1:-1]
+    if text.startswith("-"):
+        negative = not negative
+        text = text[1:]
+    text = text.replace("$", "").replace(",", "")
+    percent = text.endswith("%")
+    if percent:
+        text = text[:-1]
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    if percent:
+        number /= 100
+    return -number if negative else number
+
+
+def _date_text(value):
+    """A date cell as the MM/DD/YY text the holdings table stores.
+
+    Excel turns a typed date into a real date, which the database cannot
+    store as-is; text dates are kept as written, as before.
+    """
+    if value is None:
+        return None
+    if isinstance(value, (pd.Timestamp, datetime, date)):
+        return None if pd.isna(value) else value.strftime('%m/%d/%y')
+    text = str(value).strip()
+    return text or None
+
+
+def _sql_value(value):
+    """A value SQLite can store: blanks become NULL, dates become text."""
+    if value is None:
+        return None
+    if isinstance(value, (pd.Timestamp, datetime, date)):
+        return None if pd.isna(value) else value.isoformat()
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    if hasattr(value, "item"):  # numpy scalars
+        return value.item()
+    return value
+
+
+_TICKER_HEADERS = set(UPLOAD_COL_MAP['ticker'])
+_SHARES_HEADERS = set(UPLOAD_COL_MAP['quantity'])
+
+
+def _prepare_upload_frame(df):
+    """Find the header row, then rename columns to the app's names.
+
+    A title or account line above the header (common in exported sheets)
+    made pandas read the title as the header; the real header is looked for
+    in the first rows instead, the way the transaction importers do.
+    """
+    def _has_header(cells):
+        keys = {str(c).strip().lower() for c in cells}
+        return bool(keys & _TICKER_HEADERS) and bool(keys & _SHARES_HEADERS)
+
+    df = df.copy()
+    if not _has_header(df.columns):
+        for i in range(min(len(df), 20)):
+            cells = ["" if pd.isna(v) else v for v in df.iloc[i].tolist()]
+            if _has_header(cells):
+                header = [str(c).strip() if str(c).strip() else f"Unnamed {n}" for n, c in enumerate(cells)]
+                df = df.iloc[i + 1:].reset_index(drop=True)
+                df.columns = header
+                break
+    return _normalize_upload_columns(df)
+
+
+def _duplicate_ticker_error(tickers):
+    """A clear message for tickers listed more than once, or None."""
+    seen, repeats = set(), []
+    for t in tickers:
+        if t in seen and t not in repeats:
+            repeats.append(t)
+        seen.add(t)
+    if not repeats:
+        return None
+    names = ", ".join(repeats)
+    one = len(repeats) == 1
+    return (
+        f"{names} {'is' if one else 'are'} listed more than once. A portfolio holds one row per "
+        f"ticker, so combine the rows for {'it' if one else 'each'} into one (add the shares "
+        f"together) and import again. Nothing was imported."
+    )
+
+
 def import_from_upload(df, profile_id):
     """
     Import a user-uploaded DataFrame into all_account_info for the given profile.
@@ -818,7 +928,7 @@ def import_from_upload(df, profile_id):
     """
     from datetime import datetime as _dt, date as _date
 
-    df = _normalize_upload_columns(df.copy())
+    df = _prepare_upload_frame(df)
 
     if 'ticker' not in df.columns:
         raise ValueError("Upload file must have a 'Ticker' or 'Symbol' column.")
@@ -832,11 +942,14 @@ def import_from_upload(df, profile_id):
     df = df[df['ticker'].apply(lambda t: bool(_VALID_TICKER.match(t)))]
     # No slash in a stored ticker: BRK/B -> BRKB, BF/B -> BF-B (other spellings kept).
     df['ticker'] = df['ticker'].map(stored_symbol_for_ticker)
-    df['quantity'] = pd.to_numeric(df['quantity'], errors='coerce')
+    df['quantity'] = pd.to_numeric(df['quantity'].map(_parse_number), errors='coerce')
     df = df[df['quantity'].notna() & (df['quantity'] > 0)]
 
     if df.empty:
         raise ValueError("No valid ticker rows found in upload.")
+    repeated = _duplicate_ticker_error(df['ticker'].tolist())
+    if repeated:
+        raise ValueError(repeated)
 
     freq_map = {1: 'A', 2: 'SA', 4: 'Q', 12: 'M', 52: 'W'}
     tickers_list = df['ticker'].tolist()
@@ -966,13 +1079,7 @@ def import_from_upload(df, profile_id):
 
     def _fval(row, col):
         """Return a float from user-supplied column, or None."""
-        v = _val(row, col)
-        if v is None:
-            return None
-        try:
-            return float(v)
-        except (ValueError, TypeError):
-            return None
+        return _parse_number(_val(row, col))
 
     # Extract category assignments before building enriched rows. Blank cells are
     # meaningful when the category column exists: exported unallocated holdings
@@ -1005,7 +1112,7 @@ def import_from_upload(df, profile_id):
         # Ex-div date
         ex_div_raw = _val(row, 'ex_div_date')
         if ex_div_raw:
-            ex_div_date = str(ex_div_raw).strip()
+            ex_div_date = _date_text(ex_div_raw)
         else:
             ex_div_date = exdiv_map.get(t)
             if not ex_div_date:
@@ -1085,7 +1192,7 @@ def import_from_upload(df, profile_id):
             'div_frequency':              div_frequency,
             'reinvest':                   reinvest,
             'ex_div_date':                ex_div_date,
-            'div_pay_date':               _val(row, 'div_pay_date') or _estimate_div_pay_date(
+            'div_pay_date':               _date_text(_val(row, 'div_pay_date')) or _estimate_div_pay_date(
                 ex_div_date,
                 div_frequency,
                 ticker=t,
@@ -1119,97 +1226,102 @@ def import_from_upload(df, profile_id):
     insert_sql = f"INSERT INTO all_account_info ({', '.join(insert_cols)}) VALUES ({placeholders})"
 
     conn = get_connection()
-    ensure_tables_exist(conn)
-    cur = conn.cursor()
+    # A failed import must not leave its transaction open: the connection
+    # would keep the database's write lock and stall every later write.
+    try:
+        ensure_tables_exist(conn)
+        cur = conn.cursor()
 
-    # Check if data already exists for this profile (merge mode)
-    existing = cur.execute(
-        "SELECT ticker FROM all_account_info WHERE profile_id = ?", (profile_id,)
-    ).fetchall()
-    existing_tickers = {r[0] for r in existing}
+        # Check if data already exists for this profile (merge mode)
+        existing = cur.execute(
+            "SELECT ticker FROM all_account_info WHERE profile_id = ?", (profile_id,)
+        ).fetchall()
+        existing_tickers = {r[0] for r in existing}
 
-    if not existing_tickers:
-        # First import — full load
-        row_count = 0
-        for _, row in out.iterrows():
-            values = [None if pd.isna(v) else v for v in row.tolist()]
-            cur.execute(insert_sql, values)
-            row_count += 1
-        conn.commit()
-        msg = f"Imported {row_count} holdings for profile {profile_id}."
-    else:
-        # Merge mode — update existing, insert new
-        merge_fields = [
-            'quantity', 'price_paid', 'purchase_value', 'description',
-            'classification_type', 'div_frequency', 'reinvest', 'ex_div_date',
-            'div_pay_date', 'div', 'dividend_paid', 'estim_payment_per_year',
-            'approx_monthly_income', 'ytd_divs', 'total_divs_received',
-            'paid_for_itself', 'cash_not_reinvested', 'total_cash_reinvested',
-            'shares_bought_from_dividend', 'purchase_date',
-            'annual_yield_on_cost', 'current_annual_yield',
-            'current_price', 'current_value', 'gain_or_loss',
-            'gain_or_loss_percentage', 'percent_change',
-        ]
-        inserted = 0
-        updated = 0
-        for _, row in out.iterrows():
-            ticker = row.get('ticker')
-            if ticker in existing_tickers:
-                sets = []
-                vals = []
-                _numeric_merge = {
-                    'quantity', 'price_paid', 'purchase_value', 'div',
-                    'dividend_paid', 'estim_payment_per_year', 'approx_monthly_income',
-                    'ytd_divs', 'total_divs_received', 'paid_for_itself',
-                    'cash_not_reinvested', 'total_cash_reinvested',
-                    'shares_bought_from_dividend', 'annual_yield_on_cost',
-                    'current_annual_yield', 'current_price', 'current_value',
-                    'gain_or_loss', 'gain_or_loss_percentage', 'percent_change',
-                }
-                for field in merge_fields:
-                    if field in row.index:
-                        val = row[field]
-                        if pd.notna(val):
-                            sets.append(f"{field} = ?")
-                            vals.append(val)
-                        elif field in _numeric_merge:
-                            sets.append(f"{field} = ?")
-                            vals.append(0)
-                if sets:
-                    basis_sets, basis_vals = _basis_restatement(
-                        cur, ticker, profile_id,
-                        row.get('quantity'), row.get('price_paid'), row.get('purchase_value'),
-                        sheet_has_cost=ticker in cost_supplied,
-                    )
-                    sets.extend(basis_sets)
-                    vals.extend(basis_vals)
-                    sets.append("import_date = ?")
-                    vals.append(_date.today().isoformat())
-                    vals.extend([ticker, profile_id])
-                    cur.execute(
-                        f"UPDATE all_account_info SET {', '.join(sets)} WHERE ticker = ? AND profile_id = ?",
-                        vals,
-                    )
-                    updated += 1
-            else:
-                values = [None if pd.isna(v) else v for v in row.tolist()]
+        if not existing_tickers:
+            # First import — full load
+            row_count = 0
+            for _, row in out.iterrows():
+                values = [_sql_value(v) for v in row.tolist()]
                 cur.execute(insert_sql, values)
-                inserted += 1
+                row_count += 1
+            msg = f"Imported {row_count} holdings for profile {profile_id}."
+        else:
+            # Merge mode — update existing, insert new
+            merge_fields = [
+                'quantity', 'price_paid', 'purchase_value', 'description',
+                'classification_type', 'div_frequency', 'reinvest', 'ex_div_date',
+                'div_pay_date', 'div', 'dividend_paid', 'estim_payment_per_year',
+                'approx_monthly_income', 'ytd_divs', 'total_divs_received',
+                'paid_for_itself', 'cash_not_reinvested', 'total_cash_reinvested',
+                'shares_bought_from_dividend', 'purchase_date',
+                'annual_yield_on_cost', 'current_annual_yield',
+                'current_price', 'current_value', 'gain_or_loss',
+                'gain_or_loss_percentage', 'percent_change',
+            ]
+            inserted = 0
+            updated = 0
+            for _, row in out.iterrows():
+                ticker = row.get('ticker')
+                if ticker in existing_tickers:
+                    sets = []
+                    vals = []
+                    _numeric_merge = {
+                        'quantity', 'price_paid', 'purchase_value', 'div',
+                        'dividend_paid', 'estim_payment_per_year', 'approx_monthly_income',
+                        'ytd_divs', 'total_divs_received', 'paid_for_itself',
+                        'cash_not_reinvested', 'total_cash_reinvested',
+                        'shares_bought_from_dividend', 'annual_yield_on_cost',
+                        'current_annual_yield', 'current_price', 'current_value',
+                        'gain_or_loss', 'gain_or_loss_percentage', 'percent_change',
+                    }
+                    for field in merge_fields:
+                        if field in row.index:
+                            val = row[field]
+                            if pd.notna(val):
+                                sets.append(f"{field} = ?")
+                                vals.append(_sql_value(val))
+                            elif field in _numeric_merge:
+                                sets.append(f"{field} = ?")
+                                vals.append(0)
+                    if sets:
+                        basis_sets, basis_vals = _basis_restatement(
+                            cur, ticker, profile_id,
+                            row.get('quantity'), row.get('price_paid'), row.get('purchase_value'),
+                            sheet_has_cost=ticker in cost_supplied,
+                        )
+                        sets.extend(basis_sets)
+                        vals.extend(basis_vals)
+                        sets.append("import_date = ?")
+                        vals.append(_date.today().isoformat())
+                        vals.extend([ticker, profile_id])
+                        cur.execute(
+                            f"UPDATE all_account_info SET {', '.join(sets)} WHERE ticker = ? AND profile_id = ?",
+                            vals,
+                        )
+                        updated += 1
+                else:
+                    values = [_sql_value(v) for v in row.tolist()]
+                    cur.execute(insert_sql, values)
+                    inserted += 1
 
+            row_count = updated + inserted
+            parts = []
+            if updated:
+                parts.append(f"updated {updated} existing")
+            if inserted:
+                parts.append(f"added {inserted} new")
+            msg = f"Merge complete: {', '.join(parts)} holdings."
+
+        # ── Process category assignments from spreadsheet ─────────────────────
+        _apply_category_assignments(cur, profile_id, _category_assignments)
+        # One commit for holdings and categories: a failure keeps neither.
         conn.commit()
-        row_count = updated + inserted
-        parts = []
-        if updated:
-            parts.append(f"updated {updated} existing")
-        if inserted:
-            parts.append(f"added {inserted} new")
-        msg = f"Merge complete: {', '.join(parts)} holdings."
-
-    # ── Process category assignments from spreadsheet ─────────────────────
-    _apply_category_assignments(cur, profile_id, _category_assignments)
-    conn.commit()
-
-    conn.close()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
     return row_count, msg
 
 
@@ -1221,7 +1333,7 @@ def preview_upload(df, profile_id, conn):
     portfolio's current holdings. No market data is fetched.
     Returns {"rows": [...], "skipped": [...], "summary": {...}}.
     """
-    df = _normalize_upload_columns(df.copy())
+    df = _prepare_upload_frame(df)
     if 'ticker' not in df.columns:
         raise ValueError("Upload file must have a 'Ticker' or 'Symbol' column.")
     if 'quantity' not in df.columns:
@@ -1232,9 +1344,7 @@ def preview_upload(df, profile_id, conn):
             return ""
         return str(value).strip()
 
-    def _number(value):
-        number = pd.to_numeric(pd.Series([value]), errors='coerce').iloc[0]
-        return None if pd.isna(number) else float(number)
+    _number = _parse_number
 
     current = {}
     if profile_id is not None:

@@ -33,11 +33,22 @@ def _read_generic_positions_csv(path):
 
     Everything is read as text first so tickers such as NA, NAN or TRUE are
     not turned into blanks or booleans; a column whose every filled cell is a
-    number is then made numeric, as it would be from Excel.
+    plain number is then made numeric, as it would be from Excel. Rows are
+    read one by one, so a title line above the header (which has fewer
+    fields) does not stop the file from loading; the importer finds the
+    header row itself.
     """
-    df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
-    df.columns = [str(c).strip() for c in df.columns]
-    df = df.apply(lambda col: col.str.strip())
+    import csv
+
+    with open(path, "r", encoding="utf-8-sig", newline="") as fh:
+        rows = [[cell.strip() for cell in row] for row in csv.reader(fh)]
+    rows = [r for r in rows if any(r)]
+    if not rows:
+        return pd.DataFrame()
+    width = max(len(r) for r in rows)
+    rows = [r + [""] * (width - len(r)) for r in rows]
+    header = [h if h else f"Unnamed {i}" for i, h in enumerate(rows[0])]
+    df = pd.DataFrame(rows[1:], columns=header, dtype=object)
     df = df.replace("", None)
     for name in df.columns:
         filled = df[name].dropna()

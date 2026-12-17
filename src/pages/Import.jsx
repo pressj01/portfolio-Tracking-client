@@ -571,7 +571,7 @@ function GenericPositionsPreview({ preview }) {
             {counts && <div style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem', marginBottom: '0.5rem' }}>{counts}</div>}
             {s?.duplicates?.length > 0 && (
               <div className="alert alert-warning" style={{ margin: '0.5rem 0' }}>
-                Listed more than once: <strong>{s.duplicates.join(', ')}</strong>. Combine each ticker into one row before importing.
+                Listed more than once: <strong>{s.duplicates.join(', ')}</strong>. The import will stop until each ticker is on one row, so combine them (add the shares together) first.
               </div>
             )}
             {s && s.current_holdings > 0 && (
@@ -2817,6 +2817,11 @@ export default function Import() {
               {txnPreview.preserve_positions && txnPreview.preserve_positions_message && (
                 <div className="alert alert-info" style={{ marginBottom: '0.75rem' }}>
                   {txnPreview.preserve_positions_message}
+                </div>
+              )}
+              {txnPreview.date_note && (
+                <div className="alert alert-warning" style={{ marginBottom: '0.75rem' }}>
+                  {txnPreview.date_note}
                 </div>
               )}
               <div className="alert alert-info" style={{ marginBottom: '0.75rem' }}>
