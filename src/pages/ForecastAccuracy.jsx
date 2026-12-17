@@ -45,7 +45,7 @@ function Payments({ row, complete }) {
   const comparison = complete && paymentComparison(row)
   const dates = entries => entries.map(([date, cents]) => day(date) + ' · ' + cash(cents)).join(', ') || '—'
   return <div className="forecast-payments">
-    <strong>{row.ticker}{row.provider && ' · ' + row.provider}</strong>
+    <strong><span data-security="tickers">{row.ticker}</span>{row.provider && <span data-security="companies"> · {row.provider}</span>}</strong>
     {comparison && <span>{comparison}</span>}
     {row.inputs ? <span>Prior receipts &nbsp; {row.inputs.map(([month, cents]) =>
       month + ' · ' + cash(cents)).join(', ')}{!row.scheduled && ' · Average ' + cash(Math.round(row.estimate))}</span>
@@ -77,7 +77,7 @@ function Breakdown({ months, selected, providers }) {
         <tr>
           <td><button type="button" className="dist-ticker" aria-expanded={expanded === item.name}
             onClick={() => setExpanded(expanded === item.name ? null : item.name)}>
-            {expanded === item.name ? '▾ ' : '▸ '}{item.name}
+            {expanded === item.name ? '▾ ' : '▸ '}<span data-security={providers ? 'companies' : 'tickers'}>{item.name}</span>
           </button></td>
           <Amounts item={item} upcoming={selected.status === 'upcoming'} />
           <td>{item.count ? item.over + ' of ' + item.count : '—'}</td>

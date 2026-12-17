@@ -13,6 +13,7 @@ import CommandPalette from './components/CommandPalette'
 import HiddenPageBanner from './components/HiddenPageBanner'
 import PendingRequestsIndicator from './components/PendingRequestsIndicator'
 import DesktopNotifier from './components/DesktopNotifier'
+import { PrivacyMode, PrivacyToggle, usePrivacyAlertsMuted } from './components/PrivacyMode'
 import AdviceAcknowledgement from './components/AdviceAcknowledgement'
 import LicenseGate from './components/LicenseGate'
 import { NotFinancialAdviceBanner } from './components/NotFinancialAdviceNotice'
@@ -161,11 +162,12 @@ function AppHeader() {
 }
 
 function AppFrame() {
+  const alertsMuted = usePrivacyAlertsMuted()
   return (
     <TickerResearchProvider>
       <AppHeader />
       <PendingRequestsIndicator />
-      <DesktopNotifier />
+      {!alertsMuted && <DesktopNotifier />}
       <AdviceAcknowledgement />
       <HiddenPageBanner />
       <CommandPalette />
@@ -184,7 +186,7 @@ function App() {
     <MenuOrderProvider>
     <PlotlyThemeBridge />
     <Router>
-      <AppFrame />
+      <PrivacyMode><AppFrame /></PrivacyMode>
     </Router>
     </MenuOrderProvider>
     </MarketRefreshProvider>
@@ -291,6 +293,7 @@ function Nav() {
       </button>
       {menus.map(renderMenu)}
       <div className="nav-end">
+        <PrivacyToggle />
         <BasisModeSelector />
         <ProfileSelector />
       </div>

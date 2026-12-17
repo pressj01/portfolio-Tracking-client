@@ -300,7 +300,7 @@ function BrokerDestinationPicker({
                     >
                       <option value="">No matching account in this file</option>
                       {(accounts || []).map(account => (
-                        <option key={account.account_key} value={account.account_key}>
+                        <option data-private="" key={account.account_key} value={account.account_key}>
                           {account.account_label}
                           {account.summary
                             ? ` · ${multiAccountSummaryText(account.summary)}`
@@ -2692,7 +2692,7 @@ export default function Import() {
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                           <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-                            <div style={{ fontWeight: 600 }}>{account.account_label}</div>
+                            <div data-private="" style={{ fontWeight: 600 }}>{account.account_label}</div>
                             <div style={{ color: 'var(--text-dim-2)', fontSize: '0.85rem' }}>
                               {multiAccountSummaryText(summary)}
                             </div>
@@ -2745,7 +2745,7 @@ export default function Import() {
               </label>
               {txnPreview.account_name && (
                 <div className={txnAccountMismatch ? 'alert alert-error' : 'alert alert-info'} style={{ marginBottom: '0.75rem' }}>
-                  File account: <strong>{txnPreview.account_name}</strong> → importing into <strong>{currentProfileName}</strong>.
+                  File account: <strong data-private="">{txnPreview.account_name}</strong> → importing into <strong>{currentProfileName}</strong>.
                   {txnAccountMismatch && txnPreview.account_match?.message && (
                     <> {txnPreview.account_match.message}</>
                   )}

@@ -69,6 +69,7 @@ export default function DesktopNotifier() {
           const response = await profileFetch('/api/action-center', { signal: controller.signal })
           if (response.ok && !cancelled) {
             const data = await response.json()
+            if (cancelled || document.documentElement.matches('[data-privacy~="alerts"]')) return
             const state = readState()
             // Someone looking at the Action Center already sees what is new.
             const quiet = document.hasFocus() && window.location.hash.startsWith('#/action-center')

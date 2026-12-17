@@ -48,7 +48,8 @@ export function Glance({ label, value, tone }) {
   return (
     <span className="dash-glance-item">
       {label && <span className="dash-glance-label">{label}</span>}
-      <span className={tone ? `dash-glance-value is-${tone}` : 'dash-glance-value'}>{value}</span>
+      <span data-privacy-public={label === 'Sharpe' ? '' : undefined}
+        className={tone ? `dash-glance-value is-${tone}` : 'dash-glance-value'}>{value}</span>
     </span>
   )
 }

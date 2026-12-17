@@ -21,7 +21,7 @@ export function isBackendRequest(input) {
 
 // Wrap a fetch so each backend request counts as pending until it settles,
 // whether it succeeds, fails or is aborted.
-export function wrapFetchForPending(originalFetch) {
+export function wrapFetchForPending(originalFetch, onJson) {
   return function trackedFetch(input, init) {
     if (!isBackendRequest(input)) return originalFetch(input, init)
     pending += 1
@@ -41,15 +41,28 @@ export function wrapFetchForPending(originalFetch) {
       throw error
     }
     return Promise.resolve(result).then(
-      (response) => { settle(); return response },
+      (response) => {
+        settle()
+        // Observe only JSON the caller already reads, without cloning large
+        // responses or consuming downloads and streaming bodies.
+        if (onJson && response?.ok && typeof response.json === 'function') {
+          const read = response.json.bind(response)
+          response.json = async () => {
+            const data = await read()
+            try { onJson(data) } catch { /* A display observer must not break a request. */ }
+            return data
+          }
+        }
+        return response
+      },
       (error) => { settle(); throw error },
     )
   }
 }
 
-export function installPendingRequestTracking(target = globalThis) {
+export function installPendingRequestTracking(target = globalThis, onJson) {
   if (!target?.fetch || target.fetch.__pendingTracked) return
-  const tracked = wrapFetchForPending(target.fetch.bind(target))
+  const tracked = wrapFetchForPending(target.fetch.bind(target), onJson)
   tracked.__pendingTracked = true
   target.fetch = tracked
 }

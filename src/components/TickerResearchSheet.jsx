@@ -472,7 +472,7 @@ export default function TickerResearchSheet({ ticker, seed = null, onClose }) {
         <button ref={closeButtonRef} className="modal-close" type="button" onClick={onClose} aria-label="Close research sheet">&times;</button>
         <header className="trs-header">
           <p className="trs-kicker">{snapshot?.kind_label || 'Security'}</p>
-          <h2 id="ticker-research-title">{ticker} — {title}</h2>
+          <h2 id="ticker-research-title"><span data-security="tickers">{ticker}</span> — <span data-security={title === ticker ? 'tickers' : 'companies'}>{title}</span></h2>
           {holding ? (
             <div className="trs-position" aria-label="Position">
               <PositionChip label="Shares" value={Number(holding.quantity).toLocaleString()} />

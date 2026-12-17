@@ -5,6 +5,7 @@ import App from './App'
 import CurrencyProvider from './context/CurrencyContext'
 import AppErrorBoundary from './components/AppErrorBoundary'
 import { installPendingRequestTracking } from './utils/pendingRequests'
+import { rememberSecurities } from './utils/securityLabels'
 import { installBusyLabelSpinners } from './utils/busySpinners'
 
 // Use the same bundled Plotly version for imperative and React charts. The
@@ -13,7 +14,7 @@ window.Plotly = bundledPlotly
 
 // Spinners for every wait: one while any backend request is pending, and one
 // beside each busy label ("Saving...") wherever it appears, dialogs included.
-installPendingRequestTracking(window)
+installPendingRequestTracking(window, rememberSecurities)
 installBusyLabelSpinners(document.body)
 
 ReactDOM.createRoot(document.getElementById('root')).render(

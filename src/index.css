@@ -947,6 +947,48 @@ html { scroll-padding-top: var(--app-header-height); }
   background: var(--surface);
   border-bottom: 2px solid var(--border);
 }
+.privacy-controls { display: inline-flex; gap: 3px; }
+.privacy-controls .privacy-gear { font-size: 1.1rem; line-height: 1; }
+.privacy-settings {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  width: min(27rem, 90vw);
+  margin: auto;
+  padding: 1.4rem;
+  white-space: normal;
+}
+.privacy-settings::backdrop { background: #0009; }
+.privacy-settings h2 { margin: 0; font-size: 1.25rem; }
+.privacy-settings p { color: var(--text-dim); margin: 0.8rem 0; font-size: 0.9rem; }
+.privacy-settings label, .privacy-actions { display: flex; gap: 0.6rem; align-items: center; }
+.privacy-settings label { padding: 0.4rem 0; cursor: pointer; }
+.privacy-settings input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+.privacy-actions { margin-top: 1.2rem; flex-wrap: wrap; }
+.privacy-actions button:first-child { margin-right: auto; }
+.privacy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.privacy-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+/* Keep editable values intact and cover Plotly hover labels before paint. */
+html[data-privacy~="tickers"] input:is([data-security="tickers"], [placeholder*="ticker" i], [placeholder*="symbol" i]),
+html[data-privacy~="companies"] input:is([data-security="companies"], [placeholder*="company" i], [aria-controls="command-palette-results"]),
+html[data-privacy~="inputs"] :is(input:not([type]), input[type="text"], input[type="number"], input[type="file"], input[type="email"], textarea) {
+  -webkit-text-fill-color: transparent !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, #8883 4px 6px) !important;
+}
+html[data-privacy~="charts"] .js-plotly-plot :is(.hoverlayer, .modebar) {
+  visibility: hidden !important;
+}
 .nav-end {
   display: flex;
   align-items: center;

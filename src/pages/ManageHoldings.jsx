@@ -377,7 +377,7 @@ function AddEditModal({ holding, onSave, onCancel, isEdit, pf }) {
               <label>Ticker *</label>
               <div style={{ display: 'flex', gap: '0.4rem' }}>
                 <input
-                  value={form.ticker}
+                  data-security="tickers" value={form.ticker}
                   onChange={(e) => set('ticker', e.target.value.toUpperCase())}
                   onBlur={(e) => { if (!isEdit && e.target.value.trim()) lookupTicker(e.target.value) }}
                   required
@@ -404,7 +404,7 @@ function AddEditModal({ holding, onSave, onCancel, isEdit, pf }) {
             <div className="form-group">
               <label>Description</label>
               <input
-                value={form.description || ''}
+                data-security="companies" value={form.description || ''}
                 onChange={(e) => set('description', e.target.value)}
                 style={{ width: '100%' }}
               />
@@ -1322,7 +1322,7 @@ function TransactionModal({ ticker, onClose, onSaved, onOpeningLotRecorded, pf, 
                   <label>Ticker *</label>
                   <div style={{ display: 'flex', gap: '0.4rem' }}>
                     <input
-                      value={form.ticker}
+                      data-security="tickers" value={form.ticker}
                       onChange={(e) => setForm(prev => ({ ...prev, ticker: e.target.value.toUpperCase() }))}
                       onBlur={(e) => { if (e.target.value.trim()) lookupTicker(e.target.value) }}
                       required
@@ -1338,7 +1338,7 @@ function TransactionModal({ ticker, onClose, onSaved, onOpeningLotRecorded, pf, 
                 </div>
                 <div className="form-group">
                   <label>Description</label>
-                  <input value={form.description || ''} onChange={(e) => setForm(prev => ({ ...prev, description: e.target.value }))} style={{ width: '100%' }} />
+                  <input data-security="companies" value={form.description || ''} onChange={(e) => setForm(prev => ({ ...prev, description: e.target.value }))} style={{ width: '100%' }} />
                 </div>
                 <div className="form-group">
                   <label>Category</label>
@@ -3562,6 +3562,7 @@ export default function ManageHoldings() {
               </span>
               <a
                 href="#"
+                data-security="tickers"
                 onClick={(e) => { e.preventDefault(); openTickerResearch(h.ticker, { holding: h, closure: tickerClosureRisk[h.ticker] }) }}
                 style={{ color: 'var(--accent)', textDecoration: 'none', cursor: 'pointer' }}
                 title="Open ticker research sheet"
@@ -3574,7 +3575,7 @@ export default function ManageHoldings() {
           </td>
         )
       case 'description':
-        return <td>{h.description || '-'}</td>
+        return <td data-security="companies">{h.description || '-'}</td>
       case 'category':
         return <td>{h.category || '-'}</td>
       case 'subcategory': {

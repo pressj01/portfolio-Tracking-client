@@ -5,7 +5,8 @@ export function SummaryCard({ label, value, sub, note, color, className, title, 
   return (
     <div className={`summary-card ${className || ''}`} title={title} style={title ? { cursor: 'help' } : undefined}>
       <div className="summary-label">{label}{title && <span aria-hidden="true" style={{ marginLeft: 4, opacity: 0.8 }}>ⓘ</span>}</div>
-      <div className="summary-value" style={{ ...(color ? { color } : {}), ...(typeof value === 'string' || typeof value === 'number' ? { '--value-chars': String(value).length } : {}) }}>{value}</div>
+      <div className="summary-value" data-privacy-public={/ Ratio$|^Ulcer Index$/.test(label) ? '' : undefined}
+        style={{ ...(color ? { color } : {}), ...(typeof value === 'string' || typeof value === 'number' ? { '--value-chars': String(value).length } : {}) }}>{value}</div>
       {sub && <div className="summary-sub">{sub}</div>}
       {note && <div className="summary-sub">{note}</div>}
       {action && <div style={{ marginTop: '0.45rem' }}>{action}</div>}

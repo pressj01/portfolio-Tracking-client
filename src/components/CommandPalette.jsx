@@ -166,7 +166,7 @@ export default function CommandPalette() {
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => runItem(item)}
               >
-                <span className="command-palette-label">
+                <span className="command-palette-label" data-security={item.type === 'ticker' ? 'tickers' : undefined}>
                   {item.label}
                   {item.hidden && <span className="command-palette-hidden">Hidden</span>}
                 </span>
