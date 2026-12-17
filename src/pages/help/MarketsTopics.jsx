@@ -43,7 +43,8 @@ export function MarketSnapshotHelp() {
       <h2>Market Snapshot</h2>
       <p style={{ marginBottom: '1rem' }}>
         A quick look at how the market is doing today. Open <Link to="/market-snapshot">Markets → Market Snapshot</Link>,
-        or use the Markets panel on the Dashboard. It covers the major indexes, volatility, interest
+        or use the Markets panel on the Dashboard. It covers the major indexes, the S&amp;P 500, Nasdaq 100 and Russell 2000
+        futures, volatility, interest
         rates, the dollar, gold, silver, copper, oil, Bitcoin and the 11 S&amp;P 500 sectors.
       </p>
       <img src="./help-screenshots/dashboard/market-snapshot.png" alt="Market Snapshot page with the market status and refresh button, a Today summary line, and tiles for the major indexes, VIX, 10-year yield, dollar index, gold, silver, copper, crude oil, Bitcoin and the 11 sector funds, each with its price, change, intraday line and day range" style={img} />

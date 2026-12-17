@@ -25,6 +25,16 @@ def test_yield_change_is_in_basis_points():
     assert other["change_bp"] is None
 
 
+def test_index_futures_group_follows_the_indexes():
+    snap = ms.build_snapshot({"ES=F": quote(6850.0, 6800.0, state="PRE")}, {})
+    keys = [g["key"] for g in snap["groups"]]
+    assert keys.index("index_futures") == keys.index("indexes") + 1
+    futures = next(g for g in snap["groups"] if g["key"] == "index_futures")["items"]
+    assert [r["symbol"] for r in futures] == ["ES=F", "NQ=F", "RTY=F"]
+    assert futures[0]["kind"] == "future" and futures[0]["change_pct"] == 0.74
+    assert "NQ=F" in snap["missing"] and "ES=F" not in snap["missing"]
+
+
 def test_sector_summary_counts_and_ranks():
     quotes = {"XLK": quote(97.0, 100.0), "XLE": quote(101.0, 100.0), "XLU": quote(100.0, 100.0)}
     snap = ms.build_snapshot(quotes, {})
