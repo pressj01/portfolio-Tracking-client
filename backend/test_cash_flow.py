@@ -162,6 +162,16 @@ class CashFlowApiTest(unittest.TestCase):
         self.assertEqual(data["warnings"], [])
         self.assertIn(dict(name="ABC", kind="dividend", date=pay, cents=850, estimated=False), data["events"])
         self.assertTrue(any(e["estimated"] for e in data["events"]))
+        self.assertEqual(data["drip_events"], [])
+
+        def schedule(positions, *_):
+            return [dict(event, payment_income=positions[0]["quantity"])]
+
+        with patch.object(app_module, "_build_cal_events", side_effect=schedule):
+            stress = self.client.get("/api/cash-flow/calendar?profile_id=1&stress=1").get_json()
+        self.assertEqual(stress["events"], data["events"])
+        self.assertIn(dict(name="ABC", kind="dividend", date=pay, cents=1700, estimated=False),
+                      stress["drip_events"])
 
     def test_summary_reports_essential_only_totals_and_outlook(self):
         self._add(name="Rent", amount=1000, essential=True)

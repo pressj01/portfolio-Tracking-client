@@ -13,6 +13,15 @@
 .cfc .cfc-check { display: flex; align-items: center; gap: .45rem; }
 .cfc .cfc-check-wrap { display: grid; gap: .4rem; margin-right: auto; align-self: center; }
 .cfc .cfc-controls small { font-size: .75rem; opacity: .85; }
+.cfc .cfc-stress { padding: 1.1rem; margin: 1rem 0; }
+.cfc .cfc-stress .cfc-row { justify-content: flex-start; align-items: flex-end; gap: 1rem; }
+.cfc-stress .cfc-check { padding-bottom: .5rem; }
+.cfc-stress select { padding: .48rem; background: var(--surface-inset); color: var(--text); border: 1px solid var(--border); border-radius: 5px; font: inherit; }
+.cfc-market { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 1rem; }
+.cfc-months { border-collapse: collapse; width: 100%; font-size: .88rem; white-space: nowrap; }
+.cfc-months th, .cfc-months td { text-align: right; padding: .65rem; border-bottom: 1px solid var(--border); }
+.cfc-months tr > :first-child { text-align: left; }
+.cfc-months thead { background: var(--surface); color: var(--text-dim); }
 .cfc .cfc-lede { color: var(--text); font-size: .95rem; margin: .35rem 0 .15rem; }
 .cfc .cfc-eyebrow { display: block; text-transform: uppercase; letter-spacing: .06em; font-size: .7rem; }
 .cfc .cfc-link { background: none; border: 0; padding: 0; color: var(--accent-bright); font: inherit; cursor: pointer; text-decoration: underline; }

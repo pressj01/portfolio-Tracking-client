@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { convertMoneyValue, formatMoney } from '../utils/money'
 import { forecast, shiftDay } from '../utils/cashCalendar'
+import { extraBills, stressEvents } from '../utils/incomeStress'
+import { RunwaySummary, StressControls } from '../components/IncomeStress'
 import './CashFlowCalendar.css'
 
 const money = (cents, signed = false) => formatMoney(cents / 100, { convert: false, signed })
@@ -92,8 +94,7 @@ function CalendarHelp({ data, start, opening, minimum, days, closing, lowest, be
             bill whose Pay by date has passed lands on the first forecast day. Bills marked paid are left out.</li>
           <li><strong>Scheduled income</strong>: other income from the same plan, after its tax and deductions.</li>
           <li><strong>Dividends</strong>: cash payments from the <NavLink to="/div-calendar">Dividend Calendar</NavLink>,
-            placed on their pay date, with {data.tax}% taken off for taxes. Reinvested (DRIP) payments are left out
-            because they never reach your cash.</li>
+            placed on their pay date, with {data.tax}% taken off for taxes. Reinvested payments are excluded unless you pause reinvestment in the stress test.</li>
           <li><strong>Estimates</strong>: {estimated} of the {items.length} items in this forecast use a projected date or
             amount. Untick <em>Include estimated dividends</em> to plan on confirmed payments only.</li>
         </ul>
@@ -113,21 +114,34 @@ function CalendarHelp({ data, start, opening, minimum, days, closing, lowest, be
   </section>
 }
 
-function Calendar({ data, currency, storageKey, helpOpen, setHelpOpen }) {
+function Calendar({ data, currency, storageKey, helpOpen, setHelpOpen, stress, market }) {
   const { start, end } = data
+  const defaults = { cut: 0, ticker: '', pause: false, date: start, amount: '', recurring: false, market: null }
+  const [scenario, setScenario] = useState({ ...defaults, market })
+  const [resetKey, setResetKey] = useState(0)
   const [cash, setCash] = useState(() => convertMoneyValue(data.cash).toFixed(2))
   const [minimum, setMinimum] = useState(() => localStorage.getItem(storageKey) || '0')
   const [estimates, setEstimates] = useState(true)
   const [delays, setDelays] = useState({})
   const [expenses, setExpenses] = useState([])
-  const events = data.events.map((event, id) => ({
+  const original = data.events.map((event, id) => ({
     ...event, id, cents: Math.round(convertMoneyValue(event.cents)),
   }))
+  const drip = (data.drip_events || []).map((event, i) => ({
+    ...event, id: 'drip-' + i, drip: true, cents: Math.round(convertMoneyValue(event.cents)),
+  }))
+  const tickers = [...new Set([...original, ...drip].filter(e => e.kind === 'dividend').map(e => e.name))].sort()
+  const events = stress ? stressEvents(original, drip, scenario) : original
+  const extra = extraBills(start, end, scenario.date, cents(scenario.amount), scenario.recurring)
   const opening = cents(cash)
   const floor = cents(minimum)
-  const { days, lowest, closing, below } = forecast({
-    start, end, events, opening, minimum: floor, estimates, delays, expenses,
+  const base = stress && forecast({
+    start, end, events: original, opening, minimum: floor, estimates, delays: {}, expenses: [],
   })
+  const stressed = forecast({
+    start, end, events, opening, minimum: floor, estimates, delays, expenses: [...expenses, ...extra],
+  })
+  const { days, lowest, closing, below } = stressed
   const [selected, select] = useState(() => below[0]?.date || days.find(day => day.items.length)?.date || start)
   const current = days.find(day => day.date === selected)
   const visible = days.filter(day => day.date.slice(0, 7) === selected.slice(0, 7))
@@ -172,6 +186,8 @@ function Calendar({ data, currency, storageKey, helpOpen, setHelpOpen }) {
         setDelays({})
         setExpenses([])
         setEstimates(true)
+        setScenario(defaults)
+        setResetKey(k => k + 1)
       }}>Reset scenario</button>
     </div>
     <p>Starting cash comes from your recorded cash of {formatMoney(data.cash)}
@@ -182,6 +198,10 @@ function Calendar({ data, currency, storageKey, helpOpen, setHelpOpen }) {
       balance is saved, on this device; other changes here are temporary.</p>
     {data.warnings.map((warning, i) => <p role="alert" key={i}>{warning}</p>)}
     {!events.length && <p>No scheduled cash flows in these 90 days. <NavLink to="/cash-flow">Set up bills and income</NavLink></p>}
+    {stress && <>
+      <StressControls key={resetKey} {...{ scenario, setScenario, tickers, start, end, currency }} dripCount={drip.length} />
+      <RunwaySummary base={base} stressed={stressed} opening={opening} minimum={floor} select={select} />
+    </>}
     <div className="cfc-stats" aria-live="polite">
       <div>Closing balance<strong>{money(closing)}</strong>On {fullDate(end)}
         <em>Cash left after every bill and deposit in the forecast</em></div>
@@ -263,9 +283,11 @@ function Calendar({ data, currency, storageKey, helpOpen, setHelpOpen }) {
           <small>{item.kind === 'dividend' ? (item.estimated
             ? `Estimated dividend, after ${data.tax}% tax · date or amount is projected`
             : `Confirmed dividend, after ${data.tax}% tax`)
-            : item.kind === 'scenario' ? 'What-if expense (not saved)'
+            : item.kind === 'scenario' || item.kind === 'stress' ? 'What-if expense (not saved)'
               : item.kind === 'expense' ? `Bill · paid on its Pay by date · due ${fullDate(item.due_date || item.date)}`
                 : 'Scheduled income, after tax and deductions'}</small>
+          {item.drip && <small>Reinvestment paused</small>}
+          {item.original != null && item.original !== item.cents && <small>Before payout changes {money(item.original)}</small>}
           {item.cents > 0 && <label className="cfc-row" title="What-if: move this payment to a later date to see what a late payment does">
             Delay until (what-if)
             <input type="date" min={shiftDay(item.date, 1)} value={delays[item.id] || ''}
@@ -294,13 +316,13 @@ function Calendar({ data, currency, storageKey, helpOpen, setHelpOpen }) {
       </aside>
     </div>
     <p>Bills and income come from your &ldquo;{data.plan}&rdquo; plan. Unpaid bills leave cash on their Pay by date;
-      other income uses its scheduled amount after tax. Dividends use pay dates, leave out reinvested (DRIP) payments
+      other income uses its scheduled amount after tax. Dividends use pay dates, {scenario.pause ? 'include paused DRIP payments' : 'exclude reinvested payments'}
       and deduct {data.tax}% for taxes. <b>~</b> marks a projected date or amount.{' '}
       {!helpOpen && <button className="cfc-link" onClick={() => setHelpOpen(true)}>How are these numbers calculated?</button>}</p>
   </>
 }
 
-function LoadCalendar({ scope }) {
+function LoadCalendar({ scope, stress, market }) {
   const request = useProfileFetch()
   const { displayCurrency, usdToCadRate } = useCurrency()
   const [data, setData] = useState(null)
@@ -314,21 +336,22 @@ function LoadCalendar({ scope }) {
   }
   useEffect(() => {
     const controller = new AbortController()
-    request('/api/cash-flow/calendar', { signal: controller.signal }).then(async response => {
+    request('/api/cash-flow/calendar' + (stress ? '?stress=1' : ''), { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error('Could not load cash flows. Check that the backend is up to date.')
       const result = await response.json()
       if (!controller.signal.aborted) setData(result)
     }).catch(err => { if (!controller.signal.aborted) setError(err.message) })
     return () => controller.abort()
-  }, [request, revision])
+  }, [request, revision, stress])
   return <div className="page cfc">
     <header className="cfc-row">
-      <div><h1>Cash Flow Calendar</h1>
+      <div><h1>{stress ? 'Income Stress Test & Cash Runway' : 'Cash Flow Calendar'}</h1>
         <p className="cfc-lede">See your cash balance day by day, so you know whether there is enough on hand when each bill is due.</p>
         {data && <p>{fullDate(data.start)} – {fullDate(data.end)} · 90-day forecast</p>}</div>
       <button className="btn" aria-expanded={helpOpen} disabled={!data}
         onClick={() => setHelpOpen(!helpOpen)}>{helpOpen ? 'Hide help' : '? How this works'}</button>
       <NavLink to="/cash-flow">Bills &amp; income</NavLink>
+      {stress ? <Link to="/cash-flow-calendar">Regular calendar</Link> : <Link to="/income-stress">Test cash runway</Link>}
       <NavLink to="/div-calendar">Dividend Calendar</NavLink>
       <button className="btn" disabled={!data && !error} onClick={() => {
         setData(null)
@@ -338,13 +361,18 @@ function LoadCalendar({ scope }) {
     </header>
     {error ? <p role="alert">{error}</p> : data ?
       <Calendar data={data} currency={displayCurrency} key={displayCurrency + usdToCadRate}
+        stress={stress} market={revision === 0 ? market : null}
         storageKey={['cashCalendar.minimum', scope, displayCurrency].join('.')}
         helpOpen={helpOpen} setHelpOpen={setHelpOpen} />
       : <p role="status">Loading bills, income and dividend schedules…</p>}
   </div>
 }
 
-export default function CashFlowCalendar() {
+export default function CashFlowCalendar({ stress = false }) {
   const { profileQueryString } = useProfile()
-  return <LoadCalendar scope={profileQueryString} key={profileQueryString} />
+  const location = useLocation()
+  const transfer = location.pathname === '/cash-flow-calendar' && location.state?.incomeStress
+  const market = transfer?.scope === profileQueryString ? transfer.market : null
+  return <LoadCalendar scope={profileQueryString} key={profileQueryString + location.key}
+    stress={stress || Boolean(market)} market={market} />
 }

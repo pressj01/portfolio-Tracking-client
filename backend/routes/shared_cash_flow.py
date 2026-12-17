@@ -1203,11 +1203,14 @@ def cash_flow_calendar():
         snapshot = _cash_snapshot_summary(cash_rows)
         drift = _app._cash_drift_by_profile(conn, ids)
         holdings = _app._dividend_calendar_holdings_for_view(conn, aggregate, profiles, cash_only=True)
+        drip = (_app._dividend_calendar_holdings_for_view(conn, aggregate, profiles, drip_only=True)
+                if request.args.get("stress") == "1" else [])
     finally:
         conn.close()
 
     tax = settings["portfolio_tax_pct"]
-    try:
+
+    def project(holdings, target):
         schedule = _app._build_cal_events(holdings, aggregate, profiles) if holdings else []
         for month in series:
             if not start[:7] <= month["month"] <= end[:7]:
@@ -1222,18 +1225,28 @@ def cash_flow_calendar():
                 net = Decimal(str(income or 0)) * (100 - Decimal(str(tax)))
                 cents = int(net.to_integral_value(rounding=ROUND_HALF_UP))
                 if cents > 0:
-                    events.append(dict(
+                    target.append(dict(
                         date=day, name=row["ticker"], kind="dividend", cents=cents,
                         estimated=bool(row.get("calendar_estimated") or row.get("amount_estimated", True)
                                        or row.get("pay_estimated")),
                     ))
+    try:
+        project(holdings, events)
     except Exception:
         _app.app.logger.exception("Could not finish cash calendar dividend forecast")
         warnings.append("Some dividend projections are unavailable. Refresh to retry.")
+    drip_events = []
+    if drip:
+        try:
+            project(drip, drip_events)
+        except Exception:
+            drip_events.clear()
+            _app.app.logger.exception("Could not project reinvested payments")
+            warnings.append("Reinvested payments are unavailable. Refresh before testing a pause.")
     events.sort(key=lambda event: (event["date"], event["name"]))
     return jsonify(start=start, end=end, cash=round(cash, 2), cash_as_of=snapshot["as_of"],
                    cash_since=round(sum(d["amount"] for d in drift.values()), 2),
-                   plan=plan["name"], tax=tax, events=events, warnings=warnings)
+                   plan=plan["name"], tax=tax, events=events, drip_events=drip_events, warnings=warnings)
 
 
 @_route("/api/cash-flow/summary", methods=["GET"])

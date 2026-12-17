@@ -2463,6 +2463,9 @@ export function CashFlowCalendarHelp() {
   return (
     <div>
       <h2>Cash Flow Calendar</h2>
+      <h3 style={heading}>Income Stress Test &amp; Cash Runway</h3>
+      <p>Choose Test cash runway on the calendar or open it from Portfolio. Adjust a payout for one ticker or all distributions, suspend payments, pause reinvestment, add expenses or model a market decline. To use historical assumptions, run a scenario in Diversification → Stress Test and choose Send last run to Cash Flow Calendar.</p>
+      <p>Runway counts complete days before the first negative closing balance. 90+ means cash stayed nonnegative throughout the forecast. Your minimum can be higher than zero. Extra cash needed is the amount that would keep every closing balance, including today’s, at or above that minimum. Monthly totals cover only dates inside the forecast. Reset scenario clears temporary changes.</p>
       <p style={{ marginBottom: '1rem' }}>
         <strong>Will I have cash available when a bill is due?</strong> The calendar starts from today&apos;s
         closing cash and plays the next 90 days forward, one day at a time, adding every deposit and subtracting

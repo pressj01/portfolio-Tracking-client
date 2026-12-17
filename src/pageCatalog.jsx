@@ -146,6 +146,7 @@ export const PAGE_GROUPS = [
       { path: '/retirement-readiness', label: 'Retirement Readiness', element: <RetirementReadiness /> },
       { path: '/cash-flow', label: 'Cash Flow & Sustainability', element: <CashFlowSustainability /> },
       { path: '/cash-flow-calendar', label: 'Cash Flow Calendar', element: <CashFlowCalendar /> },
+      { path: '/income-stress', label: 'Income Stress Test & Cash Runway', element: <CashFlowCalendar stress /> },
       { path: '/dividends', label: 'Dividends', element: <DividendAnalysis /> },
       { path: '/distributions', label: 'Distributions', element: <Distributions /> },
       { path: '/dividend-ledger', label: 'Daily, Weekly & Monthly Payments', element: <DividendLedger /> },

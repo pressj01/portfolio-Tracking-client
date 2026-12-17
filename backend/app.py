@@ -16360,7 +16360,7 @@ def _yf_div_pay_date(ticker):
         return None
 
 
-def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cash_only=False):
+def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cash_only=False, drip_only=False):
     """Return current holdings and actual payment history for the active view.
 
     The holding universe and the transaction history intentionally share the
@@ -16379,7 +16379,11 @@ def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cas
     placeholders = ",".join("?" * len(ids))
     # Filter before grouping so a ticker can pay cash in one account and
     # reinvest in another. The normal Dividend Calendar includes both.
+    if cash_only and drip_only:
+        raise ValueError("Choose either cash or reinvested payments")
     cash_filter = "AND COALESCE(UPPER(TRIM(reinvest)), 'N') <> 'Y'" if cash_only else ""
+    if drip_only:
+        cash_filter = "AND UPPER(TRIM(reinvest)) = 'Y'"
     rows = conn.execute(
         f"""SELECT profile_id, ticker, description, ex_div_date, div_pay_date,
                    div, div_frequency, div_frequency_locked, div_manual_until,

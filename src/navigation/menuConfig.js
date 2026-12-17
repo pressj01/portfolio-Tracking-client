@@ -44,6 +44,7 @@ export const NAVIGATION_ITEMS = [
     link('retirement-readiness', 'Retirement Readiness', '/retirement-readiness'),
     link('cash-flow', 'Cash Flow & Sustainability', '/cash-flow'),
     link('cash-flow-calendar', 'Cash Flow Calendar', '/cash-flow-calendar'),
+    link('income-stress', 'Income Stress Test & Cash Runway', '/income-stress'),
     link('dividends', 'Dividends', '/dividends'),
     link('distributions', 'Distributions', '/distributions'),
     link('dividend-ledger', 'Daily, Weekly & Monthly Payments', '/dividend-ledger'),

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { marketImpact } from '../utils/incomeStress'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { formatMoney } from '../utils/money'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
@@ -63,7 +65,8 @@ const signedPct = v => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFi
 
 export default function StressTest() {
   const pf = useProfileFetch()
-  const { selection } = useProfile()
+  const { selection, profileQueryString } = useProfile()
+  const pending = useRef(null)
   const [scenario, setScenario] = useState('gfc')
   const [scenarios, setScenarios] = useState([])
   const [assumptions, setAssumptions] = useState(null)
@@ -72,25 +75,33 @@ export default function StressTest() {
   const [error, setError] = useState(null)
 
   const run = useCallback((id, values) => {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
     setLoading(true)
     setError(null)
     pf('/api/stress-test', {
+      signal: controller.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ scenario: id, assumptions: values || undefined }),
     })
       .then(r => r.json())
       .then(d => {
+        if (controller.signal.aborted) return
         if (d.scenarios) setScenarios(d.scenarios)
         if (d.error) { setError(d.error); return }
-        setResult(d)
+        setResult({ ...d, scope: profileQueryString })
         if (d.assumptions) setAssumptions(d.assumptions)
       })
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false))
-  }, [pf])
+      .catch(e => { if (!controller.signal.aborted) setError(e.message) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+  }, [pf, profileQueryString])
 
-  useEffect(() => { run(scenario) }, [run, selection?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    run(scenario)
+    return () => pending.current?.abort()
+  }, [run, selection?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = id => { setScenario(id); setAssumptions(null); run(id) }
   const { sorted: holdingRows, sort, onSort } = useTableSort(result?.holdings, COLUMNS)
@@ -140,8 +151,12 @@ export default function StressTest() {
       {error && <p style={{ color: 'var(--neg-2)' }}>{error}</p>}
       {!loading && result?.message && <p style={{ color: 'var(--text-muted)' }}>{result.message}</p>}
 
-      {result && t && (
+      {result && t && result.scope === profileQueryString && (
         <div style={{ opacity: loading ? 0.5 : 1 }}>
+          {!loading && !error && <Link className="btn btn-primary" to="/cash-flow-calendar"
+            state={{ incomeStress: { scope: result.scope, market: marketImpact(result) } }}>
+            Send last run to Cash Flow Calendar →
+          </Link>}
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', margin: '0.75rem 0' }}>
             <div className="card" style={{ flex: 1, minWidth: 200, padding: '0.6rem 0.8rem' }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-dim-2)' }}>S&amp;P 500 move</div>
