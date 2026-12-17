@@ -52,6 +52,10 @@ import {
   computeRsi,
   smaOverlayTraces,
   tradingSessionRangeBreaks,
+  barTimeMs,
+  formatBarTime,
+  intradayAxisTicks,
+  medianBarMs,
 } from '../utils/chartIndicators'
 import {
   DEFAULT_PERCENT_LEVEL_KEYS,
@@ -3245,9 +3249,8 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
     const paneHeightPx = (chartHeight - PLOT_MARGIN.t - PLOT_MARGIN.b) * (domains[0][1] - domains[0][0])
     const plotWidthPx = Math.max(200, (techPlotWidth || 1000) - leftMarginPx - rightMarginPx)
     // Leave about 2.5% of the plot clear unless the user chose a bar count.
-    // Intraday charts already reserve a full day at the right edge.
     const intraday = (dates[0] || '').length > 10
-    const rightBars = xExpandNum || (intraday ? 1 : Math.ceil(dates.length / 40))
+    const rightBars = xExpandNum || Math.ceil(dates.length / 40)
     const barPx = plotWidthPx / (dates.length + 1.5 + rightBars)
     const axisUnit = (price) => (chartScale === 'log' ? Math.log10(price) : toAxisY(price))
     const axisUnitsPerPx = () => {
@@ -3392,17 +3395,21 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
     const sessionRangeBreaks = tradingSessionRangeBreaks(dates)
     const lastDate = dates[dates.length - 1]
     let xRange = undefined
-    if (lastDate && dates.length > 1) {
+    if (lastDate && dates.length > 1 && intraday) {
+      // Pad by the bars' own spacing (not a day), in exchange time as the bars are drawn.
+      const barMs = medianBarMs(dates) || 60000
+      xRange = [
+        formatBarTime(barTimeMs(dates[0]) - barMs * 1.5),
+        formatBarTime(barTimeMs(lastDate) + barMs * rightBars),
+      ]
+    } else if (lastDate && dates.length > 1) {
       const d1 = new Date(dates[Math.max(0, dates.length - 2)])
       const d2 = new Date(lastDate)
       const barMs = Math.max(d2 - d1, 86400000) // at least 1 day
-      const fmtX = (ms) => {
-        const iso = new Date(ms).toISOString()
-        return intraday ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10)
-      }
+      const fmtX = (ms) => new Date(ms).toISOString().slice(0, 10)
       const leftMs = new Date(dates[0]).getTime() - barMs * 1.5
       let rightMs = d2.getTime() + barMs * rightBars
-      if (!xExpandNum && !intraday && sessionRangeBreaks.length) {
+      if (!xExpandNum && sessionRangeBreaks.length) {
         // Count visible weekdays even when the last two candles straddle a weekend.
         const end = new Date(d2)
         for (let remaining = rightBars; remaining > 0;) {
@@ -3414,9 +3421,11 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       xRange = [fmtX(leftMs), fmtX(rightMs)]
     }
 
-    // Build TOS-style x-axis ticks: month labels + spaced day numbers
-    const xTickVals = []
-    const xTickTexts = []
+    // Build TOS-style x-axis ticks: month labels + spaced day numbers; intraday
+    // bars get the date at each new day and times between.
+    const intradayTicks = intraday ? intradayAxisTicks(dates, Math.max(4, Math.floor(plotWidthPx / 70))) : null
+    const xTickVals = intradayTicks ? intradayTicks.vals : []
+    const xTickTexts = intradayTicks ? intradayTicks.texts : []
     const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
     let prevMonth = null
     // Show day numbers spaced every N bars so they don't crowd
@@ -3428,7 +3437,7 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       if (i > 0 && mo !== new Date(dates[i - 1]).getMonth()) monthBoundaries.add(i)
     }
     const buf = Math.max(3, dayStep) // buffer zone around month labels
-    for (let i = 0; i < dates.length; i++) {
+    for (let i = 0; i < dates.length && !intradayTicks; i++) {
       const d = new Date(dates[i])
       const mo = d.getMonth()
       const day = d.getDate()
@@ -3465,7 +3474,7 @@ export default function ETFScreen({ embedded = false, request = null } = {}) {
       template: 'plotly_dark', paper_bgcolor: '#1e1e2f', plot_bgcolor: '#1e1e2f',
       font: { color: '#e0e0e0', size: 12 }, margin: { ...PLOT_MARGIN },
       height: chartHeight,
-      xaxis: { rangeslider: { visible: false }, type: 'date', rangebreaks: sessionRangeBreaks, gridcolor: '#333', hoverformat: '%a %b %d, %Y', tickvals: xTickVals, ticktext: xTickTexts, tickfont: { size: 9, color: '#aaa' }, tickangle: 0, showspikes: true, spikemode: 'across', spikethickness: 1, spikecolor: '#888', spikedash: 'dot', ...(xRange ? { range: xRange } : {}) },
+      xaxis: { rangeslider: { visible: false }, type: 'date', rangebreaks: sessionRangeBreaks, gridcolor: '#333', hoverformat: intraday ? '%a %b %d, %H:%M' : '%a %b %d, %Y', tickvals: xTickVals, ticktext: xTickTexts, tickfont: { size: 9, color: '#aaa' }, tickangle: 0, showspikes: true, spikemode: 'across', spikethickness: 1, spikecolor: '#888', spikedash: 'dot', ...(xRange ? { range: xRange } : {}) },
       yaxis: {
         title: isPct ? 'Change (%)' : 'Price',
         domain: domains[0], gridcolor: '#333',

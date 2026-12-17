@@ -126,6 +126,7 @@ export function computeRsi(records, params = {}) {
  * monthly series are left alone — their wider cadence is intentional.
  */
 export function tradingSessionRangeBreaks(dates) {
+  if (isIntradaySeries(dates)) return intradayGapRangeBreaks(dates)
   const gapDays = dates.slice(1)
     .map((date, index) => (new Date(date) - new Date(dates[index])) / 86400000)
     .filter(gap => Number.isFinite(gap) && gap > 0)
@@ -150,4 +151,102 @@ export function tradingSessionRangeBreaks(dates) {
     if (missingWeekdays.length) breaks.push({ values: missingWeekdays, dvalue: 86400000 })
   }
   return breaks
+}
+
+// ── Intraday bars ───────────────────────────────────────────────────────────
+// Intraday bar dates are exchange-local "YYYY-MM-DD HH:MM" strings with no
+// time zone, and Plotly draws them as given. They are read and written here as
+// if they were UTC so the arithmetic never shifts them by the viewer's offset.
+
+/** True for "YYYY-MM-DD HH:MM" bars, false for daily "YYYY-MM-DD" ones. */
+export function isIntradaySeries(dates) {
+  return String(dates?.[0] ?? '').length > 10
+}
+
+/** Milliseconds for an exchange-local bar date, read as UTC. */
+export function barTimeMs(date) {
+  const s = String(date ?? '')
+  return Date.parse(`${s.slice(0, 10)}T${s.length > 10 ? s.slice(11, 19).padEnd(8, ':00') : '00:00:00'}Z`)
+}
+
+/** The inverse of barTimeMs: "YYYY-MM-DD HH:MM", with seconds when there are any. */
+export function formatBarTime(ms) {
+  const iso = new Date(ms).toISOString()
+  return iso.slice(17, 19) === '00' ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 19).replace('T', ' ')
+}
+
+/** The usual spacing of the bars in ms (the median gap), or null. */
+export function medianBarMs(dates) {
+  const gaps = []
+  for (let i = 1; i < dates.length; i += 1) {
+    const gap = barTimeMs(dates[i]) - barTimeMs(dates[i - 1])
+    if (Number.isFinite(gap) && gap > 0) gaps.push(gap)
+  }
+  if (!gaps.length) return null
+  gaps.sort((a, b) => a - b)
+  return gaps[Math.floor(gaps.length / 2)]
+}
+
+/**
+ * Plotly rangebreaks that close each time the market was shut between two
+ * intraday bars (nights, weekends, holidays and the futures' daily halt), so the
+ * bars sit side by side. Read from the bars themselves rather than fixed hours:
+ * futures trade nearly around the clock, Sunday evenings included, and a fixed
+ * 4 pm to 9:30 am or weekend break would hide real bars. A few missing minutes
+ * in quiet trading are left as they are.
+ */
+export function intradayGapRangeBreaks(dates) {
+  const barMs = medianBarMs(dates)
+  if (!barMs) return []
+  const minGap = Math.max(barMs * 1.5, 30 * 60000)
+  const breaks = []
+  for (let i = 1; i < dates.length; i += 1) {
+    const prev = barTimeMs(dates[i - 1])
+    const next = barTimeMs(dates[i])
+    if (!(next - prev > minGap)) continue
+    // Keep half a bar either side so neither candle at the gap is clipped.
+    breaks.push({ values: [formatBarTime(prev + barMs / 2)], dvalue: next - prev - barMs })
+  }
+  return breaks
+}
+
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const TICK_STEPS_MIN = [5, 10, 15, 30, 60, 120, 180, 240, 360, 720, 1440]
+
+/**
+ * X-axis ticks for intraday bars: the date ("Dec 17") on the first bar of each
+ * day and times ("10:30") between, at the finest whole step (5 minutes to a
+ * day) that keeps to `maxTicks`. A tick goes on the first bar of each step, so
+ * bars that start on the half hour (9:30, 10:30) still get labels.
+ */
+export function intradayAxisTicks(dates, maxTicks = 12) {
+  const barMin = (medianBarMs(dates) || 60000) / 60000
+  const build = (step) => {
+    const vals = []
+    const texts = []
+    let prevDay = null
+    let prevBucket = null
+    dates.forEach((date) => {
+      const day = String(date).slice(0, 10)
+      const hh = Number(String(date).slice(11, 13))
+      const mm = Number(String(date).slice(14, 16))
+      const bucket = Math.floor((hh * 60 + mm) / step)
+      if (day !== prevDay) {
+        vals.push(date)
+        texts.push(`${MONTH_ABBR[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}`)
+      } else if (bucket !== prevBucket && step < 1440) {
+        vals.push(date)
+        texts.push(String(date).slice(11, 16))
+      }
+      prevDay = day
+      prevBucket = bucket
+    })
+    return { vals, texts }
+  }
+  const steps = TICK_STEPS_MIN.filter(step => step >= barMin)
+  for (const step of steps) {
+    const ticks = build(step)
+    if (ticks.vals.length <= maxTicks) return ticks
+  }
+  return build(1440)
 }
