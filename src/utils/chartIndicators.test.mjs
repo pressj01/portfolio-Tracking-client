@@ -1,7 +1,58 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { sma, smaOverlayTraces, ema, computeMacd, computeRsi, tradingSessionRangeBreaks } from './chartIndicators.js'
+import {
+  sma, smaOverlayTraces, ema, computeMacd, computeRsi, tradingSessionRangeBreaks,
+  barTimeMs, formatBarTime, medianBarMs, intradayGapRangeBreaks, intradayAxisTicks,
+} from './chartIndicators.js'
+
+// "YYYY-MM-DD HH:MM" bars every `stepMin` minutes from `start` through `end` (inclusive).
+function intradayBars(start, end, stepMin) {
+  const out = []
+  for (let t = barTimeMs(start); t <= barTimeMs(end); t += stepMin * 60000) out.push(formatBarTime(t))
+  return out
+}
+
+test('intraday bar times round-trip without a time-zone shift', () => {
+  assert.equal(formatBarTime(barTimeMs('2026-12-17 09:30')), '2026-12-17 09:30')
+  assert.equal(formatBarTime(barTimeMs('2026-12-17 09:30') + 30000), '2026-12-17 09:30:30')
+  assert.equal(medianBarMs(intradayBars('2026-12-17 09:30', '2026-12-17 16:00', 15)), 15 * 60000)
+})
+
+test('futures bars keep the Sunday evening session and close the daily halt', () => {
+  // Friday to 17:00, the market shut for the weekend, Sunday from 18:00, Monday's
+  // 17:00-18:00 halt, then Monday evening.
+  const dates = [
+    ...intradayBars('2026-12-11 15:00', '2026-12-11 16:45', 15),
+    ...intradayBars('2026-12-13 18:00', '2026-12-14 16:45', 15),
+    ...intradayBars('2026-12-14 18:00', '2026-12-14 19:00', 15),
+  ]
+  const breaks = tradingSessionRangeBreaks(dates)
+  assert.equal(breaks.length, 2)
+  assert.ok(!breaks.some(b => b.bounds), 'no fixed weekend break that would hide Sunday evening')
+  assert.deepEqual(breaks[0], { values: ['2026-12-11 16:52:30'], dvalue: barTimeMs('2026-12-13 18:00') - barTimeMs('2026-12-11 16:45') - 15 * 60000 })
+  assert.deepEqual(breaks[1], { values: ['2026-12-14 16:52:30'], dvalue: 60 * 60000 })
+})
+
+test('a few missing minutes in quiet trading are not closed', () => {
+  const dates = intradayBars('2026-12-17 02:00', '2026-12-17 03:00', 1).filter(d => !d.endsWith(':17') && !d.endsWith(':18'))
+  assert.deepEqual(intradayGapRangeBreaks(dates), [])
+})
+
+test('intraday ticks show the date at each new day and times between', () => {
+  const day = intradayBars('2026-12-17 00:00', '2026-12-17 16:45', 15)
+  const { vals, texts } = intradayAxisTicks(day, 12)
+  assert.ok(vals.length <= 12 && vals.length >= 4)
+  assert.equal(texts[0], 'Dec 17')
+  assert.ok(texts.slice(1).every(t => /^\d{2}:\d{2}$/.test(t)))
+  assert.ok(!texts.includes('17'))
+
+  const twoDays = [...intradayBars('2026-12-16 09:30', '2026-12-16 15:30', 60), ...intradayBars('2026-12-17 09:30', '2026-12-17 15:30', 60)]
+  const ticks = intradayAxisTicks(twoDays, 20)
+  assert.equal(ticks.texts[0], 'Dec 16')
+  assert.ok(ticks.texts.includes('Dec 17'))
+  assert.ok(ticks.texts.includes('10:30'), 'bars on the half hour still get time labels')
+})
 
 function bars(closes, startDate = '2026-01-05') {
   // Consecutive weekdays so the daily rangebreak path is exercised.
