@@ -18,7 +18,8 @@ export function periods(months) {
 
 function periodTotals(month, rows) {
   const result = totals(rows, month.status === 'complete' || month.status === 'historical')
-  if (month.status === 'untracked') result.forecast = null
+  // Months with missing income records arrive as incomplete, never estimated.
+  if (month.status === 'untracked' || (month.status === 'incomplete' && !month.captured)) result.forecast = null
   return result
 }
 

@@ -134,6 +134,84 @@ function LookbackComparison({ months, lookback, choose, estimator }) {
   </>
 }
 
+const range = g => g.start_month === g.end_month ? g.start_month : g.start_month + ' to ' + g.end_month
+
+// Missing dividend records make a month look like a forecast miss. Months
+// listed here are left out of scores and are not used to estimate later ones.
+function IncomeGaps({ pf, version, changed }) {
+  const [state, setState] = useState(null)
+  const [form, setForm] = useState({ profile_id: '', start_month: '', end_month: '', note: '' })
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let stale = false
+    pf('/api/portfolio-distributions/income-gaps').then(async response => {
+      if (!response.ok) throw new Error()
+      const body = await response.json()
+      if (!stale) setState(body)
+    }).catch(() => { if (!stale) setState({ error: true }) })
+    return () => { stale = true }
+  }, [pf, version])
+  async function send(path, options) {
+    setBusy(true)
+    setError(null)
+    try {
+      const response = await pf(path, options)
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Could not save. Try again.')
+      changed()
+      return true
+    } catch (e) {
+      setError(e.message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function add(event) {
+    event.preventDefault()
+    const account = form.profile_id || state.accounts[0]?.id
+    const saved = await send('/api/portfolio-distributions/income-gaps', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...form, profile_id: account, end_month: form.end_month || form.start_month }),
+    })
+    if (saved) setForm({ ...form, start_month: '', end_month: '', note: '' })
+  }
+  if (!state) return null
+  if (state.error) return <p className="dist-note">Missing income records could not load. Try Refresh data.</p>
+  const count = state.marked.length + state.detected.length
+  return <details className="dist-note forecast-gaps">
+    <summary>Missing income records{count ? ' · ' + count + (count === 1 ? ' range' : ' ranges') + ' left out of scores' : ''}</summary>
+    <p>A month where an account’s dividends were not imported looks like a large forecast miss. These months are left out of
+      accuracy scores and the error range, and are not used to estimate later months.</p>
+    {count > 0 && <div className="holdings-table-wrap dist-table-wrap">
+      <table className="holdings-table dist-table" aria-label="Missing income records">
+        <thead><tr><th>Account</th><th>Months</th><th>Reason</th><th></th></tr></thead>
+        <tbody>
+          {state.marked.map(g => <tr key={'m' + g.id}>
+            <td>{g.account}</td><td>{range(g)}</td><td>Marked by you{g.note && ' · ' + g.note}</td>
+            <td><button type="button" className="dist-ticker" disabled={busy}
+              onClick={() => send('/api/portfolio-distributions/income-gaps/' + g.id, { method: 'DELETE' })}>Remove</button></td>
+          </tr>)}
+          {state.detected.map(g => <tr key={'d' + g.profile_id + g.start_month + g.reason}>
+            <td>{g.account}</td><td>{range(g)}</td><td>Found: {g.reason}</td><td></td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>}
+    <p>Found gaps clear once the missing dividends are recorded. Mark a range yourself when an account’s records are only partial.</p>
+    <form className="dist-controls" onSubmit={add}>
+      <label>Account <select value={form.profile_id || state.accounts[0]?.id || ''} onChange={e => setForm({ ...form, profile_id: e.target.value })}>
+        {state.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+      </select></label>
+      <label>From <input type="month" required value={form.start_month} onChange={e => setForm({ ...form, start_month: e.target.value })} /></label>
+      <label>To <input type="month" value={form.end_month} min={form.start_month} onChange={e => setForm({ ...form, end_month: e.target.value })} /></label>
+      <label>Note <input type="text" maxLength={200} value={form.note} placeholder="Optional" onChange={e => setForm({ ...form, note: e.target.value })} /></label>
+      <button className="btn" type="submit" disabled={busy || !form.start_month}>Mark missing</button>
+    </form>
+    {error && <p role="alert" className="alert alert-error">{error}</p>}
+  </details>
+}
+
 function MonthPicker({ months, selected, choose }) {
   const index = months.indexOf(selected)
   const year = selected.month.slice(0, 4)
@@ -175,6 +253,8 @@ export default function ForecastAccuracy({ refreshKey }) {
     try { localStorage.setItem(preference, String(count)) } catch { /* Session only. */ }
   }
   const [result, setResult] = useState(null)
+  const [version, setVersion] = useState(0)
+  // Keep showing the last result while a marked gap reloads the scores.
   const data = result?.key === refreshKey ? result?.data : null
   const [choice, setChoice] = useState(null)
   const [group, setGroup] = useState('ticker')
@@ -197,10 +277,10 @@ export default function ForecastAccuracy({ refreshKey }) {
     pf('/api/portfolio-distributions/forecast-accuracy').then(async response => {
       if (!response.ok) throw new Error('Unable to load forecasts (' + response.status + '). Try Refresh data.')
       const body = await response.json()
-      if (!stale) setResult({ key: refreshKey, data: body })
-    }).catch(error => { if (!stale) setResult({ key: refreshKey, data: { error: error.message } }) })
+      if (!stale) setResult({ key: refreshKey, version, data: body })
+    }).catch(error => { if (!stale) setResult({ key: refreshKey, version, data: { error: error.message } }) })
     return () => { stale = true }
-  }, [pf, refreshKey])
+  }, [pf, refreshKey, version])
 
   const table = useRef(null)
   useEffect(() => {
@@ -218,10 +298,12 @@ export default function ForecastAccuracy({ refreshKey }) {
   const months = useMemo(() => data?.months ? calendarMonths(data.months, data.as_of, lookback, estimator) : [], [data, lookback, estimator])
   if (!data || (adjust && ledger?.key !== refreshKey)) return <div role="status" className="dist-loading"><span className="spinner" /> Checking calendar forecasts and payment records…</div>
   if (data.error) return <div role="alert" className="alert alert-error">{data.error}</div>
-  const selected = months.find(m => m.month === choice) || months.find(m => ['complete', 'incomplete'].includes(m.status))
+  const selected = months.find(m => m.month === choice) || months.find(m => m.captured && ['complete', 'incomplete'].includes(m.status))
     || months.find(m => m.status === 'historical')
     || months.find(m => m.month === data.as_of.slice(0, 7))
-  const history = trackRecord(months, Boolean(selected.basis))
+  // A month without a saved forecast belongs with the historical estimates.
+  const historical = Boolean(selected.basis) || !selected.captured
+  const history = trackRecord(months, historical)
   const visible = months.filter(m => m === selected || m.rows.length)
   return <>
     <div className="dist-controls">
@@ -247,13 +329,14 @@ export default function ForecastAccuracy({ refreshKey }) {
     {data.warning && <p className="alert alert-error" role="alert">{data.warning}</p>}
       <LookbackComparison months={months} lookback={lookback} choose={changeLookback} estimator={estimator} />
       {history && <div className="summary-strip">
-        <div className="summary-card dist-metric"><div className="summary-label">{selected.basis ? 'Historical estimates' : 'Saved forecasts'} · all-time weighted accuracy</div>
+        <div className="summary-card dist-metric"><div className="summary-label">{historical ? 'Historical estimates' : 'Saved forecasts'} · all-time weighted accuracy</div>
           <div className="summary-value">{percent(history.accuracy)}</div>
           <div className="summary-sub">{history.count} full {history.count === 1 ? 'month' : 'months'} scored</div></div>
         <div className="summary-card dist-metric"><div className="summary-label">Monthly error range</div>
           <div className="summary-value">{percent(history.low)}{percent(history.low) !== percent(history.high) && ' to ' + percent(history.high)}</div>
           <div className="summary-sub">Negative means receipts fell short</div></div>
       </div>}
+      <IncomeGaps pf={pf} version={version} changed={() => setVersion(v => v + 1)} />
       <div ref={table} className="holdings-table-wrap dist-table-wrap forecast-months">
         <table className="holdings-table dist-table">
           <thead><tr><th>Month</th><th>Saved on</th><th>Forecast or estimate</th><th>Received</th><th>Difference</th><th>Accuracy</th><th>Status</th></tr></thead>
@@ -288,7 +371,9 @@ export default function ForecastAccuracy({ refreshKey }) {
           {selected.difference === 0 ? cash(0) : formatMoneyDelta(selected.difference / 100)}</strong></span>}
         {selected.accuracy != null && <span>Accuracy <strong>{percent(selected.accuracy)}</strong></span>}
       </div>}
-      {selected.status === 'incomplete' && <p className="dist-note"><strong>Incomplete payment history for {selected.gaps.join(', ')}.</strong> Import activity covering {selected.start} through {selected.end}, then refresh to score this period.</p>}
+      {selected.status === 'incomplete' && (selected.income_gaps?.length
+        ? <p className="dist-note"><strong>Dividend records look incomplete: {selected.income_gaps.map(g => g.account + ' (' + g.reason + ')').join(', ')}.</strong> This month is left out of scores and the error range. See Missing income records above.</p>
+        : <p className="dist-note"><strong>Incomplete payment history for {selected.gaps.join(', ')}.</strong> Import activity covering {selected.start} through {selected.end}, then refresh to score this period.</p>)}
       {selected.basis && <p className="dist-note">This estimate uses {duration(selected.basis.length)}
         {selected.basis.length < lookback && ' of the requested ' + duration(lookback) + ' due to limited consecutive history'}
         {' '}({selected.basis.map(key => monthName({ start: key + '-01' })).reverse().join(', ')}). Expand a row for the calculation. Missing imports, trades and irregular payouts can affect this comparison.

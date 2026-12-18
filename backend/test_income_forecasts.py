@@ -144,3 +144,45 @@ def test_history_stays_readable_if_new_calendar_fails(conn, monkeypatch):
         result = dividend_calendar.forecast_accuracy().get_json()
     assert result["warning"]
     assert result["months"][0]["month"] == "2020-02"
+
+
+def _paid(db, pid, months, amount=30, ticker="TEST"):
+    db.executemany("INSERT INTO dividend_payments (ticker, profile_id, payment_date, amount, source) VALUES (?,?,?,?,?)",
+                   [(ticker, pid, m + "-10", amount, "broker") for m in months])
+
+
+def test_finds_silent_stretches_and_reinvestments_without_dividends(conn):
+    _paid(conn, 2, ["2024-01", "2024-02", "2024-03", "2024-07"])
+    _paid(conn, 3, ["2024-01", "2024-04", "2024-07"])  # quarterly: quiet months are normal
+    conn.execute("""INSERT INTO transactions (ticker, profile_id, transaction_date, transaction_type, shares, price_per_share, notes)
+                    VALUES ('DRIP', 3, '2024-09-12', 'BUY', 2, 25, '[DRIP] Reinvest Shares')""")
+    gaps = forecasts.income_gaps(conn, [2, 3], date(2025, 1, 5))
+    assert {m: g for m, g in gaps.items() if g} == {
+        "2024-04": {2: "silent"}, "2024-05": {2: "silent"}, "2024-06": {2: "silent"}, "2024-09": {3: "reinvested"},
+    }
+    _paid(conn, 3, ["2024-09"], amount=50, ticker="DRIP")
+    assert 3 not in forecasts.income_gaps(conn, [2, 3], date(2025, 1, 5)).get("2024-09", {})
+
+
+def test_marked_gap_makes_receipt_months_incomplete_until_removed(conn, monkeypatch):
+    _paid(conn, 2, ["2024-01", "2024-02", "2024-03"])
+    conn.commit()
+    monkeypatch.setattr(app, "get_profile_filter", lambda: (False, [2]))
+    with app.app.test_request_context(json={"profile_id": 3, "start_month": "2024-02"}, method="POST"):
+        assert dividend_calendar.income_record_gaps()[1] == 400
+    with app.app.test_request_context(json={"profile_id": 2, "start_month": "2024-03", "end_month": "2024-02"}, method="POST"):
+        assert dividend_calendar.income_record_gaps()[1] == 400
+    with app.app.test_request_context(json={"profile_id": 2, "start_month": "2024-02", "note": "old broker"}, method="POST"):
+        body = dividend_calendar.income_record_gaps().get_json()
+    gap, = body["marked"]
+    assert (gap["account"], gap["start_month"], gap["end_month"], gap["note"]) == ("Main", "2024-02", "2024-02", "old broker")
+    status = {m["month"]: m["status"] for m in report(conn, [2])}
+    assert status == {"2024-03": "untracked", "2024-02": "incomplete", "2024-01": "untracked"}
+    assert [g["reason"] for m in report(conn, [2]) for g in m["income_gaps"]] == ["marked as missing"]
+    monkeypatch.setattr(app, "get_profile_filter", lambda: (False, [3]))
+    with app.app.test_request_context(method="DELETE"):
+        assert dividend_calendar.delete_income_record_gap(gap["id"])[1] == 404
+    monkeypatch.setattr(app, "get_profile_filter", lambda: (False, [2]))
+    with app.app.test_request_context(method="DELETE"):
+        assert dividend_calendar.delete_income_record_gap(gap["id"])[1] == 200
+    assert all(m["status"] == "untracked" for m in report(conn, [2]))
