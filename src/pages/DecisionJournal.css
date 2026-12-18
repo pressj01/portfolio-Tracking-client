@@ -1,0 +1,31 @@
+.decision-journal { max-width: 1120px; margin: auto; }
+.decision-journal p { margin: .55rem 0 1rem; line-height: 1.5; color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dj-card { margin: 1rem 0; border: 1px solid var(--border); border-top: 3px solid var(--accent); border-radius: 10px; padding: 1.15rem; background: var(--surface); }
+.dj-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1rem 0; }
+.dj-bar:first-child { margin-top: 0; }
+.dj-bar:last-child { margin-bottom: 0; }
+.dj-bar h2 { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
+.dj-bar strong, .dj-delete { margin-left: auto; }
+.dj-bar span, .dj-bar strong, .dj-card label { font-size: .93rem; }
+.dj-bar h2 span { font-size: inherit; }
+.dj-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,265px),1fr)); gap: .85rem; margin: 1rem 0; }
+.decision-journal :is(input:not([type=checkbox],[type=radio]), select, textarea) {
+  background: var(--bg); color: var(--text); font: inherit; border-radius: 6px; border: 1px solid var(--border); padding: .6rem;
+}
+.dj-card :is(input:not([type=checkbox],[type=radio]), select, textarea) { display: block; margin: .4rem 0; width: 100%; box-sizing: border-box; }
+.dj-card textarea { min-height: 6rem; resize: vertical; }
+.dj-card input[data-security] { text-transform: uppercase; }
+.dj-card input[type=checkbox] { accent-color: var(--accent); }
+.dj-outcomes { border-top: 1px solid var(--border); padding-top: 1rem; }
+.dj-table { overflow-x: auto; }
+.dj-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dj-table th, .dj-table td { padding: .65rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.dj-table th:first-child { text-align: left; }
+.dj-table thead, .dj-fields b, .dj-due { color: var(--accent); }
+.dj-table small { display: block; margin-top: .3rem; color: var(--text-dim); font-weight: normal; }
+.dj-up { color: var(--pos); }
+.decision-journal .dj-gain { font-size: 1.12rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dj-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.dj-verdict { font-weight: 700; border: 1px solid currentColor; border-radius: 1rem; padding: .15rem .65rem; }
+.dj-summary summary { margin-top: .4rem; cursor: pointer; color: var(--text-dim); font-size: .85rem; }
+.dj-down, .decision-journal [role=alert] { color: var(--neg); }

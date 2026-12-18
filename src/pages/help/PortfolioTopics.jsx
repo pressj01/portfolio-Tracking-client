@@ -1,6 +1,22 @@
 import GradePeriodHelp from '../../components/GradePeriodHelp'
 import { HelpScreenshot } from './shared'
 
+export function DecisionJournalHelp() {
+  return <div>
+    <h2>Investment Decision Journal</h2>
+    <p>Choose Portfolio → Investment Decision Journal and select New decision. Enter the capital involved in USD, your reasoning, expectations and a review date. Entries leave holdings and trades unchanged.</p>
+    <p>Owner shows decisions for included accounts. Trade and position drafts use their source account. For manual decisions or older Owner entries, choose Save in account when creating or editing a decision. Changes and deletions apply in both views. Aggregate journals stay separate.</p>
+    <p>To review a ticker across multiple dates, choose From portfolio records, search for the ticker and select Group trades on a row for the desired account. Uncheck any trades outside the decision. The first selected trade sets the decision date. Edit / review → Reload all trades brings in later imports for review before saving. Group results include imported reinvestment purchases, recorded fees and estimated distributions.</p>
+    <p>Compare outcomes models a purchase against holding cash, a sale against keeping the security, or a replacement against the original ticker. Both paths start with the same amount. The comparison uses closing prices on or before each calendar milestone, with fractional shares. Cash earns no interest. Prices must be in USD.</p>
+    <p>From portfolio records starts an editable draft. Transactions supply individual prices and quantities. Positions use current shares and average cost, which may represent several trades. Pair a same-day purchase and sale in one account for a replacement. Confirm the dates and amounts before saving.</p>
+    <p>Choose Enter total to enter proceeds directly. Blank prices use the decision date’s close or the preceding session. Calculate from shares multiplies each price by its quantity. For a replacement the smaller side keeps the difference in cash, so both start with equal capital. Uninvested cash earns no interest and is separate from your account cash.</p>
+    <p>For a short sale, enter the shares sold short and sale price. Add the date and price when you cover the full position. Results deduct the cost to cover and distributions owed. Borrow costs and interest are excluded.</p>
+    <p>For an option, link an existing Option Trades record or enter a single call or put manually. Buy to open pays the premium. Sell to open receives it. Enter the option price per share separately from the underlying share price. Manual trades use the specified contract multiplier. Record the closing premium and date to calculate realized profit or loss after fees. Use zero for a worthless expiration. Linked trades track completed legs in the ledger, excluding open contract values and resulting stock positions.</p>
+    <p>Turn reinvestment off to hold distributions as cash. With reinvestment on, each distribution buys shares at the ex-date close. Both totals already include distributions. Payment timing, taxes and fees may differ. A missing required price leaves the comparison unavailable.</p>
+    <p>Filter by Due for review to find outstanding decisions. Use Edit / review to add your findings, mark the review complete or schedule another date.</p>
+  </div>
+}
+
 export function MonthlyReportHelp() {
   return <div>
     <h2>Monthly Portfolio Report</h2>

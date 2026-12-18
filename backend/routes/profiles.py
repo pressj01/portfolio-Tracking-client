@@ -644,6 +644,7 @@ _PROFILE_DELETE_INDIRECT_TARGETS = (
         "plan_id IN (SELECT id FROM cash_flow_plans WHERE scope_type = 'profile' AND scope_id = ?)",
     ),
     ("cash_flow_plans", "scope_type = 'profile' AND scope_id = ?"),
+    ("investment_decisions", "scope_type = 'profile' AND scope_id = ?"),
     (
         "builder_holdings",
         "portfolio_id IN (SELECT id FROM builder_portfolios WHERE profile_id = ?)",
@@ -1035,6 +1036,7 @@ def update_aggregate_order():
 def delete_aggregate(agg_id):
     conn = _app.get_connection()
     try:
+        conn.execute("DELETE FROM investment_decisions WHERE scope_type='aggregate' AND scope_id=?", (agg_id,))
         conn.execute("DELETE FROM aggregates WHERE id = ?", (agg_id,))
         conn.execute("DELETE FROM portfolio_guardrails WHERE scope_key = ?", (f"aggregate:{agg_id}",))
         # ON DELETE CASCADE removes aggregate_config rows; ensure FKs enforced

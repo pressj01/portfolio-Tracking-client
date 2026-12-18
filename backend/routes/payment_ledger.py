@@ -62,6 +62,128 @@ def _distribution_full_market_history(symbol):
                                       _app._distribution_market_end(market_symbol))
 
 
+def _journal_scope(conn):
+    kind, key = _app._cash_flow_scope()
+    ids = [key]
+    if kind == "profile" and key == 1:
+        ids.extend(_app._get_owner_source_profile_ids(conn))
+    marks = ",".join("?" for _ in ids)
+    return f"scope_type=? AND scope_id IN ({marks})", (kind, *ids)
+
+
+@_route("/api/decisions/sources", methods=["GET"])
+def decision_sources():
+    import decision_journal
+    conn = _app.get_connection()
+    try:
+        ids = _app._cash_profile_ids_for_read(conn, *_app.get_profile_filter())
+        return jsonify(records=decision_journal.sources(conn, ids, datetime.date.today()))
+    finally:
+        conn.close()
+
+
+@_route("/api/decisions", methods=["GET", "POST"])
+@_route("/api/decisions/<int:entry_id>", methods=["PUT", "DELETE"])
+def decision_entries(entry_id=None):
+    import decision_journal
+    conn = _app.get_connection()
+    try:
+        where, scope = _journal_scope(conn)
+        kind, *ids = scope
+        if request.method == "GET":
+            rows = conn.execute(f"SELECT * FROM investment_decisions WHERE {where} ORDER BY decided DESC,id DESC", scope)
+            accounts = []
+            if kind == "profile":
+                marks = ",".join("?" for _ in ids)
+                accounts = [dict(r) for r in conn.execute(
+                    f"SELECT id,name FROM profiles WHERE id IN ({marks}) ORDER BY id", ids)]
+            return jsonify(entries=[decision_journal.unpack(row) for row in rows], accounts=accounts)
+        existing = None
+        if entry_id is not None:
+            existing = conn.execute(f"SELECT * FROM investment_decisions WHERE {where} AND id=?",
+                                    (*scope, entry_id)).fetchone()
+            if not existing:
+                return jsonify(error="Decision not found."), 404
+        if request.method == "DELETE":
+            result = conn.execute(f"DELETE FROM investment_decisions WHERE {where} AND id=?", (*scope, entry_id))
+        else:
+            try:
+                data = request.get_json(silent=True)
+                if not isinstance(data, dict):
+                    raise ValueError("Enter a decision.")
+                target = existing["scope_id"] if existing else ids[0]
+                if kind == "profile" and data.get("account_id") is not None:
+                    target = data["account_id"]
+                trade = None
+                if data.get("kind") == "Option" and data.get("trade_id"):
+                    trade = _journal_option(conn, data["trade_id"])
+                    if trade and kind == "profile":
+                        target = trade["profile_id"]
+                if type(target) is not int or target not in ids:
+                    raise ValueError("Choose an account in the current portfolio.")
+                today = datetime.date.today()
+                if data.get("kind") == "Trade group":
+                    allowed = [target] if kind == "profile" else _app.get_profile_filter()[1]
+                    data = decision_journal.group_draft(conn, data, allowed, today, existing)
+                values = decision_journal.validate(data, today, lambda key: trade)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            fields = "kind,decided,review,original,chosen,cents,rationale,expectations,notes,reviewed,buy_price,sell_price,trade_details"
+            marks = ",".join("?" for _ in values)
+            if entry_id is None:
+                result = conn.execute(
+                    f"INSERT INTO investment_decisions (scope_type,scope_id,{fields}) VALUES (?,?,{marks})",
+                    (kind, target, *values))
+                entry_id = result.lastrowid
+            else:
+                result = conn.execute(
+                    f"UPDATE investment_decisions SET scope_id=?, ({fields})=({marks}) WHERE {where} AND id=?",
+                    (target, *values, *scope, entry_id))
+        if not result.rowcount:
+            return jsonify(error="Decision not found."), 404
+        conn.commit()
+        return jsonify(id=entry_id)
+    finally:
+        conn.close()
+
+
+def _journal_option(conn, key):
+    import option_trade_tracker as tracker
+    ids, _ = tracker._option_trade_read_scope(conn, *_app.get_profile_filter())
+    return next((t for t in tracker.load_trades(conn, ids) if str(t["id"]) == str(key)), None)
+
+
+@_route("/api/decisions/<int:entry_id>/outcomes", methods=["GET"])
+def decision_outcomes(entry_id):
+    import decision_journal
+    conn = _app.get_connection()
+    try:
+        where, scope = _journal_scope(conn)
+        entry = conn.execute(f"SELECT * FROM investment_decisions WHERE {where} AND id=?",
+                             (*scope, entry_id)).fetchone()
+        if entry:
+            entry = decision_journal.unpack(entry)
+            if entry["kind"] == "Option":
+                trade = _journal_option(conn, entry["trade_id"]) if entry.get("trade_id") else None
+                if entry.get("trade_id") and not trade:
+                    return jsonify(error="The linked option trade is unavailable in this portfolio."), 404
+                return jsonify(decision_journal.option_results(entry, datetime.date.today(), trade))
+    finally:
+        conn.close()
+    if not entry:
+        return jsonify(error="Decision not found."), 404
+
+    def history(symbol):
+        try:
+            return _distribution_full_market_history(symbol)
+        except Exception:
+            _app.app.logger.warning("Decision history unavailable for %s", symbol, exc_info=True)
+            return None
+
+    return jsonify(decision_journal.outcomes(entry, datetime.date.today(), history,
+                                             request.args.get("reinvest", "1") != "0"))
+
+
 def _distribution_model_categories(conn, tickers):
     """The selected portfolio's own category for each model ticker it has filed."""
     _, pids = _app.get_profile_filter()
