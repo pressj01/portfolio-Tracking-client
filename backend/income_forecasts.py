@@ -19,6 +19,116 @@ def _end(day):
     return day.replace(day=calendar.monthrange(day.year, day.month)[1])
 
 
+def _shift(month, n):
+    total = int(month[:4]) * 12 + int(month[5:7]) - 1 + n
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def valid_month(value):
+    try:
+        return date.fromisoformat(str(value) + "-01").strftime("%Y-%m") == value
+    except ValueError:
+        return False
+
+
+# A silent stretch counts as missing records only after this many paying
+# months, and only when the account pays again within this many months.
+QUIET_AFTER = 3
+QUIET_LONGEST = 12
+REASONS = {
+    "marked": "marked as missing",
+    "reinvested": "reinvestments recorded without matching dividends",
+    "silent": "no dividends recorded between paying months",
+}
+
+
+def income_gaps(conn, ids, today):
+    """{month: {profile_id: reason}} for finished months whose dividend
+    records look missing or partial. Users mark ranges; two signs are found:
+
+    reinvested  DRIP buys worth at least twice the dividends recorded across
+                that month and the one before (a buy can settle a month late).
+    silent      no dividends at all for up to a year after an account paid
+                in each of the three months before, with payments resuming.
+    """
+    gaps = defaultdict(dict)
+    if not ids:
+        return gaps
+    marks = ",".join("?" for _ in ids)
+    sources = ",".join("?" for _ in ESTIMATE_SOURCES)
+    last = _shift(today.strftime("%Y-%m"), -1)
+    paid = defaultdict(dict)
+    for pid, month, amount in conn.execute(
+        f"""SELECT profile_id, substr(payment_date, 1, 7), SUM(amount) FROM dividend_payments
+            WHERE profile_id IN ({marks}) AND payment_date <= ?
+              AND LOWER(TRIM(COALESCE(source, ''))) NOT IN ({sources})
+              AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'
+            GROUP BY 1, 2""",
+        [*ids, today.isoformat(), *ESTIMATE_SOURCES],
+    ):
+        if valid_month(month) and amount and amount > 0:
+            paid[pid][month] = amount
+    reinvested = defaultdict(dict)
+    for pid, month, value in conn.execute(
+        f"""SELECT profile_id, substr(transaction_date, 1, 7), SUM(shares * price_per_share)
+            FROM transactions WHERE profile_id IN ({marks}) AND UPPER(transaction_type) = 'BUY'
+              AND shares > 0 AND price_per_share > 0 AND transaction_date <= ?
+              AND (notes LIKE '%[DRIP]%' OR LOWER(COALESCE(notes, '')) LIKE '%reinvest%')
+            GROUP BY 1, 2""",
+        [*ids, today.isoformat()],
+    ):
+        if valid_month(month):
+            reinvested[pid][month] = value
+
+    for pid in ids:
+        cash = paid[pid]
+        drip = reinvested[pid]
+        for month, value in drip.items():
+            before = _shift(month, -1)
+            if month <= last and cash.get(month, 0) + cash.get(before, 0) < (value + drip.get(before, 0)) / 2:
+                gaps[month][pid] = "reinvested"
+        if not cash:
+            continue
+        month, latest = min(cash), max(cash)
+        while month < latest:
+            if month in cash:
+                month = _shift(month, 1)
+                continue
+            run = []
+            while month < latest and month not in cash:
+                run.append(month)
+                month = _shift(month, 1)
+            if len(run) <= QUIET_LONGEST and all(_shift(run[0], -k) in cash for k in range(1, QUIET_AFTER + 1)):
+                for quiet in run:
+                    gaps[quiet].setdefault(pid, "silent")
+
+    for pid, start, end in conn.execute(
+        f"SELECT profile_id, start_month, end_month FROM income_record_gaps WHERE profile_id IN ({marks})", ids
+    ):
+        if not (valid_month(start) and valid_month(end)):
+            continue
+        month = start
+        while month <= min(end, last):
+            gaps[month][pid] = "marked"
+            month = _shift(month, 1)
+    return gaps
+
+
+def gap_ranges(gaps, names):
+    """Collapse consecutive months with the same account and reason."""
+    ranges = []
+    for month in sorted(gaps):
+        for pid, reason in sorted(gaps[month].items()):
+            match = next((r for r in ranges if r["profile_id"] == pid and r["reason"] == reason
+                          and _shift(r["end_month"], 1) == month), None)
+            if match:
+                match["end_month"] = month
+            else:
+                ranges.append({"profile_id": pid, "account": names.get(pid, str(pid)), "reason": reason,
+                               "start_month": month, "end_month": month})
+    return ranges
+
+
 def missing_months(conn, ids, today):
     tomorrow = today + timedelta(days=1)
     next_month = _end(today) + timedelta(days=1)
@@ -104,6 +214,7 @@ def report(conn, ids, today, covers_window):
         GROUP BY 1 HAVING COUNT(DISTINCT p.id) = 1
     """))
     saved = {month: (captured, payments) for month, captured, payments in snapshots}
+    missing = income_gaps(conn, ids, today)
     for month in sorted(saved.keys() | actuals.keys(), reverse=True):
         captured, payments = saved.get(month, (None, "[]"))
         month_start = date.fromisoformat(month + "-01")
@@ -113,8 +224,13 @@ def report(conn, ids, today, covers_window):
         if captured and today > end:
             gaps = [names.get(pid, str(pid)) for pid in ids
                     if not covers_window(coverage[pid], start, end)]
-        status = ("untracked" if not captured else "upcoming" if today < start else "open" if today <= end
-                  else "incomplete" if gaps else "complete")
+        # A month with missing dividend records can be neither scored nor
+        # used to estimate a later month.
+        income = [{"account": names.get(pid, str(pid)), "reason": REASONS[reason]}
+                  for pid, reason in sorted(missing.get(month, {}).items())] if today > end else []
+        gaps += [g["account"] for g in income if g["account"] not in gaps]
+        status = ("incomplete" if income else "untracked" if not captured else "upcoming" if today < start
+                  else "open" if today <= end else "incomplete" if gaps else "complete")
         rows = defaultdict(lambda: {"expected": [], "received": []})
         for ticker, day, cents in json.loads(payments):
             rows[ticker]["expected"].append([day, cents])
@@ -126,6 +242,7 @@ def report(conn, ids, today, covers_window):
                        trades=[t for t in trades[ticker] if captured < t[0] <= end.isoformat()] if captured else [])
         result["months"].append({
             "month": month, "captured": captured, "start": start.isoformat(), "end": end.isoformat(),
-            "partial": start != month_start, "status": status, "gaps": gaps, "rows": list(rows.values()),
+            "partial": start != month_start, "status": status, "gaps": gaps, "income_gaps": income,
+            "rows": list(rows.values()),
         })
     return result

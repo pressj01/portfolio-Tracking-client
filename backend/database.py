@@ -1384,6 +1384,18 @@ def ensure_tables_exist(conn=None):
             UNIQUE (profile_id, start_date, end_date, source_format)
         )
     """)
+    # Months a user says an account's dividend history is missing or partial.
+    # Forecast Accuracy leaves those months out of its scores.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS income_record_gaps (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id  INTEGER NOT NULL,
+            start_month TEXT NOT NULL,
+            end_month   TEXT NOT NULL,
+            note        TEXT,
+            created_at  TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
     # Migration: add transaction_type and realized_gain if missing
     _txn_cols = {r[1] for r in cur.execute("PRAGMA table_info(transactions)").fetchall()}
     if "transaction_type" not in _txn_cols:

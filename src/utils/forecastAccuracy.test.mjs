@@ -164,3 +164,16 @@ test('group by provider before scoring and count overestimates only for forecast
   assert.equal(ticker.over, 2)
   assert.equal(ticker.accuracy, 90)
 })
+
+test('a month with missing income records is never scored and is not used for later estimates', () => {
+  const paid = (key, cents) => ({ month: key, start: key + '-01', end: key + '-28', status: 'untracked', captured: null,
+    rows: [{ ticker: 'A', provider: 'Funds', expected: [], received: [[key + '-10', cents]], trades: [] }] })
+  const gap = { ...paid('2024-02', 100), status: 'incomplete', income_gaps: [{ account: 'IRA', reason: 'marked as missing' }] }
+  const months = calendarMonths([paid('2024-04', 3000), paid('2024-03', 3000), gap, paid('2024-01', 3000)], '2024-12-01')
+  const find = key => months.find(m => m.month === key)
+  assert.equal(find('2024-02').forecast, null)
+  assert.equal(find('2024-02').accuracy, null)
+  assert.deepEqual(find('2024-03').basis, undefined)
+  assert.deepEqual(find('2024-04').basis, ['2024-03'])
+  assert.equal(trackRecord(months, true).count, 1)
+})

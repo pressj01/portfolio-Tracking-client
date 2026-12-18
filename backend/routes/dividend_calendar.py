@@ -1538,6 +1538,65 @@ def forecast_accuracy():
         conn.close()
 
 
+@_route("/api/portfolio-distributions/income-gaps", methods=["GET", "POST"])
+def income_record_gaps():
+    """Months with missing dividend records: found ones and user-marked ranges."""
+    aggregate, profiles = _app.get_profile_filter()
+    conn = _app.get_connection()
+    try:
+        ids = _app._cash_profile_ids_for_read(conn, aggregate, profiles)
+        if request.method == "POST":
+            body = request.get_json(silent=True) or {}
+            try:
+                pid = int(body.get("profile_id"))
+            except (TypeError, ValueError):
+                pid = None
+            start = str(body.get("start_month") or "")
+            end = str(body.get("end_month") or start)
+            note = str(body.get("note") or "").strip()[:200] or None
+            if pid not in ids:
+                return jsonify(error="Choose an account in this view."), 400
+            if not (income_forecasts.valid_month(start) and income_forecasts.valid_month(end)) or end < start:
+                return jsonify(error="Use a start and end month (YYYY-MM), start first."), 400
+            conn.execute(
+                "INSERT INTO income_record_gaps (profile_id, start_month, end_month, note) VALUES (?, ?, ?, ?)",
+                (pid, start, end, note),
+            )
+            conn.commit()
+        marks = ",".join("?" for _ in ids)
+        names = dict(conn.execute(f"SELECT id, name FROM profiles WHERE id IN ({marks})", ids))
+        marked = [
+            {"id": gid, "profile_id": pid, "account": names.get(pid, str(pid)),
+             "start_month": start, "end_month": end, "note": note}
+            for gid, pid, start, end, note in conn.execute(
+                f"""SELECT id, profile_id, start_month, end_month, note FROM income_record_gaps
+                    WHERE profile_id IN ({marks}) ORDER BY start_month, profile_id""", ids)
+        ]
+        gaps = income_forecasts.income_gaps(conn, ids, datetime.date.today())
+        detected = [dict(r, reason=income_forecasts.REASONS[r["reason"]])
+                    for r in income_forecasts.gap_ranges(gaps, names) if r["reason"] != "marked"]
+        accounts = [{"id": pid, "name": names.get(pid, str(pid))} for pid in ids]
+        return jsonify(accounts=accounts, marked=marked, detected=detected)
+    finally:
+        conn.close()
+
+
+@_route("/api/portfolio-distributions/income-gaps/<int:gap_id>", methods=["DELETE"])
+def delete_income_record_gap(gap_id):
+    aggregate, profiles = _app.get_profile_filter()
+    conn = _app.get_connection()
+    try:
+        ids = _app._cash_profile_ids_for_read(conn, aggregate, profiles)
+        marks = ",".join("?" for _ in ids)
+        deleted = conn.execute(
+            f"DELETE FROM income_record_gaps WHERE id = ? AND profile_id IN ({marks})", [gap_id, *ids]
+        ).rowcount
+        conn.commit()
+        return (jsonify(ok=True), 200) if deleted else (jsonify(error="Not found in this view."), 404)
+    finally:
+        conn.close()
+
+
 @_route("/api/div-calendar")
 def div_calendar():
     """Return dividend calendar events as JSON."""
