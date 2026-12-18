@@ -15,6 +15,7 @@ import math
 import pandas as pd
 import time
 import urllib.request
+from recorded_payouts import recorded_payouts, with_recorded_payouts
 
 _app = None  # the app module (app.py), set by register_routes
 _routes = []
@@ -53,6 +54,17 @@ def dividend_ledger():
     finally:
         conn.close()
     return jsonify(payload)
+
+
+def _recorded_payouts_for(conn, pids, symbols, today):
+    """Imported payments as per-share payouts, for the accounts in this view."""
+    ids = _app._dividend_payment_profile_ids_for_read(conn, pids)
+    return {symbol: recorded_payouts(conn, symbol, ids, today) for symbol in symbols}
+
+
+def _recorded_note(market):
+    added = (market or {}).get("recorded_distributions") or []
+    return {"recorded_count": len(added), "recorded_dates": [d["date"] for d in added]} if added else {}
 
 
 def _distribution_full_market_history(symbol):
@@ -288,15 +300,16 @@ def portfolio_distributions_analyzer():
         return jsonify(error="At least one valid ticker is required."), 400
     _, pids = _app.get_profile_filter()
     marks = ",".join("?" for _ in pids)
+    today = datetime.date.today()
     conn = _app.get_connection()
     try:
         hints = {str(r["ticker"]).upper(): str(r["frequency"] or "").upper()
                  for r in conn.execute(
                      f"SELECT ticker, MAX(div_frequency) AS frequency FROM all_account_info "
                      f"WHERE profile_id IN ({marks}) AND quantity > 0 GROUP BY ticker", pids)}
+        recorded = _recorded_payouts_for(conn, pids, symbols, today)
     finally:
         conn.close()
-    today = datetime.date.today()
 
     def analyze(symbol):
         try:
@@ -305,8 +318,10 @@ def portfolio_distributions_analyzer():
             # TTM yield. Other exchanges have different calendars.
             end = _app._distribution_market_end(market_symbol, today)
             market = _app._nav_screen_market_history(market_symbol, datetime.date(1900, 1, 1), end)
+            market = with_recorded_payouts(market, recorded.get(symbol))
             hint = hints.get(symbol)
             result = _app.analyze_distribution_market(market, end, _app._distribution_frequency_code(hint) or hint)
+            result.update(_recorded_note(market))
         except Exception:
             _app.app.logger.warning("Distribution analyzer market history unavailable for %s", symbol, exc_info=True)
             result = {"status": "unavailable", "message": "Could not load market history. Try again later."}
@@ -343,6 +358,7 @@ def portfolio_income_changes():
         try:
             ids = _app._dividend_payment_profile_ids_for_read(conn, pids)
             positions = portfolio_positions(conn, ids, start, today)
+            recorded = _recorded_payouts_for(conn, pids, list(positions), today)
         finally:
             conn.close()
 
@@ -353,7 +369,8 @@ def portfolio_income_changes():
         hint = next((a["frequency"] for a in accounts if a.get("frequency")), "")
         frequency = _app._distribution_frequency_code(hint) or hint.upper()
         try:
-            market = model["markets"].get(symbol) if model else _distribution_full_market_history(symbol)
+            market = (model["markets"].get(symbol) if model
+                      else with_recorded_payouts(_distribution_full_market_history(symbol), recorded.get(symbol)))
             row = analyze_ticker(symbol, accounts, market, start, end, today, frequency)
             if include_prices:
                 from monthly_report import price_contribution
