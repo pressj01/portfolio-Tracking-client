@@ -278,7 +278,9 @@ const ANALYZER_COLUMNS = [
   { key: 'payout_trend', label: 'Payout trend', format: signedPercent, signed: true, tip: 'Average cash/share of the latest three payments vs the previous three' },
   { key: 'latest_amount', label: 'Latest $/payout', format: money4 }, { key: 'latest_date', label: 'Latest ex-date', text: true },
   { key: 'priced_count', label: 'Yield samples', format: (v, r) => v == null ? DASH : `${v} / ${r.payout_count}` },
-  { key: 'status', label: 'Data status', text: true, format: (v, r) => v === 'ok' ? `${r.provider || 'Market data'} · ${r.price_date}` : r.message || v || 'Loading…' },
+  { key: 'status', label: 'Data status', text: true, format: (v, r) => (v === 'ok' ? `${r.provider || 'Market data'} · ${r.price_date}` : r.message || v || 'Loading…')
+    + (r.recorded_count ? ` · ${r.recorded_count} from your imports (${r.recorded_dates.join(', ')})` : ''),
+    tip: 'Payouts the market data provider has not published yet are filled in from imported payments: cash received ÷ shares held before the ex-date' },
 ]
 
 // Wrapper avoids Array/column callbacks passing a row as the optional precision.
