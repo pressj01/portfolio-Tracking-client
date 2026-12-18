@@ -14,6 +14,7 @@ import { FinancialNewsHelp, MacroHistoryHelp, CommoditiesHelp, MarketSnapshotHel
 import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, GeneralOptionScannerHelpEntry, OptionProbabilityCalculatorHelp } from './help/OptionsTopics'
 import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp, ReplacementAnalyzerHelp } from './help/PlanningTopics'
 import { HoldingsHelp, MonthlyReportHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
+import { DecisionJournalHelp } from './help/PortfolioTopics'
 import { SecurityResearchHelp, ETFScreenHelp, DistCompareHelp, ETFComparerHelp, EtfOverlapHelp, StockComparerHelp, StockValuationHelp } from './help/ResearchTopics'
 import { GeneralScannerHelp, BuySellHelp, SingleStrategyHelp } from './help/ScreenerTopics'
 import { AnnualTaxReportHelp, TaxLossHarvestHelp, BlendedYieldHelp } from './help/TaxesTopics'
@@ -89,6 +90,7 @@ const GROUPS = [
     sections: [
       { id: 'holdings', label: 'Holdings' },
       { id: 'monthly-report', label: 'Monthly Portfolio Report' },
+      { id: 'decision-journal', label: 'Investment Decision Journal' },
       { id: 'reinvestment-impact', label: 'Reinvestment Impact' },
       { id: 'categories', label: 'Categories' },
       { id: 'holding-targets', label: 'Holding Targets' },
@@ -202,6 +204,7 @@ const CONTENT_MAP = {
   dashboard: DashboardHelp,
   holdings: HoldingsHelp,
   'monthly-report': MonthlyReportHelp,
+  'decision-journal': DecisionJournalHelp,
   'reinvestment-impact': ReinvestmentImpactHelp,
   categories: CategoriesHelp,
   'holding-targets': HoldingTargetsHelp,

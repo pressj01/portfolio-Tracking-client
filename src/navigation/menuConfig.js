@@ -39,6 +39,7 @@ export const NAVIGATION_ITEMS = [
     link('split-view', 'Split View', '/split-screen', { title: 'Show two pages side by side. Each pane can use a different account; they still share one date range' }),
     link('holdings', 'Holdings', '/holdings'),
     link('monthly-report', 'Monthly Portfolio Report', '/monthly-report'),
+    link('decision-journal', 'Investment Decision Journal', '/decision-journal'),
     link('categories', 'Categories', '/categories'),
     link('holding-targets', 'Holding Targets', '/holding-targets'),
     link('growth', 'Growth', '/growth'),

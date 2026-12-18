@@ -121,6 +121,29 @@ def _income_forecasts(conn):
     """)
 
 
+def _investment_decisions(conn):
+    conn.execute("""
+        CREATE TABLE investment_decisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope_type TEXT NOT NULL, scope_id INTEGER NOT NULL,
+            kind TEXT NOT NULL, decided TEXT NOT NULL, review TEXT NOT NULL,
+            original TEXT NOT NULL, chosen TEXT NOT NULL, cents INTEGER NOT NULL,
+            rationale TEXT NOT NULL, expectations TEXT NOT NULL,
+            notes TEXT NOT NULL, reviewed INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    conn.execute("CREATE INDEX decision_scope ON investment_decisions(scope_type, scope_id, decided)")
+
+
+def _decision_trade_prices(conn):
+    conn.execute("ALTER TABLE investment_decisions ADD COLUMN buy_price REAL")
+    conn.execute("ALTER TABLE investment_decisions ADD COLUMN sell_price REAL")
+
+
+def _journal_trade_details(conn):
+    conn.execute("ALTER TABLE investment_decisions ADD COLUMN trade_details TEXT NOT NULL DEFAULT '{}'")
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -129,6 +152,9 @@ MIGRATIONS = [
     Migration(5, "portfolio_guardrails", _portfolio_guardrails),
     Migration(6, "holding_refresh_status", _holding_refresh_status),
     Migration(7, "income_forecasts", _income_forecasts),
+    Migration(8, "investment_decisions", _investment_decisions),
+    Migration(9, "decision_trade_prices", _decision_trade_prices),
+    Migration(10, "journal_trade_details", _journal_trade_details),
 ]
 
 

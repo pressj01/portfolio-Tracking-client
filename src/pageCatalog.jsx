@@ -62,6 +62,7 @@ import RetirementReadiness from './pages/RetirementReadiness'
 import CashFlowSustainability from './pages/CashFlowSustainability'
 import CashFlowCalendar from './pages/CashFlowCalendar'
 import MonthlyReport from './pages/MonthlyReport'
+import DecisionJournal from './pages/DecisionJournal'
 import DividendHistory from './pages/DividendHistory'
 import DividendLedger from './pages/DividendLedger'
 import ReinvestmentImpact from './pages/ReinvestmentImpact'
@@ -142,6 +143,7 @@ export const PAGE_GROUPS = [
     pages: [
       { path: '/holdings', label: 'Holdings', element: <ManageHoldings /> },
       { path: '/monthly-report', label: 'Monthly Portfolio Report', element: <MonthlyReport /> },
+      { path: '/decision-journal', label: 'Investment Decision Journal', element: <DecisionJournal /> },
       { path: '/categories', label: 'Categories', element: <Categories /> },
       { path: '/holding-targets', label: 'Holding Targets', element: <HoldingTargets /> },
       { path: '/growth', label: 'Growth', element: <GrowthWorkspace /> },
