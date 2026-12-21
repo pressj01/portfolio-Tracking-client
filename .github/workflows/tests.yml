@@ -76,3 +76,12 @@ jobs:
       # vite directly: `npm run build` first regenerates the icons with Python.
       - name: Build
         run: npx vite build
+
+      # docs/etrade-customer-builds.md: needs an approved Vendor key first.
+      - name: E*TRADE data is not in the customer build
+        shell: bash
+        run: |
+          if grep -rlE "api/etrade|developer\.etrade\.com" dist --include="*.js"; then
+            echo "The E*TRADE connection must not ship to customers yet."
+            exit 1
+          fi

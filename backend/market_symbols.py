@@ -8,6 +8,9 @@ _ACCOUNTING_SYMBOL_ALIASES = {
     "AITXD": "AITX",  # temporary post-reverse-split suffix
     "NYCB": "FLG",    # renamed Flagstar Financial
     "WPAY": "TOPW",   # renamed Roundhill Top WeeklyPay ETF
+    "TUGN": "SEPQ",   # STF Tactical Growth & Income ETF, renamed Aug 2026
+    # Schwab exports some holdings by CUSIP; the CUSIP and the ticker are one lot.
+    "53656F169": "SEPQ",  # STF Tactical Growth & Income ETF
 }
 
 # Share classes stored the way Fidelity writes them (no separator), with the

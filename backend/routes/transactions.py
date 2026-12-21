@@ -1537,6 +1537,13 @@ _ROUND_TRIP_CLOSED_TOLERANCE = 1e-3
 _MISSING_SALE_MIN_SHARES = 0.01
 
 
+def _lot_key(profile_id, ticker):
+    """(account, symbol) with a renamed or CUSIP-exported ticker under its
+    current symbol (market_symbols' accounting aliases), so a position bought
+    under its old ticker and held under its new one is one position."""
+    return (int(profile_id or 1), _app._accounting_symbol_for_ticker(str(ticker or "").upper()))
+
+
 def _mark_closed_position_events(equity_events, dividend_events, current_positions):
     """Set ``closed_position`` on every ledger event, one round trip at a time.
 
@@ -1558,9 +1565,10 @@ def _mark_closed_position_events(equity_events, dividend_events, current_positio
     instead, and the positions come back as a list of
     ``{profile_id, ticker, shares}``.
     """
+    current_positions = {_lot_key(pid, ticker) for pid, ticker in current_positions}
     grouped = {}
     for event in equity_events:
-        key = (int(event.get("profile_id") or 1), str(event.get("ticker") or "").upper())
+        key = _lot_key(event.get("profile_id"), event.get("ticker"))
         grouped.setdefault(key, []).append(event)
 
     missing_sales = []
@@ -1614,7 +1622,7 @@ def _mark_closed_position_events(equity_events, dividend_events, current_positio
             )
 
     for event in dividend_events:
-        key = (int(event.get("profile_id") or 1), str(event.get("ticker") or "").upper())
+        key = _lot_key(event.get("profile_id"), event.get("ticker"))
         trips = round_trips.get(key)
         if not trips:
             event["closed_position"] = key not in current_positions

@@ -1262,8 +1262,9 @@ export function StockValuationHelp() {
       <p style={{ marginBottom: '1rem' }}>
         The Stock Valuation screen estimates what a stock is <strong>worth</strong> and tells you whether
         today's price is <strong>undervalued, fairly valued, or overvalued</strong>. Type a ticker and it
-        builds an intrinsic value from a discounted cash flow blended with several fair-value models, shows a
-        plain over/under verdict, and lays out a full ratio scorecard. It is built for operating companies;
+        shows a 12-month target from analysts&apos; earnings estimates, a conservative intrinsic value, a
+        margin-of-safety price and a one-year range of likely prices, then a plain over/under verdict and a full
+        ratio scorecard. It is built for operating companies;
         funds (ETFs, CEFs, mutual funds, BDCs) are turned away because a company DCF doesn't apply to them.
       </p>
 
@@ -1271,18 +1272,65 @@ export function StockValuationHelp() {
         <img src="./help-screenshots/stock-valuation/verdict-and-intrinsic-value.jpg" alt="Stock Valuation verdict banner, intrinsic-value method table, implied-price chart, and editable DCF assumptions" style={imgStyle} />
       </div>
 
+      <h3 style={h3}>Fair Value: Target, Intrinsic Value and One-Year Range</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The block under the verdict answers two different questions, kept apart on purpose:
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
+        <li><strong>12-month target</strong> — where analysts&apos; earnings estimates point. Earnings for the next 12
+          months (this fiscal year&apos;s and next year&apos;s estimates, blended by date) times a P/E that is
+          three-quarters today&apos;s and one-quarter the stock&apos;s own typical forward P/E over ten years. That value
+          is rolled forward a year at the cost of equity, less the dividends paid. When growth is over 40%, it uses
+          earnings midway between this fiscal year and the next 12 months; for deep cyclicals, halfway to mid-cycle
+          earnings. The range uses analysts&apos; lowest and highest estimates. Wall Street&apos;s own average target is
+          shown beside it for comparison.</li>
+        <li><strong>Intrinsic value</strong> — a conservative check that does not trust the price. 60% bear / base /
+          bull cash-flow scenarios (bear grows at half the base rate, bull at one and a half times) and 40% the
+          stock&apos;s own 25th, middle and 75th percentile P/E applied to the same earnings the target uses. Banks skip
+          the cash-flow model, and REITs use the sector multiples and dividend model instead.</li>
+        <li><strong>Margin-of-safety price</strong> — intrinsic value less 25% for steady businesses, 30% for
+          moderately cyclical or growth-with-cyclical-risk ones, and 35% for deep cyclicals.</li>
+        <li><strong>Cyclicality score (0–100)</strong> — from how far the company&apos;s earnings have fallen from a peak
+          in the last ten years, how often they drop 20% or more in a year, and how cyclical its industry is. A single
+          quarter&apos;s one-off charge is smoothed out first.</li>
+        <li><strong>One-year range (the cone)</strong> — 90% and middle-half bands of likely prices a year out, from
+          the stock&apos;s own volatility (half the last year, half its whole history) with fat tails, centred on the
+          return investors usually expect for that much risk, after dividends. The target and intrinsic value do not
+          move it. The page also shows how often this stock&apos;s past one-year moves finished inside, below and above
+          its range; those years overlap, so treat it as a rough check.</li>
+        <li><strong>Stale estimates</strong> — a warning when the price has moved 25% or more in three months but
+          analysts&apos; estimates have barely followed.</li>
+        <li><strong>The other view</strong> — shown when the price is 15% or more from intrinsic value, because investors
+          can reasonably disagree with a conservative model. It works out what today&apos;s price assumes: the cash-flow
+          growth it needs at the model&apos;s required return, and the return it implies at the model&apos;s growth. For
+          steady, high-quality companies (return on invested capital of 15% or more, or return on equity of 20% or more when
+          ROIC isn&apos;t reported; an operating margin of 20% or more unless the return on capital is already high, so
+          efficient low-margin businesses like big retailers count; interest covered 8 times or more; a figure Yahoo
+          doesn&apos;t report is skipped) it adds a quality-company value at the 10-year
+          Treasury yield plus 1.5 points, never under 6%. Deep cyclicals don&apos;t get that lower rate; instead it
+          notes the market may be pricing a boom to last, or a downturn to come. When the model says a stock is
+          cheap, it shows which method makes the gap and other reasons the price might be right.</li>
+      </ul>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The stock&apos;s typical P/E is rebuilt from Yahoo&apos;s past quarterly estimates, so it is approximate. If Yahoo has
+        no estimates for a stock and you saved an Alpha Vantage key in Settings, its estimates are used. Each day&apos;s
+        numbers are saved, with the default assumptions only, so the targets can be checked against what happened a
+        year later.
+      </p>
+
       <h3 style={h3}>The Verdict Banner</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        The banner compares the current price to the blended fair value and reads <strong>Undervalued</strong>{' '}
+        The banner compares the current price to the intrinsic value above (the sector-multiple blend when there isn&apos;t one) and reads <strong>Undervalued</strong>{' '}
         (more than 15% below fair value), <strong>Fairly Valued</strong> (within ±15%), or{' '}
         <strong>Overvalued</strong>. <strong>Margin of safety</strong> is the discount to fair value — positive
         is a cushion, negative means you're paying a premium. <strong>Confidence</strong> (high / medium / low)
         tells you how much to trust the number — see the accuracy section below.
       </p>
 
-      <h3 style={h3}>How Fair Value Is Estimated</h3>
+      <h3 style={h3}>Sector Multiples Cross-Check</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        Up to five methods are computed where the data allows, then blended into one intrinsic value (the
+        The older method stays further down as a cross-check, and as the intrinsic value for companies the methods
+        above don&apos;t suit. Up to five methods are computed where the data allows, then blended into one value (the
         surviving low–high range is shown beside it):
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
@@ -1299,8 +1347,12 @@ export function StockValuationHelp() {
 
       <h3 style={h3}>Editable DCF Assumptions</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        The DCF is pre-filled with automatic defaults — growth from analyst/historical figures (capped 3–20%),
-        a discount rate from the CAPM cost of equity (using beta), 2.5% terminal growth, and a 10-year horizon.
+        The DCF is pre-filled with the same starting points the scenarios use: growth from analysts&apos; next-year
+        revenue or earnings growth (2–25%, at most 5% for deep cyclicals), a discount rate from the cost of equity
+        (CAPM on a beta pulled a third of the way to 1, kept between 8% and 13%), 2.5% terminal growth and a 10-year
+        horizon. Free cash flow starts from the latest year, or the average year when the latest looks like a one-off,
+        grown by analysts&apos; expected earnings growth; deep cyclicals start from the lower of the latest and average
+        year. Your edits also drive the base scenario.
         These are <em>starting points, not gospel</em>. Edit any of the four inputs and press{' '}
         <strong>Recompute</strong> to run bull/bear scenarios; the blended value and verdict update live. This
         is the single most useful habit on this screen — see how far the fair value moves when you nudge the
@@ -1334,7 +1386,7 @@ export function StockValuationHelp() {
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
         <li><strong>Valuation multiples</strong> — forward P/E, PEG, P/B, P/S, FCF yield, dividend payout vs. the sector.</li>
-        <li><strong>Profitability &amp; returns</strong> — ROE, ROA, and operating/net/gross margins.</li>
+        <li><strong>Profitability &amp; returns</strong> — return on invested capital, ROE, ROA, and operating/net/gross margins.</li>
         <li><strong>Financial health</strong> — debt/equity, debt ratio, interest coverage, current ratio.</li>
         <li><strong>Risk-adjusted returns</strong> — Sharpe, Sortino, Calmar, and Omega ratios over ~3 years of daily prices.</li>
       </ul>

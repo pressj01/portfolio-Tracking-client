@@ -66,6 +66,7 @@ class NanSafeJSONProvider(DefaultJSONProvider):
         kwargs.setdefault("allow_nan", False)
         return super().dumps(_sanitize_nan(obj), **kwargs)
 from config import get_connection, DB_PATH
+import alpha_vantage
 import fred_provider
 from license_manager import register_routes as register_license_routes
 from database import ensure_tables_exist, expand_owner_rollup_profile_ids
@@ -425,6 +426,17 @@ def _yahoo_symbol(ticker):
     return mapped or ticker
 
 
+def _is_unmapped_cusip(symbol):
+    """A CUSIP with no Yahoo symbol: a bond, valued from broker prices.
+
+    Some brokers also export funds by CUSIP. Once the symbol map gives one a
+    Yahoo symbol, it is priced like any other holding.
+    """
+    if not _is_bond_cusip(symbol):
+        return False
+    return str(_yahoo_symbol(symbol) or "").strip().upper() == str(symbol or "").strip().upper()
+
+
 def _yf_ticker(symbol, *args, **kwargs):
     """Selected-provider Ticker facade for the market spelling of a symbol."""
     return market_data_provider.ticker(_yahoo_symbol(symbol), *args, **kwargs)
@@ -539,8 +551,9 @@ def _chunked_yf_download(tickers, chunk_size=25, provider_override=None, **kwarg
     # Bonds held under a CUSIP have no Yahoo listing; they are valued from
     # broker prices instead. Asking for them only costs a request and comes
     # back empty, so they are left out and every caller sees them as unpriced,
-    # which keeps the holding's saved broker price.
-    tickers = [t for t in tickers or [] if not _is_bond_cusip(t)]
+    # which keeps the holding's saved broker price. A CUSIP the symbol map
+    # translates (a fund exported by CUSIP) is asked for like any symbol.
+    tickers = [t for t in tickers or [] if not _is_unmapped_cusip(t)]
 
     if not tickers:
         return pd.DataFrame()
@@ -1485,7 +1498,7 @@ def _build_transaction_aware_portfolio_series(
     # broker trade and position prices rather than dropped from the history.
     bond_symbols = set()
     for symbol in requested_market_symbols:
-        if not _is_bond_cusip(symbol):
+        if not _is_unmapped_cusip(symbol):
             continue
         series = _bond_broker_price_series(
             symbol, prices.index, raw_transactions, current_holdings,
@@ -12652,7 +12665,12 @@ def _missing_sale_positions(conn, profile_id, tickers=None):
     """
     query = "SELECT * FROM transactions WHERE profile_id = ?"
     params = [profile_id]
-    wanted = sorted({str(t or "").upper() for t in (tickers or []) if t})
+    # Every spelling of each ticker's lot, so trades under a former ticker count.
+    wanted = sorted({
+        alias
+        for t in (tickers or []) if t
+        for alias in _accounting_aliases_for_ticker(str(t).upper())
+    } | {str(t or "").upper() for t in (tickers or []) if t})
     if tickers is not None:
         if not wanted:
             return []
@@ -19579,6 +19597,15 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
 
+# E*TRADE key and daily sign-in (routes/etrade.py).
+# Customer builds leave it out: docs/etrade-customer-builds.md.
+try:
+    from routes import etrade as _routes_etrade  # noqa: E402
+except ImportError:
+    pass
+else:
+    _routes_etrade.register_routes(sys.modules[__name__])
+
 # Broker symbol: moved to routes/symbols.py (scripts/split_app_routes.py).
 from routes import symbols as _routes_symbols  # noqa: E402
 _routes_symbols.register_routes(sys.modules[__name__])
@@ -19640,6 +19667,7 @@ from routes.symbols import (  # noqa: E402,F401  re-exported: app.<name> keeps w
     _xirr,
     _yahoo_symbol_candidates,
     _yahoo_symbols_for,
+    alpha_vantage_data_provider,
     api_health,
     fred_data_provider,
     market_feed_clear_price_cache,

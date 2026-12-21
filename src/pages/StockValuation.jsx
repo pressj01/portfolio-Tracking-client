@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { API_BASE } from '../config'
 import ThemedPlot from '../components/ThemedPlot'
+import FairValuePanel from '../components/FairValuePanel'
 import { formatMoney, formatMoneyCompact } from '../utils/money'
 import {
   toneClass,
@@ -39,6 +40,7 @@ const SECTION_HELP = {
   quality: {
     intro: 'Profitability and returns on capital answer "is this a good business?" — separate from whether it is cheap. Higher is better; consistently high figures signal a durable advantage.',
     items: [
+      ['Return on invested capital', 'After-tax operating profit ÷ the money invested in the business (debt plus equity), averaged over two years. The fairest single test of a good business: a retailer can earn 4% on sales but 18% on its capital, and unlike return on equity it isn’t inflated by buybacks or debt. Above ~15% is high.'],
       ['Return on equity', 'Net income ÷ shareholder equity — profit earned on each dollar of owners’ capital. CVS’s 3.75% is weak, dragged down by depressed earnings.'],
       ['Return on assets', 'Net income ÷ total assets — how efficiently the whole asset base is put to work.'],
       ['Operating margin', 'Operating profit ÷ revenue — core profitability before financing and taxes. CVS’s 4.1% is thin.'],
@@ -99,7 +101,11 @@ const CONFIDENCE_NOTE = {
 }
 
 function VerdictBanner({ data }) {
-  const { verdict, intrinsic, price } = data
+  const { verdict, price } = data
+  // The fair value block's intrinsic value when it has one; the sector-multiple
+  // blend (and its confidence label) only when it doesn't.
+  const fairValue = data.fair_value?.intrinsic?.base
+  const intrinsic = fairValue ? { value: fairValue } : data.intrinsic
   const confNote = CONFIDENCE_NOTE[intrinsic.confidence]
   return (
     <div className={`stock-check-verdict tone-${toneClass(verdict.tone)}`}>
@@ -321,10 +327,10 @@ export default function StockValuation() {
         <div>
           <h1>Stock Valuation (DCF)</h1>
           <p>
-            Estimate what a stock is worth from a discounted cash flow blended with
-            fair-multiple and dividend-discount models, then see whether today's price
-            is undervalued, fair, or overvalued — alongside a full ratio scorecard for
-            valuation, profitability, financial health, and risk-adjusted returns.
+            A 12-month target built from analysts' earnings estimates, a conservative
+            intrinsic value from bear, base and bull cash-flow scenarios and the stock's
+            own usual P/E, and a one-year range of likely prices, alongside a full ratio
+            scorecard for valuation, profitability, financial health, and risk-adjusted returns.
           </p>
         </div>
       </div>
@@ -364,7 +370,13 @@ export default function StockValuation() {
 
           <VerdictBanner data={data} />
 
-          <h3 className="stock-check-section-title">Intrinsic value</h3>
+          <FairValuePanel data={data} />
+
+          <h3 className="stock-check-section-title stock-check-section-title-spaced">Sector multiples cross-check</h3>
+          <p className="fv-note">
+            The older method: sector &quot;fair&quot; multiples and a dividend model, blended with a plain DCF. It stays as a
+            cross-check, and as the intrinsic value for companies the methods above don&apos;t suit, such as REITs.
+          </p>
           <div className="stock-val-intrinsic">
             <MethodTable intrinsic={data.intrinsic} />
             <IntrinsicChart methods={data.intrinsic.methods} price={data.price} />

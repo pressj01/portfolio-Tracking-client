@@ -30,6 +30,11 @@ from config import get_connection
 from options_backtest import run_options_backtest
 from options_pricing import price_option, black_scholes
 
+try:
+    import etrade
+except ImportError:      # customer builds: docs/etrade-customer-builds.md
+    etrade = None
+
 # ---------------------------------------------------------------------------
 # Caches (in-memory, TTL)
 # ---------------------------------------------------------------------------
@@ -388,7 +393,13 @@ def _fetch_chain(ticker: str, expiration: str, session_ticker=None, chain=None) 
             lambda: yahoo_gateway.call(lambda: t.option_chain(expiration)),
         )
 
-    quote = _fetch_quote(ticker, session_ticker=session_ticker)
+    result = _priced_chain(ticker, expiration, chain, _fetch_quote(ticker, session_ticker=session_ticker))
+    _cache_set(_chain_cache, key, result)
+    return result
+
+
+def _priced_chain(ticker: str, expiration: str, chain, quote: dict) -> dict:
+    """Greeks and mid prices for yfinance-shaped ``calls`` and ``puts`` frames."""
     spot = quote.get('last') or quote.get('ask') or 0.0
     r = 0.0375
     q = quote.get('div_yield') or 0.0
@@ -431,7 +442,7 @@ def _fetch_chain(ticker: str, expiration: str, session_ticker=None, chain=None) 
     calls = [_row(r_, 'call') for _, r_ in chain.calls.iterrows()]
     puts = [_row(r_, 'put') for _, r_ in chain.puts.iterrows()]
 
-    result = {
+    return {
         'ticker': ticker.upper(),
         'expiration': expiration,
         'spot': spot,
@@ -441,8 +452,74 @@ def _fetch_chain(ticker: str, expiration: str, session_ticker=None, chain=None) 
         'calls': calls,
         'puts': puts,
     }
-    _cache_set(_chain_cache, key, result)
+
+
+# ---------------------------------------------------------------------------
+# E*TRADE backup
+# ---------------------------------------------------------------------------
+# For screens that look at one ticker at a time. The scanners keep calling
+# _fetch_chain / _fetch_expirations directly: they walk hundreds of tickers,
+# and E*TRADE does not publish how many requests an individual key may make.
+
+_etrade_chain_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+
+
+def _etrade_ready() -> bool:
+    return etrade is not None and etrade.ready()
+
+
+def _etrade_chain(ticker: str, expiration: str) -> dict:
+    key = (ticker.upper(), expiration)
+    cached = _cache_get(_etrade_chain_cache, key, _CHAIN_TTL)
+    if cached:
+        return cached
+    chain = etrade.option_chain(ticker, expiration)
+    spot = etrade.last_price(ticker)
+    if not spot:
+        raise etrade.ETradeError(f'E*TRADE has no price for {ticker.upper()}.')
+    # Yahoo's last saved quote still supplies the dividend yield.
+    quote = {**_fetch_quote(ticker), 'last': spot}
+    result = _priced_chain(ticker, expiration, chain, quote)
+    result.update(source='E*TRADE', delayed=chain.delayed)
+    _cache_set(_etrade_chain_cache, key, result)
     return result
+
+
+def chain_with_backup(ticker: str, expiration: str) -> dict:
+    """Yahoo's chain, or E*TRADE's when Yahoo fails and the user is signed in."""
+    try:
+        result = _fetch_chain(ticker, expiration)
+        if result.get('calls') or result.get('puts') or not _etrade_ready():
+            return result
+    except Exception:
+        if not _etrade_ready():
+            raise
+        try:
+            return _etrade_chain(ticker, expiration)
+        except Exception:
+            pass
+        raise
+    try:
+        return _etrade_chain(ticker, expiration)
+    except Exception:
+        return result
+
+
+def expirations_with_backup(ticker: str) -> list[str]:
+    """Yahoo's expirations, or E*TRADE's when Yahoo has none and the user is signed in."""
+    problem = None
+    try:
+        exps = _fetch_expirations(ticker)
+    except Exception as exc:
+        exps, problem = [], exc
+    if not exps and _etrade_ready():
+        try:
+            return etrade.expirations(ticker)
+        except Exception:
+            pass
+    if problem is not None:
+        raise problem
+    return exps
 
 
 # ---------------------------------------------------------------------------
@@ -1289,7 +1366,7 @@ def register_routes(app):
         if not ticker:
             return jsonify(error='ticker required'), 400
         try:
-            exps = _fetch_expirations(ticker)
+            exps = expirations_with_backup(ticker)
             return jsonify(ticker=ticker, expirations=exps)
         except Exception as e:
             return jsonify(error=str(e)), 500
@@ -1301,7 +1378,7 @@ def register_routes(app):
         if not ticker or not expiration:
             return jsonify(error='ticker and expiration required'), 400
         try:
-            return jsonify(_fetch_chain(ticker, expiration))
+            return jsonify(chain_with_backup(ticker, expiration))
         except Exception as e:
             return jsonify(error=str(e)), 500
 

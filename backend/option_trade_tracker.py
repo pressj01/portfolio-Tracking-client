@@ -692,7 +692,7 @@ def open_option_liquidating_value(conn, profile_ids):
     if not legs:
         return None
 
-    from options_api import _fetch_chain
+    from options_api import chain_with_backup
 
     chains = {}
 
@@ -700,7 +700,7 @@ def open_option_liquidating_value(conn, profile_ids):
         key = (underlying, expiration)
         if key not in chains:
             try:
-                chains[key] = _fetch_chain(underlying, expiration)
+                chains[key] = chain_with_backup(underlying, expiration)
             except Exception:
                 chains[key] = None
         return chains[key]

@@ -27,3 +27,23 @@ shipped; fix forward with a new one, and add a test for it.
 with `scripts/split_app_routes.py`; see `docs/backend-routes.md`. Inside a
 route module, names app.py still owns are read as `_app.<name>`. A test that
 patches a moved function must patch it on its route module, not on `app`.
+
+## E*TRADE Data Stays Out of Customer Builds
+
+The live E*TRADE connection (`backend/etrade.py`, `backend/routes/etrade.py`,
+`src/components/ETradeSettingsCard.jsx`) is for the owner's own copy, run from
+source. E*TRADE's agreement requires an approved **Vendor** key before customers
+may use it, and the owner does not have one yet.
+
+- Do not bundle it, expose it, or remove its exclusions from any installer,
+  build script, workflow or release. This does not affect E*TRADE file imports.
+- Do not turn it on because a key exists. Wait until the owner says E*TRADE has
+  approved the Vendor key, then follow `docs/etrade-customer-builds.md`.
+- Keep the code read-only: no account or order requests.
+
+## API Keys and Secrets
+
+Every provider key (Tiingo, FRED, Alpha Vantage, E*TRADE) is entered by the user
+in Settings and stored only in the local database. Never put a key, secret or
+token in code, tests, docs, logs, commits or error messages. Never commit,
+bundle or share `portfolio.db` or its backups.

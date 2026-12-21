@@ -15363,3 +15363,32 @@ body.ctb-maximized-open {
   padding: 0.45rem 0.9rem 0.6rem;
   font-size: 0.92rem;
 }
+
+/* Fair value block on Stock Valuation (components/FairValuePanel.jsx) */
+.fv-summary { padding: 1rem 1.15rem; margin-bottom: 1rem; }
+.fv-summary-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; font-size: 0.82rem; }
+.fv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem 1.25rem; }
+.fv-stat-value-small { font-size: 1.1rem; }
+[data-theme="light"] .fv-target { color: #9a6700; }
+[data-theme="light"] .fv-intrinsic { color: #1f5fbf; }
+.fv-stat { display: flex; flex-direction: column; gap: 0.15rem; padding-left: 0.75rem; border-left: 1px solid var(--border); }
+.fv-stat:first-child { padding-left: 0; border-left: none; }
+.fv-stat-label { color: var(--text-muted); font-size: 0.8rem; }
+.fv-stat-value { color: var(--text-strong); font-size: 1.55rem; font-weight: 800; line-height: 1.2; }
+.fv-stat-sub { color: var(--text-muted); font-size: 0.78rem; }
+.fv-target { color: #e0b84c; }
+.fv-intrinsic { color: #5aa0f0; }
+.fv-floor, .fv-pos { color: var(--pos); }
+.fv-neg { color: var(--neg-soft); }
+td.fv-target, td.fv-intrinsic { font-weight: 800; }
+.fv-sentence { margin: 0.9rem 0 0.4rem; color: var(--text-strong); font-size: 0.98rem; line-height: 1.55; }
+.fv-warning { margin: 0.6rem 0; padding: 0.6rem 0.8rem; }
+.fv-card { padding: 1rem 1.15rem; margin-bottom: 1rem; }
+.fv-heading { margin: 0 0 0.6rem; color: var(--text-strong); font-size: 1rem; }
+.fv-note { margin: 0.6rem 0 0; color: var(--text-muted); font-size: 0.84rem; line-height: 1.55; }
+.fv-table-wrap { margin-bottom: 0.6rem; }
+.fv-table { min-width: 0; width: 100%; }
+.fv-other { border-left: 3px solid #b48ef0; }
+.fv-other-lead { margin: 0 0 0.5rem; color: var(--text-strong); font-size: 0.92rem; line-height: 1.55; }
+.fv-other-list { margin: 0; padding-left: 1.2rem; color: var(--text); font-size: 0.9rem; line-height: 1.6; }
+.fv-other-list li { margin-bottom: 0.35rem; }

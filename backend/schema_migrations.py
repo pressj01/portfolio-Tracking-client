@@ -144,6 +144,35 @@ def _journal_trade_details(conn):
     conn.execute("ALTER TABLE investment_decisions ADD COLUMN trade_details TEXT NOT NULL DEFAULT '{}'")
 
 
+def _valuation_snapshots(conn):
+    """Version 11: the Stock Valuation screen's fair value, one row per stock per
+    day, so its 12-month targets and price cones can be scored a year later."""
+    conn.execute("""
+        CREATE TABLE valuation_snapshots (
+            ticker TEXT NOT NULL, observed_on TEXT NOT NULL, price REAL,
+            target REAL, target_low REAL, target_high REAL,
+            intrinsic REAL, intrinsic_low REAL, intrinsic_high REAL, buy_below REAL,
+            cone_p5 REAL, cone_p50 REAL, cone_p95 REAL,
+            eps_fy0 REAL, eps_fy1 REAL, estimates_source TEXT, cyclicality INTEGER,
+            details TEXT NOT NULL DEFAULT '{}',
+            PRIMARY KEY (ticker, observed_on)
+        )
+    """)
+
+
+def _broker_accounts(conn):
+    """Version 12: which broker account each portfolio imports from, kept as
+    the account number's last digits only (broker_accounts.py)."""
+    conn.execute("""
+        CREATE TABLE broker_accounts (
+            broker TEXT NOT NULL, account_ref TEXT NOT NULL,
+            profile_id INTEGER NOT NULL, label TEXT,
+            first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+            PRIMARY KEY (broker, account_ref)
+        )
+    """)
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -155,6 +184,8 @@ MIGRATIONS = [
     Migration(8, "investment_decisions", _investment_decisions),
     Migration(9, "decision_trade_prices", _decision_trade_prices),
     Migration(10, "journal_trade_details", _journal_trade_details),
+    Migration(11, "valuation_snapshots", _valuation_snapshots),
+    Migration(12, "broker_accounts", _broker_accounts),
 ]
 
 

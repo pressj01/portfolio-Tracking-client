@@ -1,3 +1,4 @@
+import { ETRADE_DATA } from '../features'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { API_BASE } from '../config'
@@ -2596,6 +2597,11 @@ export default function OptionTradingTools() {
           </div>
         )}
         {(marketLoading || chainLoading) && <div className="opt-loading-line"><span /> Loading live market data…</div>}
+        {ETRADE_DATA && !chainLoading && chain?.source === 'E*TRADE' && (
+          <p role="status" style={{ color: 'var(--text-dim)', fontSize: '0.8rem', margin: '0.4rem 0' }}>
+            Yahoo could not supply this option chain, so it comes from E*TRADE{chain.delayed ? ' (delayed prices)' : ''}.
+          </p>
+        )}
         {marketError && <div className="opt-error">{marketError}</div>}
       </section>
 

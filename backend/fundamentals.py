@@ -6,7 +6,8 @@ dividends and four years of statements). When the user has Tiingo enabled in
 Settings, Tiingo's fundamentals (annual statements and daily market value /
 enterprise value) replace Yahoo's statement figures; any Tiingo failure -
 plan without fundamentals, hourly limit, unknown symbol - quietly falls back
-to Yahoo.
+to Yahoo. When Yahoo has no analyst estimates for a stock and the user saved
+their own Alpha Vantage key, its estimates fill that gap.
 
 Every number on the tab comes from ``compute_metrics`` on one plain record,
 so the math is the same whatever the source. Records are cached in the
@@ -134,6 +135,7 @@ def compute_metrics(rec: dict, today: date | None = None) -> dict:
         ),
         estimates=[dict(year=e["year"], eps=_r(e.get("eps")), revenue=_r(_num(e.get("revenue")) / 1e9 if _num(e.get("revenue")) else None, 1),
                         analysts=e.get("analysts")) for e in est[:3]],
+        estimates_source=(rec.get("estimates_source") or "Yahoo") if est else None,
     )
 
 
@@ -205,6 +207,18 @@ def _row(frame, *names):
     return {}
 
 
+def _ebitda(inc):
+    """Yahoo's EBITDA, or EBIT plus depreciation now that the row is often
+    missing. Its normalized figure leaves out one-off items, so it comes last."""
+    reported, normalized = _row(inc, "EBITDA"), _row(inc, "Normalized EBITDA")
+    ebit, depreciation = _row(inc, "EBIT"), _row(inc, "Reconciled Depreciation")
+    out = {}
+    for y in {*reported, *normalized, *ebit}:
+        built = ebit[y] + depreciation[y] if ebit.get(y) is not None and depreciation.get(y) is not None else None
+        out[y] = next((v for v in (reported.get(y), built, normalized.get(y)) if v is not None), None)
+    return out
+
+
 def from_yahoo(symbol: str) -> dict:
     import yfinance as yf
 
@@ -220,7 +234,9 @@ def from_yahoo(symbol: str) -> dict:
     if rec["is_fund"]:
         return rec
     inc, bal, cfs = tk.income_stmt, tk.balance_sheet, tk.cashflow
-    rev = _row(inc, "Total Revenue")
+    # Yahoo no longer always sends "Total Revenue" (seen missing in December 2026). Without a revenue
+    # row every year below is skipped, so use the one it still sends.
+    rev = _row(inc, "Total Revenue", "Operating Revenue")
     ni = _row(inc, "Net Income Common Stockholders", "Net Income")
     eps = _row(inc, "Diluted EPS", "Basic EPS")
     shares = _row(inc, "Diluted Average Shares", "Basic Average Shares")
@@ -233,7 +249,7 @@ def from_yahoo(symbol: str) -> dict:
             n = shares.get(y) or year_end_shares.get(y) or now_shares
             if n:
                 eps[y] = v / n
-    ebitda = _row(inc, "EBITDA", "Normalized EBITDA")
+    ebitda = _ebitda(inc)
     fcf = _row(cfs, "Free Cash Flow")
     divp = _row(cfs, "Cash Dividends Paid", "Common Stock Dividend Paid")
     debt = _row(bal, "Total Debt")
@@ -305,6 +321,34 @@ def save_cache(conn, rec):
                  (rec["symbol"], rec.get("source"), rec["fetched_on"], json.dumps(rec)))
 
 
+def fill_estimates(rec, old, today):
+    """Ask Alpha Vantage for estimates Yahoo did not have. Returns a note or None.
+
+    The free plan allows few requests a day, so one answer per stock (even "no
+    estimates") serves every refresh that day."""
+    if rec.get("is_fund") or any(_num(e.get("eps")) is not None for e in rec.get("estimates") or []):
+        return None
+    import alpha_vantage as av
+
+    symbol = rec.get("symbol")
+    try:
+        if not av.active_key():
+            return None
+        if old and old.get("estimates_checked") == today.isoformat():
+            rows = old["estimates"] if old.get("estimates_source") == "Alpha Vantage" else []
+        else:
+            years = [a["year"] for a in rec.get("annual") or []]
+            rows = av.annual_estimates(symbol, after_year=max(years) if years else None)
+    except av.AlphaVantageError as exc:
+        return f"No analyst estimates for {symbol}: Yahoo had none. {exc}"
+    except Exception:
+        return f"No analyst estimates for {symbol}: Yahoo had none and Alpha Vantage could not be used."
+    rec["estimates_checked"] = today.isoformat()
+    if rows:
+        rec.update(estimates=rows, estimates_source="Alpha Vantage")
+    return None
+
+
 def load_record(conn, symbol, *, force=False, today=None, tiingo=None):
     """Cached record if fetched today, otherwise Yahoo overlaid with Tiingo's
     statements when Tiingo is enabled, cached for the day. A failed fetch
@@ -324,6 +368,8 @@ def load_record(conn, symbol, *, force=False, today=None, tiingo=None):
         rec = from_yahoo(symbol)
     except Exception as exc:
         return old, f"Could not refresh {symbol}: {exc}"
+    # Before Tiingo's statements: both sources label fiscal years as Yahoo does.
+    estimate_note = fill_estimates(rec, old, today)
     if tiingo and not rec.get("is_fund"):
         try:
             t = from_tiingo(symbol)
@@ -337,4 +383,4 @@ def load_record(conn, symbol, *, force=False, today=None, tiingo=None):
             note = f"Tiingo fundamentals unavailable for {symbol} ({str(exc)[:80]}) - Yahoo used"
     rec["fetched_on"] = today.isoformat()
     save_cache(conn, rec)
-    return rec, note
+    return rec, " ".join(n for n in (note, estimate_note) if n) or None

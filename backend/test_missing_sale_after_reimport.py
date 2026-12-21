@@ -335,5 +335,24 @@ class MissingSaleDetectionTest(unittest.TestCase):
         self.assertEqual([d["missing_sale"] for d in dividends], [False, True])
 
 
+class RenamedTickerLotTest(unittest.TestCase):
+    """Trades under a former ticker or a CUSIP belong to the holding under the new symbol."""
+
+    def test_old_ticker_trades_are_not_a_missing_sale(self):
+        from unittest.mock import patch
+        import market_symbols
+        events = [
+            {"profile_id": 2, "ticker": "OLDX", "transaction_type": "BUY", "shares": 10, "transaction_date": "2026-01-05"},
+            {"profile_id": 2, "ticker": "NEWX", "transaction_type": "BUY", "shares": 5, "transaction_date": "2026-09-05"},
+        ]
+        dividends = [{"profile_id": 2, "ticker": "OLDX", "transaction_date": "2026-03-01"}]
+        with patch.dict(market_symbols._ACCOUNTING_SYMBOL_ALIASES, {"OLDX": "NEWX", "037833100": "NEWX"}):
+            missing = app_module._mark_closed_position_events([dict(e) for e in events], dividends, {(2, "037833100")})
+            self.assertEqual(missing, [])
+            self.assertFalse(dividends[0]["closed_position"])
+            missing = app_module._mark_closed_position_events([dict(e) for e in events], [], set())
+            self.assertEqual(missing, [{"profile_id": 2, "ticker": "NEWX", "shares": 15.0}])
+
+
 if __name__ == "__main__":
     unittest.main()

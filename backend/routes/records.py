@@ -118,8 +118,27 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
         )
 
         import uuid
+        import broker_accounts
         path = _app._upload_path("txn_", f.filename)
         f.save(path)
+        file_account = broker_accounts.account_from_file(fmt, f.filename, path)
+        if file_account:
+            # A file for another portfolio's account is refused before anything
+            # is written, unless the user typed the file's account ending on the
+            # Import page (a click alone is too easy to do by mistake).
+            confirmed = request.form.get("confirm_account", "").strip().lstrip(".") == file_account["ref"]
+            conn = _app.get_connection()
+            try:
+                mismatch = broker_accounts.check(conn, profile_id, file_account)
+                if mismatch and not confirmed:
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+                    return jsonify({"error": mismatch["message"], "account_match": mismatch}), 400
+                broker_accounts.remember(conn, profile_id, file_account)
+            finally:
+                conn.close()
         try:
             parsed = _app.TXN_PARSERS[fmt](path, f.filename)
             parsed = _app._filter_shear_group_result_for_profile(parsed, profile_id)

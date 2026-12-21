@@ -386,6 +386,185 @@ def _val_fcf_cagr(cashflow):
         return None
 
 
+def _fv_call(fn, default=None):
+    """One Yahoo request for the fair value block. Its parts are optional, so a
+    failure (or Yahoo's rate-limit cooldown) leaves that part out."""
+    try:
+        return _app.yahoo_gateway.call(fn, fail_fast=True)
+    except Exception:
+        return default
+
+
+_risk_free_cache = {"value": None, "at": 0.0}
+
+
+def _fv_risk_free():
+    """10-year Treasury yield as a fraction, from ^TNX, cached for six hours."""
+    import time
+    cache = _risk_free_cache
+    if cache["value"] is None or time.time() - cache["at"] > 6 * 3600:
+        hist = _fv_call(lambda: _app._yf_ticker("^TNX").history(period="5d"))
+        try:
+            value = float(hist["Close"].dropna().iloc[-1]) / 100
+            if 0 < value < 0.2:
+                cache.update(value=value, at=time.time())
+        except Exception:
+            pass
+    return cache["value"]
+
+
+def _fv_average_fcf(cashflow):
+    """Average free cash flow across the cash-flow statement's years."""
+    try:
+        if "Free Cash Flow" in cashflow.index:
+            values = [float(v) for v in cashflow.loc["Free Cash Flow"].dropna()]
+        else:
+            ocf = cashflow.loc["Operating Cash Flow"]
+            capex = cashflow.loc["Capital Expenditure"] if "Capital Expenditure" in cashflow.index else 0
+            values = [float(v) for v in (ocf + capex).dropna()]
+        return sum(values) / len(values) if len(values) >= 2 else None
+    except Exception:
+        return None
+
+
+def _fv_inputs(tk, info, symbol, price, sector, industry, beta, dividend_rate, cashflow):
+    """Gather fair_value.build's inputs, except ``dcf`` and ``fallback``, which
+    the caller adds once its own DCF has run. Every part is optional."""
+    import datetime as _dt
+    import math as _math
+
+    def num(value):
+        value = _app._research_clean_value(value)
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return None
+        return value if _math.isfinite(value) else None
+
+    estimates, source = {}, None
+    table = _fv_call(lambda: tk.earnings_estimate)
+    try:
+        for period, prefix in (("0y", "fy0"), ("+1y", "fy1")):
+            if table is not None and period in table.index:
+                row = table.loc[period]
+                estimates.update({prefix: num(row.get("avg")), f"{prefix}_low": num(row.get("low")),
+                                  f"{prefix}_high": num(row.get("high"))})
+                estimates["analysts"] = int(num(row.get("numberOfAnalysts")) or 0) or estimates.get("analysts")
+        source = "Yahoo" if estimates.get("fy0") or estimates.get("fy1") else None
+    except Exception:
+        estimates = {}
+    revenue = _fv_call(lambda: tk.revenue_estimate)
+    try:
+        for period, key in (("0y", "rev0"), ("+1y", "rev1")):
+            if revenue is not None and period in revenue.index:
+                estimates[key] = num(revenue.loc[period].get("avg"))
+    except Exception:
+        pass
+    if not source:
+        try:
+            import alpha_vantage
+            rows = alpha_vantage.annual_estimates(symbol)
+            if rows:
+                estimates = {"fy0": rows[0]["eps"], "fy1": rows[1]["eps"] if len(rows) > 1 else None,
+                             "analysts": int(rows[0].get("analysts") or 0) or None}
+                source = "Alpha Vantage"
+        except Exception:
+            pass
+    fye = None
+    for key, shift in (("nextFiscalYearEnd", 0), ("lastFiscalYearEnd", 365)):
+        stamp = num(info.get(key))
+        if stamp:
+            fye = (_dt.datetime.fromtimestamp(stamp, _dt.timezone.utc) + _dt.timedelta(days=shift)).date()
+            while fye < _dt.date.today() - _dt.timedelta(days=1):
+                fye += _dt.timedelta(days=365)
+            break
+    estimates.update(fiscal_year_end=fye, source=source)
+
+    trend = {}
+    eps_trend = _fv_call(lambda: tk.eps_trend)
+    try:
+        row = eps_trend.loc["+1y"]
+        trend = {"current": num(row.get("current")), "ago_90d": num(row.get("90daysAgo"))}
+    except Exception:
+        pass
+
+    quarter_estimates, reported = [], []
+    dates = _fv_call(lambda: tk.get_earnings_dates(limit=100))
+    try:
+        for stamp, row in dates.iterrows():
+            day = stamp.date()
+            if num(row.get("EPS Estimate")) is not None:
+                quarter_estimates.append((day, num(row.get("EPS Estimate"))))
+            if num(row.get("Reported EPS")) is not None and day <= _dt.date.today():
+                reported.append((day, num(row.get("Reported EPS"))))
+    except Exception:
+        pass
+
+    daily, month_ends, history, change_3m = [], [], [], None
+    hist = _fv_call(lambda: tk.history(period="max", auto_adjust=False))
+    try:
+        close = hist["Close"].dropna()
+        close = close[close > 0]
+        close.index = close.index.tz_localize(None) if close.index.tz is not None else close.index
+        daily = [float(v) for v in close.values]
+        month_ends = [(d.date(), float(v)) for d, v in close.resample("ME").last().dropna().items()]
+        recent = close[close.index >= close.index[-1] - _dt.timedelta(days=730)]
+        history = [{"date": d.date().isoformat(), "close": round(float(v), 2)}
+                   for d, v in recent.resample("W-FRI").last().dropna().items()]
+        if len(close) > 64:
+            change_3m = float(close.iloc[-1]) / float(close.iloc[-64]) - 1
+    except Exception:
+        pass
+
+    wall = None
+    targets = _fv_call(lambda: tk.analyst_price_targets)
+    try:
+        if targets and num(targets.get("mean")):
+            wall = {"mean": num(targets.get("mean")), "low": num(targets.get("low")),
+                    "high": num(targets.get("high")), "analysts": int(num(info.get("numberOfAnalystOpinions")) or 0) or None}
+    except Exception:
+        wall = None
+
+    return {
+        "price": price, "sector": sector, "industry": industry, "beta": beta, "dividend": dividend_rate,
+        "risk_free": _fv_risk_free(), "estimates": estimates, "estimate_trend": trend,
+        "quarter_estimates": quarter_estimates, "reported_quarters": reported, "month_ends": month_ends,
+        "daily_closes": daily, "price_change_3m": change_3m, "wall_street": wall,
+        "dcf": {},
+    }, history
+
+
+def _fv_save_snapshot(symbol, fair):
+    """One row per stock per day, so the targets can be scored a year later.
+    Only the default assumptions are saved, never a user's what-if."""
+    import datetime as _dt
+    import json as _json
+
+    target, intrinsic = fair.get("target") or {}, fair.get("intrinsic") or {}
+    cone = fair.get("cone") or {}
+    end = (cone.get("points") or [{}])[-1]
+    conn = _app.get_connection()
+    try:
+        conn.execute(
+            """INSERT OR REPLACE INTO valuation_snapshots
+               (ticker, observed_on, price, target, target_low, target_high, intrinsic, intrinsic_low,
+                intrinsic_high, buy_below, cone_p5, cone_p50, cone_p95, eps_fy0, eps_fy1, estimates_source,
+                cyclicality, details)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (symbol, _dt.date.today().isoformat(), fair.get("price"), target.get("base"), target.get("low"),
+             target.get("high"), intrinsic.get("base"), intrinsic.get("low"), intrinsic.get("high"),
+             (fair.get("buy_below") or {}).get("price"), end.get("p5"), end.get("p50"), end.get("p95"),
+             fair["estimates"].get("fy0"), fair["estimates"].get("fy1"), fair["estimates"].get("source"),
+             fair["cyclicality"]["score"],
+             _json.dumps({k: fair.get(k) for k in ("target", "intrinsic", "buy_below", "cyclicality",
+                                                     "wall_street", "estimates", "stale_estimates")})))
+        conn.commit()
+    except Exception:
+        _app.app.logger.warning("Could not save the fair value snapshot for %s", symbol, exc_info=True)
+    finally:
+        conn.close()
+
+
 def _build_stock_valuation(symbol, overrides=None):
     """Estimate intrinsic value for one ticker via a DCF blended with multiples,
     plus the full ratio set and a quality/risk scorecard.
@@ -497,6 +676,14 @@ def _build_stock_valuation(symbol, overrides=None):
     peg = info_peg if info_peg is not None else ve.peg_ratio(forward_pe, earnings_growth_pct)
     roe = info_roe if info_roe is not None else ve.roe_pct(net_income, equity)
     roa = info_roa if info_roa is not None else ve.roa_pct(net_income, total_assets)
+    roic = None
+    try:
+        capital = balance_sheet.loc["Invested Capital"].dropna() if "Invested Capital" in balance_sheet.index else []
+        if len(capital):
+            roic = ve.roic_pct(ebit, _val_stmt_value(income_stmt, "Tax Rate For Calcs"), capital.iloc[0],
+                               capital.iloc[1] if len(capital) > 1 else None)
+    except Exception:
+        roic = None
     if revenue_ps is None and shares not in (None, 0):
         total_revenue = _val_stmt_value(income_stmt, "Total Revenue", "Operating Revenue")
         revenue_ps = _app._research_money(_app._research_clean_value(total_revenue) / float(shares)) if total_revenue else None
@@ -505,17 +692,28 @@ def _build_stock_valuation(symbol, overrides=None):
     def _clamp(v, lo, hi):
         return max(lo, min(hi, v))
 
-    growth_default = None
-    for cand in (earnings_growth_pct, revenue_growth_pct):
-        if cand is not None and cand > 0:
-            growth_default = cand / 100.0
-            break
+    # Analysts' next-year growth first (see fair_value.suggested_growth); the
+    # latest quarter's year-on-year change only when there are no estimates.
+    import fair_value as fv
+    fv_inputs, history = None, []
+    try:
+        fv_inputs, history = _fv_inputs(tk, info, lookup, price, sector, industry, beta, dividend_rate, cashflow)
+    except Exception:
+        _app.app.logger.warning("Fair value inputs failed for %s", lookup, exc_info=True)
+    fv_defaults = fv.dcf_defaults(fv_inputs, free_cash_flow, _fv_average_fcf(cashflow)) if fv_inputs else {}
+    growth_default = fv_defaults.get("growth")
     if growth_default is None:
-        cagr = _val_fcf_cagr(cashflow)
-        growth_default = cagr if (cagr is not None and cagr > 0) else 0.05
-    growth_default = round(_clamp(growth_default, 0.03, 0.20), 4)
+        for cand in (earnings_growth_pct, revenue_growth_pct):
+            if cand is not None and cand > 0:
+                growth_default = cand / 100.0
+                break
+        if growth_default is None:
+            cagr = _val_fcf_cagr(cashflow)
+            growth_default = cagr if (cagr is not None and cagr > 0) else 0.05
+        growth_default = round(_clamp(growth_default, 0.03, 0.20), 4)
 
-    discount_default = ve.capm_cost_of_equity(beta)
+    discount_default = fv_defaults.get("discount") or ve.capm_cost_of_equity(beta)
+    base_fcf = fv_defaults.get("base_fcf") or free_cash_flow
     terminal_default = 0.025
     years_default = 10
 
@@ -542,7 +740,7 @@ def _build_stock_valuation(symbol, overrides=None):
         net_cash = (total_cash or 0.0) - (total_debt or 0.0)
 
     dcf = ve.discounted_cash_flow(
-        base_fcf=free_cash_flow, growth=growth, discount=discount,
+        base_fcf=base_fcf, growth=growth, discount=discount,
         terminal_growth=terminal, years=years, net_cash=net_cash or 0.0, shares=shares,
     )
     dcf_value = dcf["value"] if dcf else None
@@ -569,7 +767,25 @@ def _build_stock_valuation(symbol, overrides=None):
     if intrinsic["value"] is not None and price not in (None, 0):
         intrinsic["upside_pct"] = round((intrinsic["value"] - price) / price * 100, 1)
 
-    verdict = ve.valuation_verdict(price, intrinsic["value"])
+    # ── fair value: 12-month target, scenario intrinsic value, cone ──────────
+    fair = None
+    try:
+        inputs = dict(fv_inputs)
+        inputs["dcf"] = {"base_fcf": base_fcf, "fcf_basis": fv_defaults.get("fcf_basis"), "growth": growth,
+                         "discount": discount, "terminal": terminal, "years": years,
+                         "net_cash": net_cash or 0.0, "shares": shares}
+        inputs["fallback"] = {"value": intrinsic["value"], "low": intrinsic["low"], "high": intrinsic["high"]}
+        inputs["quality"] = {"operating_margin": operating_margin, "roe": roe, "roic": roic, "interest_coverage": int_cov,
+                             "debt_to_equity": debt_to_equity}
+        fair = fv.build(inputs, ve.discounted_cash_flow)
+        fair["history"] = history
+        if not any(overrides.get(k) not in (None, "") for k in ("growth", "discount", "terminal", "years")):
+            _fv_save_snapshot(lookup, fair)
+    except Exception:
+        _app.app.logger.warning("Fair value failed for %s", lookup, exc_info=True)
+        fair = None
+    fair_intrinsic = ((fair or {}).get("intrinsic") or {}).get("base")
+    verdict = ve.valuation_verdict(price, fair_intrinsic or intrinsic["value"])
 
     # ── risk-adjusted ratios from ~3y daily history ──────────────────────────
     try:
@@ -581,7 +797,7 @@ def _build_stock_valuation(symbol, overrides=None):
 
     sections = [
         ve.valuation_section(forward_pe, peg, price_to_book, price_to_sales, fcf_yield, payout, sector),
-        ve.quality_section(roe, roa, operating_margin, profit_margin, gross_margin),
+        ve.quality_section(roe, roa, operating_margin, profit_margin, gross_margin, roic),
         ve.health_section(debt_to_equity, dratio, int_cov, current_ratio),
         ve.risk_section(risk["sharpe"], risk["sortino"], risk["calmar"], risk["omega"]),
     ]
@@ -592,13 +808,15 @@ def _build_stock_valuation(symbol, overrides=None):
         "price": price, "market_cap": market_cap, "is_fund": False,
         "intrinsic": intrinsic,
         "verdict": verdict,
+        "fair_value": fair,
         "dcf": {
             "assumptions": {"growth": growth, "discount": discount, "terminal": terminal, "years": years},
             "defaults": {"growth": growth_default, "discount": discount_default,
                          "terminal": terminal_default, "years": years_default},
             "value": dcf_value,
             "projection": dcf["projection"] if dcf else [],
-            "base_fcf": free_cash_flow,
+            "base_fcf": base_fcf,
+            "fcf_basis": fv_defaults.get("fcf_basis") if fv_defaults.get("base_fcf") else "latest",
             "net_cash": _app._research_money(net_cash) if net_cash is not None else None,
             "note": (
                 None if dcf else

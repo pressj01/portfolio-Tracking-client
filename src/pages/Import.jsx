@@ -749,6 +749,9 @@ export default function Import() {
   const [investmentTickers, setInvestmentTickers] = useState({})
   const [txnImporting, setTxnImporting] = useState(false)
   const [txnNavOnly, setTxnNavOnly] = useState(false)
+  // The account ending the user types to import a file whose broker account
+  // belongs to another portfolio. A checkbox was too easy to tick by mistake.
+  const [txnConfirmAccount, setTxnConfirmAccount] = useState('')
   // Account key -> portfolio id (or 'new' / 'skip') for multi-account files
   const [txnAccountMap, setTxnAccountMap] = useState({})
   // Portfolio id -> whether this All-Accounts import should write to it
@@ -1006,6 +1009,11 @@ export default function Import() {
         : txnPreview.transactions.length > 0)
     : false
   const txnAccountMismatch = Boolean(txnPreview?.account_match && txnPreview.account_match.matched === false)
+  // A broker-account mismatch (broker_accounts.py) can be confirmed; a name mismatch cannot.
+  const txnBrokerAccountMismatch = txnAccountMismatch && Boolean(txnPreview?.account_match?.overridable)
+  const txnAccountConfirmed = txnBrokerAccountMismatch
+    && txnConfirmAccount.trim().replace(/^\.+/, '') === String(txnPreview?.broker_account?.ref || '')
+  const txnAccountBlocked = txnAccountMismatch && !txnAccountConfirmed
   const currentProfileRecordId = currentProfile?.id ?? null
   const currentProfileBrokerSource = currentProfile?.broker_source || ''
   const txnNeedsPositionsAck = needsPositionsSnapshotFirst(txnFormat) && !hasPositions && !txnIsMultiTransactionFormat
@@ -2349,6 +2357,36 @@ export default function Import() {
           />
           {snapshotDateControl}
 
+          {txnPreview?.broker_account && (
+            <div className={txnBrokerAccountMismatch ? 'alert alert-error' : 'alert alert-info'} style={{ marginTop: '1rem', marginBottom: 0 }}>
+              {txnBrokerAccountMismatch ? (
+                <>
+                  <strong>Wrong account?</strong> {txnPreview.account_match.message}
+                  <div style={{ marginTop: '0.6rem', fontSize: '0.88rem' }}>
+                    Importing the wrong account&apos;s file mixes two accounts&apos; holdings and history. Only if you are sure this
+                    file belongs in <strong>{currentProfileName}</strong> (for example, after opening a new account), type its
+                    account ending to unlock Import. {currentProfileName} will then be linked to account ...{txnPreview.broker_account.ref}.
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.5rem' }}>
+                    Account ending
+                    <input type="text" inputMode="numeric" autoComplete="off" value={txnConfirmAccount}
+                      onChange={(e) => setTxnConfirmAccount(e.target.value)} onPaste={(e) => e.preventDefault()}
+                      placeholder="type the digits" aria-label="Type the file's account ending to import anyway"
+                      style={{ width: 130 }} />
+                    {txnAccountConfirmed && <span>Import unlocked</span>}
+                  </label>
+                </>
+              ) : (
+                <>
+                  This file is for {txnPreview.broker_account.broker === 'schwab' ? 'Schwab' : txnPreview.broker_account.broker} account{' '}
+                  <strong data-private="">...{txnPreview.broker_account.ref}</strong>
+                  {txnPreview.broker_account.label && <> ({txnPreview.broker_account.label})</>} → importing into <strong>{currentProfileName}</strong>.
+                  {' '}The app remembers which account each portfolio uses and stops a file meant for another one.
+                </>
+              )}
+            </div>
+          )}
+
           <div style={{ marginTop: '1rem', display: 'flex', gap: '0.75rem' }}>
             <button
               className="btn btn-secondary"
@@ -2359,6 +2397,7 @@ export default function Import() {
                 setResult(null)
                 setPreservedQuantity(null)
                 setTxnPreview(null)
+                setTxnConfirmAccount('')
                 const formData = new FormData()
                 formData.append('file', txnFile)
                 formData.append('format', txnFormat)
@@ -2410,7 +2449,7 @@ export default function Import() {
             {txnPreview && (
               <button
                 className="btn btn-primary"
-                disabled={txnImporting || marketRefreshing || waitingForRefresh || !txnHasRows || txnAccountMismatch || txnImportBlocked}
+                disabled={txnImporting || marketRefreshing || waitingForRefresh || !txnHasRows || txnAccountBlocked || txnImportBlocked}
                 onClick={async () => {
                   setTxnImporting(true)
                   setError(null)
@@ -2422,6 +2461,7 @@ export default function Import() {
                   formData.append('nav_date', navSnapshotDate)
                   if (txnFormat === 'portfolio_export') formData.append('export_scope', exportScope)
                   if (txnNavOnly && (txnPreview?.format_type === 'positions' || txnIsMultiPositions)) formData.append('nav_only', 'true')
+                  if (txnAccountConfirmed) formData.append('confirm_account', txnConfirmAccount.trim())
                   if (txnIsMultiAccount) formData.append('account_map', JSON.stringify(txnAccountMap))
                   const splitConversions = (txnPreview?.split_warnings || []).filter((w) => splitConvert[w.index])
                   if (splitConversions.length) formData.append('split_conversions', JSON.stringify(splitConversions))
@@ -2746,7 +2786,7 @@ export default function Import() {
               {txnPreview.account_name && (
                 <div className={txnAccountMismatch ? 'alert alert-error' : 'alert alert-info'} style={{ marginBottom: '0.75rem' }}>
                   File account: <strong data-private="">{txnPreview.account_name}</strong> → importing into <strong>{currentProfileName}</strong>.
-                  {txnAccountMismatch && txnPreview.account_match?.message && (
+                  {txnAccountMismatch && !txnBrokerAccountMismatch && txnPreview.account_match?.message && (
                     <> {txnPreview.account_match.message}</>
                   )}
                 </div>

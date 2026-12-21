@@ -1,3 +1,4 @@
+import { ETRADE_DATA } from '../../features'
 import React from 'react'
 import { Link } from 'react-router-dom'
 import YieldCurveExplainer from '../../components/YieldCurveExplainer'
@@ -1135,7 +1136,8 @@ export function MacroDashboardHelp() {
         A watchlist of up to 15 US-listed stocks with price, market value, P/E and forward P/E, estimated EPS growth, PEG, revenue growth, net
         margin, free-cash-flow yield, net debt / EBITDA, dividend yield, payout of earnings and of free cash flow, dividend growth and the
         52-week range. Click a column to sort and a row for a detail card with analyst estimates and revenue, EPS and dividend bars. Data comes
-        from Yahoo Finance; when Tiingo is enabled in Settings its annual statements are used instead, with Yahoo filling any gaps. Each stock
+        from Yahoo Finance; when Tiingo is enabled in Settings its annual statements are used instead, with Yahoo filling any gaps. An optional
+        Alpha Vantage key fills in analyst estimates Yahoo does not have. Each stock
         is fetched once a day and saved.
       </p>
 
@@ -1156,7 +1158,7 @@ export function MacroDashboardHelp() {
       <p style={{ marginBottom: '0.75rem' }}>
         The <strong>≡ Data health</strong> button beside the dashboard title opens a check of every source the tabs use: green = current,
         amber = older than that source normally runs or it had a problem, grey = that tab has not been opened since the app started. It also
-        shows whether Tiingo, Yahoo and FRED are answering, the records the app saves one day at a time for backtesting (breadth log, SPX skew,
+        shows whether Tiingo, Yahoo, FRED{ETRADE_DATA && ', E*TRADE'} and Alpha Vantage are answering, the records the app saves one day at a time for backtesting (breadth log, SPX skew,
         CBOE put/call, IV rank, fundamentals) and the newest automatic database backup.
         See <Link to="/help?topic=health-of-data">Health of Data</Link> for portfolio quotes and Yahoo request counts.
       </p>

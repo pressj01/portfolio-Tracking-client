@@ -89,6 +89,15 @@ class ShippedMigrationTests(_DbCase):
             [(8, 1, 1, None)])
         self.assertIn(5, sm.applied_versions(self.conn))
 
+    def test_valuation_snapshots_keep_one_row_per_stock_per_day(self):
+        database.ensure_tables_exist(self.conn)
+        self.assertIn(11, sm.applied_versions(self.conn))
+        row = "INSERT OR REPLACE INTO valuation_snapshots (ticker, observed_on, target) VALUES ('ABC', '2026-12-21', ?)"
+        self.conn.execute(row, (10.0,))
+        self.conn.execute(row, (12.0,))
+        database.ensure_tables_exist(self.conn)
+        self.assertEqual(self.conn.execute("SELECT target, details FROM valuation_snapshots").fetchall(), [(12.0, "{}")])
+
     def test_distribution_health_log_table(self):
         database.ensure_tables_exist(self.conn)
         self.assertEqual(_cols(self.conn, "distribution_health_log"),
