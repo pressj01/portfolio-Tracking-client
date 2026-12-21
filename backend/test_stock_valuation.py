@@ -65,6 +65,13 @@ class DerivedRatioTest(unittest.TestCase):
         self.assertEqual(ve.interest_coverage(1000, 100), 10.0)
         self.assertIsNone(ve.interest_coverage(1000, 0))
 
+    def test_roic_uses_average_capital_and_after_tax_profit(self):
+        self.assertAlmostEqual(ve.roic_pct(100.0, 0.25, 500.0, 300.0), 18.75)
+        self.assertAlmostEqual(ve.roic_pct(100.0, None, 500.0), 15.8)        # 21% default tax
+        self.assertAlmostEqual(ve.roic_pct(100.0, 0.25, 500.0, -10.0), 15.0)  # bad prior year ignored
+        self.assertIsNone(ve.roic_pct(None, 0.25, 500.0))
+        self.assertIsNone(ve.roic_pct(100.0, 0.25, None))
+
     def test_payout_peg_roe_roa_fallbacks(self):
         self.assertEqual(ve.payout_ratio_pct(2, 4), 50.0)
         self.assertEqual(ve.peg_ratio(20, 10), 2.0)

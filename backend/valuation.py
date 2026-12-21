@@ -121,6 +121,20 @@ def roe_pct(net_income, shareholder_equity):
     return None if r is None else round(r * 100, 2)
 
 
+def roic_pct(ebit, tax_rate, invested_capital, invested_capital_prior=None):
+    """Return on invested capital: after-tax operating profit over the average
+    of this year's and last year's invested capital (debt plus equity). Unlike
+    ROE it is not inflated by buybacks or debt, and unlike margins it treats a
+    low-margin, fast-turning business such as a retailer fairly. The tax rate
+    is a fraction; a missing or odd one falls back to 21%."""
+    rate = _num(tax_rate)
+    rate = 0.21 if rate is None or not 0 <= rate < 0.6 else rate
+    capital = [c for c in (_num(invested_capital), _num(invested_capital_prior)) if c is not None and c > 0]
+    if _num(ebit) is None or not capital:
+        return None
+    return round(_num(ebit) * (1 - rate) / (sum(capital) / len(capital)) * 100, 2)
+
+
 def roa_pct(net_income, total_assets):
     r = _safe_div(net_income, total_assets)
     return None if r is None else round(r * 100, 2)
@@ -454,8 +468,9 @@ def valuation_section(forward_pe, peg, price_to_book, price_to_sales,
     return _section("valuation", "Valuation multiples", rows)
 
 
-def quality_section(roe, roa, operating_margin, net_margin, gross_margin):
+def quality_section(roe, roa, operating_margin, net_margin, gross_margin, roic=None):
     rows = [
+        _row("Return on invested capital", roic, "%", _score_higher(roic, 8.0, 15.0), 15.0),
         _row("Return on equity", roe, "%", _score_higher(roe, 8.0, 15.0), 15.0),
         _row("Return on assets", roa, "%", _score_higher(roa, 2.0, 6.0), 6.0),
         _row("Operating margin", operating_margin, "%", _score_higher(operating_margin, 7.0, 15.0), 15.0),
