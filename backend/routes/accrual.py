@@ -302,7 +302,7 @@ def _action_center_option_followups(conn, is_agg, pids, today):
         if not expired:
             expired = sql_expired
     except sqlite3.OperationalError:
-        pass
+        return expired, None
     return expired, upcoming
 
 
@@ -495,6 +495,42 @@ def _action_center_nav_erosion_rows(holdings, profile_ids):
     return high
 
 
+def _visit_signals(conn, holdings, events, drift_rows, rolls, rules):
+    """Small, portfolio-scoped readings before the Action Center display limit."""
+    symbols = sorted({h["ticker"].strip().upper() for h in holdings if h["ticker"]})
+    health = {}
+    if symbols:
+        marks = ",".join("?" * len(symbols))
+        try:
+            for ticker, status, day in conn.execute(
+                f"SELECT ticker, status, MAX(observed_on) FROM distribution_health_log "
+                f"WHERE ticker IN ({marks}) GROUP BY ticker", symbols
+            ):
+                health[ticker] = dict(ticker=ticker, status=status, day=day)
+        except sqlite3.OperationalError:
+            health = None
+
+    payouts = None if events is None else {
+        f"{e['ticker']}:{e['date']}": dict(ticker=e["ticker"], day=e["date"], amount=e["amount"])
+        for e in events if e.get("ticker") in symbols and e.get("date")
+        and e.get("amount_estimated") is False and e.get("amount") is not None
+    }
+    limits = {
+        f"category:{category}": dict(category=category, direction="over" if drift > 0 else "under",
+                                    target=target, actual=round(actual, 2))
+        for _, drift, category, actual, target, _ in drift_rows
+    }
+    for rule in rules:
+        if rule["metric"] in ("weight", "income_share"):
+            for ticker in rule.get("hit_tickers", []):
+                limits[f"rule:{rule['id']}:{ticker}"] = dict(
+                    ticker=ticker, metric=rule["metric"], target=rule["threshold"])
+    options = None if rolls is None else {
+        str(r["id"]): dict(ticker=r["underlying"], day=r["expiration"]) for r in rolls
+    }
+    return dict(payouts=payouts, health=health, limits=limits, options=options)
+
+
 @_route("/api/action-center", methods=["GET"])
 def action_center():
     """Return prioritized portfolio follow-up items assembled from existing data."""
@@ -521,6 +557,7 @@ def action_center():
             pids,
         ).fetchall()
         holdings = _app.rows_to_dicts(holding_rows)
+        calendar_events = None
         try:
             calendar_holdings = _app._dividend_calendar_holdings_for_view(conn, is_agg, pids)
             calendar_events = _app._build_cal_events(calendar_holdings, is_agg, pids)
@@ -884,6 +921,7 @@ def action_center():
                     can_complete=True,
                 )
 
+        drift_rows = []
         if total_value > 0:
             cat_rows = conn.execute(
                 f"""SELECT COALESCE(c.name, 'Unallocated') AS category,
@@ -899,7 +937,6 @@ def action_center():
                     GROUP BY COALESCE(c.name, 'Unallocated')""",
                 pids,
             ).fetchall()
-            drift_rows = []
             unallocated_value = 0.0
             for r in cat_rows:
                 category = r["category"]
@@ -1138,6 +1175,8 @@ def action_center():
             "as_of": today.isoformat(),
         }
         return jsonify({
+            **({"visit": _visit_signals(conn, holdings, calendar_events, drift_rows, upcoming_rolls, rules)}
+               if request.args.get("visit") == "1" else {}),
             "summary": summary,
             "rules": rules,
             "rule_options": guardrails.options(),

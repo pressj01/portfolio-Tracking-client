@@ -172,6 +172,8 @@ def evaluate(conn, scope, holdings, assets, discounts, today, load_market, load_
         hits = [r["text"] for r in results if r["hit"]]
         rule["status"] = "triggered" if hits else "clear" if results else "unavailable"
         rule["checked"] = len(results)
+        if key in ("weight", "income_share"):
+            rule["hit_tickers"] = [r["ticker"] for r in results if r["hit"]]
         rule["matches"] = hits
         rule["detail"] = (", ".join(hits[:4]) + (f" and {len(hits)-4} more" if len(hits) > 4 else "")
                           if hits else results[0]["text"] if results else "No matching data available.")

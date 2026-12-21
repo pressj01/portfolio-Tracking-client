@@ -1,3 +1,5 @@
+import { startVisit } from '../utils/portfolioVisit'
+import VisitSummary from './dashboard/VisitSummary'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { API_BASE } from '../config'
 import { marketPolling } from '../utils/marketPolling'
@@ -198,7 +200,7 @@ export default function Dashboard() {
   const pf = useProfileFetch()
   const { isDark } = useTheme()
   const { runMarketRefresh } = useMarketRefresh()
-  const { isAggregate, selection, currentProfileName, basisMode, profileQueryString } = useProfile()
+  const { isAggregate, aggregateId, profileId, selection, currentProfileName, basisMode, profileQueryString } = useProfile()
   const [holdings, setHoldings] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshStatus, setRefreshStatus] = useState(null)
@@ -275,6 +277,9 @@ export default function Dashboard() {
     if (clearAfterMs) navActionStatusTimer.current = setTimeout(() => setNavActionStatus(null), clearAfterMs)
   }, [])
   useEffect(() => () => clearTimeout(navActionStatusTimer.current), [])
+  const visitScope = isAggregate ? 'aggregate_id=' + aggregateId : 'profile_id=' + profileId
+  const [visit, setVisit] = useState(null)
+  const visitSession = useRef(null)
   const [actionCenter, setActionCenter] = useState(null)
   const navChartRef = useRef(null)
   const gradeFetchInFlightRef = useRef(false)
@@ -446,12 +451,39 @@ export default function Dashboard() {
     // The income cards read the Month calendar's next twelve months. A failed
     // read keeps whatever is showing; with nothing, the cards fall back to the
     // holdings' annual estimate / 12.
-    const loadForwardIncome = () => pf('/api/div-calendar/forward-income')
-      .then(safeJson)
-      .then(d => {
-        if (!stale && d && !d.error && Number.isFinite(Number(d.annual_income))) setForwardIncome(d)
+    // Record only fresh responses for this portfolio, never cached cards or
+    // the fallback income estimate while the calendar is still loading.
+    if (visitSession.current?.scope !== visitScope) {
+      visitSession.current = { scope: visitScope, record: startVisit(visitScope) }
+    }
+    const recordVisit = readings => {
+      if (!stale) setVisit(visitSession.current.record(readings))
+    }
+    let incomeRequest = 0
+    const loadForwardIncome = () => {
+      const request = ++incomeRequest
+      return pf('/api/div-calendar/forward-income')
+        .then(safeJson)
+        .then(d => {
+          if (stale || request !== incomeRequest) return
+          if (d?.annual_income == null || d.error || !Number.isFinite(Number(d.annual_income))) {
+            recordVisit({ income: null })
+            return
+          }
+          setForwardIncome(d)
+          recordVisit({ income: Number(d.annual_income) })
+        })
+        .catch(() => { if (request === incomeRequest) recordVisit({ income: null }) })
+    }
+    let valueRequest = 0
+    const loadValue = () => {
+      const request = ++valueRequest
+      return pf(portfolioValuePath(selection)).then(safeJson).catch(() => null).then(data => {
+        if (stale || request !== valueRequest) return
+        if (data) setPortfolioValue(data)
+        recordVisit({ value: data?.account_value == null ? null : Number(data.account_value) })
       })
-      .catch(() => {})
+    }
     pf('/api/holdings')
       .then(safeJson)
       .then(data => {
@@ -479,10 +511,7 @@ export default function Dashboard() {
             .then(safeJson)
             .then(d => { if (!stale) setIncomeSummary(d) })
             .catch(() => {})
-          pf(portfolioValuePath(selection))
-            .then(safeJson)
-            .then(d => { if (!stale) setPortfolioValue(d) })
-            .catch(() => {})
+          loadValue()
           // Stale broker imports are reported by the Action Center (Needs
           // attention), which also names each account and its age.
           pf('/api/income-trend')
@@ -502,10 +531,14 @@ export default function Dashboard() {
             .then(safeJson)
             .then(d => { if (!stale && Array.isArray(d)) setNavHistory(d) })
             .catch(() => {})
-          pf('/api/action-center?limit=4')
+          pf('/api/action-center?limit=4&visit=1')
             .then(safeJson)
-            .then(d => { if (!stale) setActionCenter(d && Array.isArray(d.items) ? d : { items: [], summary: null }) })
-            .catch(() => { if (!stale) setActionCenter({ items: [], summary: null }) })
+            .catch(() => null)
+            .then(d => {
+              if (stale) return
+              setActionCenter(Array.isArray(d?.items) ? d : { items: [], summary: null })
+              recordVisit(d?.visit || { payouts: null, health: null, limits: null, options: null, legacy: !!d })
+            })
           // Build portfolio overview groups from categories or classification_type.
           // TTM income feeds the Income column; if it fails the column shows a
           // dash and the rest of the overview is unaffected.
@@ -584,16 +617,15 @@ export default function Dashboard() {
               return Promise.all([
                 pf('/api/holdings').then(safeJson),
                 pf('/api/income-summary').then(safeJson).catch(() => null),
-                pf(portfolioValuePath(selection)).then(safeJson).catch(() => null),
+                loadValue(),
               ])
             })
             .then(result => {
               if (stale || !result) return
-              const [updated, summary, valueSummary] = result
+              const [updated, summary] = result
               if (!updated) return
               setHoldings(normalizeDashboardHoldings(updated))
               if (summary) setIncomeSummary(summary)
-              if (valueSummary) setPortfolioValue(valueSummary)
               // The refresh may have changed declared amounts and dates.
               loadForwardIncome()
               // Grades and ratios come from daily history, not the last tick
@@ -621,7 +653,7 @@ export default function Dashboard() {
       })
       .catch(() => { if (!stale) setLoading(false) })
     return () => { stale = true }
-  }, [pf, selection, dashboardCacheKey, runMarketRefresh])
+  }, [pf, selection, dashboardCacheKey, runMarketRefresh, visitScope])
 
   // Depend on the boolean, not the array: this tracks "is there anything to
   // grade", which flips once per account, where `holdings` is replaced again on
@@ -1739,6 +1771,7 @@ export default function Dashboard() {
           title={totals.currentMonthFromCalendar ? CURRENT_MONTH_CALENDAR_TITLE : undefined}
         />
       </div>
+      <VisitSummary visit={visit?.scope === visitScope ? visit : null} />
       {/* Ahead of the accounting note: the ticker list explains which positions
           were dropped, but only the weight says whether the portfolio and
           account-change boxes below are still describing this account. */}

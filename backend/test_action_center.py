@@ -50,6 +50,36 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
         except PermissionError:
             pass
 
+    def test_dashboard_signals_are_scoped_and_independent_of_item_limit(self):
+        import distribution_health
+        conn = self._get_connection()
+        distribution_health.record_statuses(conn, [
+            {"ticker": "META", "status": "watch"}, {"ticker": "OTHER", "status": "covered"}
+        ], "2026-01-01")
+        distribution_health.record_statuses(conn, [{"ticker": "META", "status": "covered"}], "2026-02-01")
+        conn.commit()
+        conn.close()
+        events = [
+            dict(ticker="META", date="2026-02-01", amount=1, amount_estimated=False),
+            dict(ticker="META", date="2026-03-01", amount=2, amount_estimated=True),
+        ]
+        with patch.object(app_module, "_build_cal_events", return_value=events):
+            data = self.client.get("/api/action-center?profile_id=1&visit=1&limit=1").get_json()
+        self.assertLessEqual(len(data["items"]), 1)
+        self.assertEqual(list(data["visit"]["payouts"]), ["META:2026-02-01"])
+        self.assertEqual(data["visit"]["health"], {
+            "META": {"ticker": "META", "status": "covered", "day": "2026-02-01"}})
+
+    def test_dashboard_signals_preserve_missing_sources_and_all_limits(self):
+        from routes.accrual import _visit_signals
+        rows = [(6, -6, "Income", 14, 20, 100)]
+        rules = [dict(metric="weight", id=2, threshold=10, hit_tickers=["META"])]
+        signals = _visit_signals(None, [], None, rows, None, rules)
+        self.assertIsNone(signals["payouts"])
+        self.assertIsNone(signals["options"])
+        self.assertEqual(signals["limits"]["category:Income"]["direction"], "under")
+        self.assertEqual(signals["limits"]["rule:2:META"]["target"], 10)
+
     def _get_connection(self):
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row

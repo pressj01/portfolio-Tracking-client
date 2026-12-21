@@ -1,0 +1,13 @@
+.visit-summary { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; font-size: .87rem; line-height: 1.5; }
+.visit-summary header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1rem; color: var(--text-dim); }
+.visit-summary h2 { margin: 0; font-size: 1.08rem; color: var(--text); }
+.visit-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: .9rem; margin: .8rem 0; }
+.visit-readings > div { overflow-wrap: anywhere; border-top: 1px solid var(--border); padding-top: .6rem; }
+.visit-readings a { display: block; color: var(--accent-bright); margin-bottom: .2rem; }
+.visit-readings small { display: block; color: var(--text-dim); font-size: .8rem; }
+.visit-summary summary { cursor: pointer; }
+.visit-summary > details { color: var(--text-dim); }
+.visit-summary p { margin: .5rem 0 0; max-width: 96ch; }
+.visit-readings ul { list-style: none; padding: 0; margin: 0; max-height: 14rem; overflow: auto; }
+.visit-readings li { margin-top: .45rem; }
+.visit-readings time { white-space: nowrap; }

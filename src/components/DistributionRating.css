@@ -1,0 +1,31 @@
+.distribution-rating > button:not(.dist-sort) {
+  anchor-name: var(--rating-anchor);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: .2em;
+}
+.distribution-rating > [popover] {
+  position-anchor: var(--rating-anchor);
+  position-area: bottom;
+  position-try-fallbacks: flip-block, bottom span-right, bottom span-left, top span-right, top span-left;
+  width: min(22rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: .8rem 1rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 5px 20px #0005;
+  font: 400 .9rem/1.5 system-ui, sans-serif;
+  white-space: pre-line;
+  text-align: left;
+}
+
+.distribution-heading { display: inline-flex; align-items: center; gap: .3rem; }
+.distribution-heading > button:not(.dist-sort) { text-decoration: none; }
+.distribution-heading .dist-sort { width: auto; white-space: nowrap; }
