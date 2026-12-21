@@ -286,6 +286,36 @@ def data_health_api():
     rows.extend(macro_history.health_rows(today, fred_hash, _app._macro_pulse_cache))
     connections.append(dict(name="FRED · economic data", status=dh.GREEN if fcfg.get("key_valid") else dh.AMBER,
                             text="key saved and validated" if fcfg.get("key_valid") else "no valid key - add one in Settings"))
+    try:
+        acfg = _app.alpha_vantage.provider_config()
+        used = acfg["usage"]
+        if not acfg["key_valid"]:
+            status, text = dh.GREY, "optional - no key saved"
+        elif used["remaining"] == 0:
+            status, text = dh.AMBER, "daily request limit reached - resumes tomorrow"
+        elif used["limit"] is None:
+            status, text = dh.GREEN, f"paid plan - {used['used']} requests today"
+        else:
+            status, text = dh.GREEN, f"{used['used']} of {used['limit']} free requests used today"
+        connections.append(dict(name="Alpha Vantage · backup analyst estimates", status=status, text=text))
+    except Exception:
+        connections.append(dict(name="Alpha Vantage", status=dh.AMBER, text="Could not read provider status"))
+    try:
+        import etrade
+        ecfg = etrade.provider_config()
+        if not ecfg["key_configured"]:
+            status, text = dh.GREY, "optional - no key saved"
+        elif ecfg["environment"] == etrade.SANDBOX:
+            status, text = dh.GREY, "sandbox key - sample data is not used"
+        elif ecfg["ready"]:
+            status, text = dh.GREEN, "signed in until midnight Eastern"
+        else:
+            status, text = dh.GREY, "not signed in today - Yahoo has no options backup"
+        connections.append(dict(name="E*TRADE · backup options data", status=status, text=text))
+    except ImportError:
+        pass    # customer builds: docs/etrade-customer-builds.md
+    except Exception:
+        connections.append(dict(name="E*TRADE", status=dh.AMBER, text="Could not read provider status"))
 
     files = []
     try:

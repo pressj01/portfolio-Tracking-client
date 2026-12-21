@@ -228,7 +228,7 @@ function Detail({ x, onChart }) {
               ) : <p style={{ fontSize: '0.8rem', ...dim }}>No dividend in the last year.</p>}
               {est.length > 0 && (
                 <>
-                  <div style={{ ...label, marginTop: 12 }}>Analyst estimates</div>
+                  <div style={{ ...label, marginTop: 12 }}>Analyst estimates{x.estimates_source === 'Alpha Vantage' ? ' (Alpha Vantage)' : ''}</div>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead><tr><th style={{ ...th, textAlign: 'left', cursor: 'default' }} /><th style={{ ...th, cursor: 'default' }}>EPS</th><th style={{ ...th, cursor: 'default' }}>Revenue</th><th style={{ ...th, cursor: 'default' }}>Analysts</th></tr></thead>
                     <tbody>
@@ -340,7 +340,7 @@ export default function FundamentalsTab({ pf }) {
           </button>
         </div>
         <Reveal title="Where these numbers come from">
-          <p style={hp}><strong>Sources:</strong> Yahoo Finance supplies prices, company facts, the 52-week range, dividends, analyst estimates and four years of annual statements. When Tiingo is enabled in Settings, Tiingo&apos;s annual statements (up to five years) and market / enterprise value are used instead of Yahoo&apos;s; if Tiingo has no fundamentals for a stock, or its hourly limit is reached, Yahoo fills in.</p>
+          <p style={hp}><strong>Sources:</strong> Yahoo Finance supplies prices, company facts, the 52-week range, dividends, analyst estimates and four years of annual statements. When Tiingo is enabled in Settings, Tiingo&apos;s annual statements (up to five years) and market / enterprise value are used instead of Yahoo&apos;s; if Tiingo has no fundamentals for a stock, or its hourly limit is reached, Yahoo fills in. If Yahoo has no analyst estimates for a stock and you saved an Alpha Vantage key in Settings, Alpha Vantage&apos;s estimates are used and labelled. When Yahoo leaves out earnings per share, the app divides profit by year-end shares, which can differ from the company&apos;s reported figure by a few percent.</p>
           <p style={hp}><strong>Timing:</strong> P/E uses the last 12 months; forward P/E, growth estimates and PEG use analysts&apos; average estimate for the fiscal year in progress; margins, payout and free cash flow use the last full fiscal year. Each stock is fetched once a day and saved, so reopening the tab is instant; Refresh fetches everything again.</p>
           <p style={hp}>US-listed stocks work best. Funds (ETFs) show a price but no statements. Describes the companies only - not a recommendation to buy or sell anything.</p>
         </Reveal>

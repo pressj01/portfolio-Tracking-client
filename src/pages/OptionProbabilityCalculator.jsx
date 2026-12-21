@@ -171,13 +171,13 @@ export default function OptionProbabilityCalculator() {
     try {
       const expirationData = await fetchJson(`/api/options/expirations?ticker=${encodeURIComponent(symbol)}`)
       const available = Array.isArray(expirationData.expirations) ? expirationData.expirations : []
-      if (!available.length) throw new Error(`Yahoo did not return option expirations for ${symbol}.`)
+      if (!available.length) throw new Error(`No option expirations were found for ${symbol}.`)
       const expiration = pickNearestExpiration(available, futureDate)
       setMarketTicker(symbol)
       setExpirations(available)
       setSelectedExpiration(expiration)
       const chainData = await loadChain(symbol, expiration, null)
-      setLookupMessage(`Loaded ${symbol} contracts from Yahoo. Spot is ${currency(chainData.spot)}.`)
+      setLookupMessage(`Loaded ${symbol} contracts from ${chainData.source || 'Yahoo'}${chainData.delayed ? ' (delayed prices)' : ''}. Spot is ${currency(chainData.spot)}.`)
     } catch (error) {
       setChain(null)
       setExpirations([])

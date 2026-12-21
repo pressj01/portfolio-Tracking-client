@@ -3,6 +3,9 @@ import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useTheme, FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP } from '../context/ThemeContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { useAdviceNoticeVisibility } from '../components/NotFinancialAdviceNotice'
+import AlphaVantageSettingsCard from '../components/AlphaVantageSettingsCard'
+import ETradeSettingsCard from '../components/ETradeSettingsCard'
+import { ETRADE_DATA } from '../features'
 import LicenseSettingsCard from '../components/LicenseSettingsCard'
 import { desktopNotificationsAvailable, readNotificationLevel } from '../components/DesktopNotifier'
 import { NOTIFICATION_LEVEL_KEY } from '../utils/desktopNotifications'
@@ -1322,7 +1325,7 @@ export default function Settings() {
             Active: {marketProvider.enabled ? 'Tiingo preferred · Yahoo fallback' : 'Yahoo'}
           </div>
           <div style={{ color: 'var(--text-dim)', marginTop: 4 }}>
-            Options always remain on Yahoo. CEF Connect, SEC filings, issuer holdings, and other
+            Options come from Yahoo{ETRADE_DATA && ', with E*TRADE as an optional backup'}. CEF Connect, SEC filings, issuer holdings, and other
             specialist sources are unchanged. Paid Tiingo plans should fall back less often for
             ordinary price history, but unsupported metadata, indices, and non-entitled fundamentals
             can still use Yahoo.
@@ -1335,6 +1338,10 @@ export default function Settings() {
           )}
         </div>
       </div>
+
+      <AlphaVantageSettingsCard />
+
+      {ETRADE_DATA && <ETradeSettingsCard />}
 
       <LicenseSettingsCard />
 

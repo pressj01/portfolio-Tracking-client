@@ -46,6 +46,7 @@ $hiddenImports = @(
   "decimal",
   "config",
   "market_data_provider",
+  "alpha_vantage",
   "database",
   "import_data",
   "normalize",
@@ -84,6 +85,9 @@ $pyinstallerArgs = @(
   "--distpath", $distDir,
   "--workpath", $workDir,
   "--name", "backend",
+  # docs/etrade-customer-builds.md
+  "--exclude-module", "etrade",
+  "--exclude-module", "routes.etrade",
   "app.py"
 )
 foreach ($hiddenImport in $hiddenImports) {

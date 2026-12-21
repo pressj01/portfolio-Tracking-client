@@ -66,6 +66,7 @@ class NanSafeJSONProvider(DefaultJSONProvider):
         kwargs.setdefault("allow_nan", False)
         return super().dumps(_sanitize_nan(obj), **kwargs)
 from config import get_connection, DB_PATH
+import alpha_vantage
 import fred_provider
 from license_manager import register_routes as register_license_routes
 from database import ensure_tables_exist, expand_owner_rollup_profile_ids
@@ -19579,6 +19580,15 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
 register_put_scanner_routes(app)
 
+# E*TRADE key and daily sign-in (routes/etrade.py).
+# Customer builds leave it out: docs/etrade-customer-builds.md.
+try:
+    from routes import etrade as _routes_etrade  # noqa: E402
+except ImportError:
+    pass
+else:
+    _routes_etrade.register_routes(sys.modules[__name__])
+
 # Broker symbol: moved to routes/symbols.py (scripts/split_app_routes.py).
 from routes import symbols as _routes_symbols  # noqa: E402
 _routes_symbols.register_routes(sys.modules[__name__])
@@ -19640,6 +19650,7 @@ from routes.symbols import (  # noqa: E402,F401  re-exported: app.<name> keeps w
     _xirr,
     _yahoo_symbol_candidates,
     _yahoo_symbols_for,
+    alpha_vantage_data_provider,
     api_health,
     fred_data_provider,
     market_feed_clear_price_cache,

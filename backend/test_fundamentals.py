@@ -90,3 +90,39 @@ def test_watchlist_defaults_and_cap():
     assert fd.watchlist(conn) == fd.DEFAULT_WATCHLIST
     fd.save_watchlist(conn, [f"T{i}" for i in range(fd.WATCHLIST_MAX + 5)] + ["T1"])
     assert len(fd.watchlist(conn)) == fd.WATCHLIST_MAX
+
+
+def _yahoo(monkeypatch, income):
+    """from_yahoo() on made-up statements. ``income``: {row name: [2024, 2025]}."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+    import yfinance
+
+    years = [pd.Timestamp("2024-12-31"), pd.Timestamp("2025-12-31")]
+    frame = lambda rows: pd.DataFrame(list(rows.values()), index=list(rows), columns=years)
+    monkeypatch.setattr(yfinance, "Ticker", lambda s: SimpleNamespace(
+        info=dict(symbol=s, shortName="Test", quoteType="EQUITY", currentPrice=50.0),
+        income_stmt=frame(income), balance_sheet=frame({"Ordinary Shares Number": [10.0, 20.0]}),
+        cashflow=frame({"Free Cash Flow": [5.0, 6.0]}), earnings_estimate=None, revenue_estimate=None, dividends=None))
+    return fd.from_yahoo("TEST")["annual"]
+
+
+def test_yahoo_history_survives_missing_revenue_eps_and_ebitda_rows(monkeypatch):
+    annual = _yahoo(monkeypatch, {
+        "Operating Revenue": [100.0, 200.0], "Net Income": [20.0, 60.0], "EBIT": [30.0, 80.0],
+        "Reconciled Depreciation": [4.0, 5.0], "Normalized EBITDA": [99.0, 99.0]})
+    assert [(a["year"], a["revenue"], a["eps"], a["ebitda"], a["fcf"]) for a in annual] == [
+        (2024, 100.0, 2.0, 34.0, 5.0), (2025, 200.0, 3.0, 85.0, 6.0)]
+
+
+def test_yahoo_reported_rows_are_still_preferred(monkeypatch):
+    annual = _yahoo(monkeypatch, {
+        "Total Revenue": [110.0, 210.0], "Operating Revenue": [100.0, 200.0], "Net Income": [20.0, 60.0],
+        "Diluted EPS": [1.9, 2.8], "EBITDA": [40.0, 90.0], "EBIT": [30.0, 80.0], "Reconciled Depreciation": [4.0, 5.0]})
+    assert annual[-1]["revenue"] == 210.0 and annual[-1]["eps"] == 2.8 and annual[-1]["ebitda"] == 90.0
+
+
+def test_yahoo_ebitda_stays_blank_for_banks(monkeypatch):
+    annual = _yahoo(monkeypatch, {"Operating Revenue": [100.0, 200.0], "Net Income": [20.0, 60.0]})
+    assert len(annual) == 2 and annual[-1]["ebitda"] is None

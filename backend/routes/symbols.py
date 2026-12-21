@@ -1334,6 +1334,55 @@ def fred_data_provider():
     })
 
 
+@_route("/api/alpha-vantage/provider", methods=["GET", "POST"])
+def alpha_vantage_data_provider():
+    """Read, test, save or remove the user's own Alpha Vantage API key.
+
+    Free keys are licensed to one person for personal use. The key is stored
+    only in this installation's local database and is never returned.
+    """
+    av = _app.alpha_vantage
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        clear_key = data.get("clear_key") is True
+        test_only = data.get("test_only") is True
+        supplied = str(data.get("alpha_vantage_api_key") or "").strip()
+        saved = av._load_config(force=True)
+        paid_plan = data["paid_plan"] is True if "paid_plan" in data else saved["paid_plan"]
+        candidate = supplied or saved["token"]
+        if not clear_key:
+            if not candidate:
+                return jsonify({"error": "Enter an Alpha Vantage API key first."}), 400
+            if supplied or test_only or not saved["key_valid"]:
+                try:
+                    av.validate_token(candidate)
+                except av.AlphaVantageError as exc:
+                    return jsonify({"error": f"The key could not be confirmed: {exc}"}), 400
+            if test_only:
+                return jsonify({"ok": True, "valid": True})
+
+        conn = _app.get_connection()
+        try:
+            if clear_key:
+                conn.execute("DELETE FROM settings WHERE key IN (?, ?, ?, ?)",
+                             (av.TOKEN_KEY, av.VALIDATED_HASH_KEY, av.USAGE_KEY, av.PAID_PLAN_KEY))
+            else:
+                conn.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", [
+                    (av.TOKEN_KEY, candidate), (av.VALIDATED_HASH_KEY, av.token_hash(candidate)),
+                    (av.PAID_PLAN_KEY, "1" if paid_plan else "0")])
+            conn.commit()
+        finally:
+            conn.close()
+        av.invalidate_config()
+        if not clear_key and candidate != saved["token"]:
+            av.reset_usage()
+        elif not clear_key and paid_plan != saved["paid_plan"]:
+            av.allow_again()
+
+    return jsonify({"ok": True, **av.provider_config(force=True),
+                    "key_url": av.KEY_URL, "premium_url": av.PREMIUM_URL, "terms_url": av.TERMS_URL})
+
+
 @_route("/api/market-feed/price-reuse", methods=["GET", "POST"])
 def market_feed_price_reuse():
     """Read or set the opt-in "reuse recent prices" preference.
