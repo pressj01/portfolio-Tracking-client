@@ -386,7 +386,8 @@ def _all_held_tickers(conn):
            ORDER BY 1"""
     ).fetchall()
     # A bond's CUSIP is not a symbol to map: it is priced from broker files.
-    return [r["ticker"] for r in rows if not _app._is_bond_cusip(r["ticker"])]
+    # One already mapped (a fund exported by CUSIP) is listed like any holding.
+    return [r["ticker"] for r in rows if not _app._is_unmapped_cusip(r["ticker"])]
 
 
 def _unpriceable_held_tickers(conn):

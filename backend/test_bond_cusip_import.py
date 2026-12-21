@@ -145,6 +145,22 @@ class BondPricingTest(unittest.TestCase):
         frame = self.app._chunked_yf_download([APPLE_BOND, T_BILL], period="5d")
         self.assertTrue(frame.empty)
 
+    def test_a_mapped_cusip_is_asked_for_by_its_yahoo_symbol(self):
+        """A fund the broker exports by CUSIP, once mapped, is priced like any holding."""
+        from unittest.mock import patch
+
+        class Asked(Exception):
+            pass
+
+        with patch.object(self.app, "_symbol_map_load", return_value={APPLE_BOND: "TESTFUND"}), \
+                patch.object(self.app, "_yahoo_symbols_for", side_effect=Asked) as ask:
+            self.assertFalse(self.app._is_unmapped_cusip(APPLE_BOND))
+            self.assertTrue(self.app._is_unmapped_cusip(T_BILL))
+            self.assertFalse(self.app._is_unmapped_cusip("SCHD"))
+            with self.assertRaises(Asked):
+                self.app._chunked_yf_download([APPLE_BOND, T_BILL], period="5d")
+        self.assertEqual(ask.call_args[0][0], [APPLE_BOND])
+
     def test_latest_trade_price(self):
         rows = [
             {"transaction_type": "BUY", "price_per_share": 0.99},
@@ -164,6 +180,22 @@ class BondPricingTest(unittest.TestCase):
             [{"ticker": APPLE_BOND, "current_price": 0.998}],
         )
         self.assertEqual(list(series.round(3)), [0.99, 0.99, 0.99, 0.99, 0.998])
+
+
+
+class AccountingAliasTableTest(unittest.TestCase):
+    """Every rename or CUSIP entry joins one lot and is priced as its target."""
+
+    def test_aliases_point_at_their_target_and_cusips_are_real(self):
+        import market_symbols as ms
+
+        for alias, target in ms._ACCOUNTING_SYMBOL_ALIASES.items():
+            self.assertEqual(ms.accounting_symbol_for_ticker(alias), target)
+            self.assertIn(alias, ms.accounting_aliases_for_ticker(target))
+            self.assertNotIn(target, ms._ACCOUNTING_SYMBOL_ALIASES, "aliases must point at a final symbol")
+            if any(ch.isdigit() for ch in alias) and len(alias) == 9:
+                self.assertTrue(is_cusip(alias), f"{alias} is not a valid CUSIP")
+                self.assertEqual(ms.yahoo_symbol_for_ticker(alias), target)
 
 
 if __name__ == "__main__":
