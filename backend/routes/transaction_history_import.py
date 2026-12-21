@@ -278,8 +278,10 @@ def api_import_transactions_preview():
         return jsonify({"error": blocked_msg}), 400
 
     import uuid
+    import broker_accounts
     path = _app._upload_path("txn_", f.filename)
     f.save(path)
+    file_account = broker_accounts.account_from_file(fmt, f.filename, path)
     try:
         result = _app.TXN_PARSERS[fmt](path, f.filename)
         result = _app._filter_shear_group_result_for_profile(result, profile_id)
@@ -336,6 +338,18 @@ def api_import_transactions_preview():
                 fmt,
                 profile_broker_source,
             )
+        if file_account:
+            # The broker account the file is for, against the account this
+            # portfolio has imported from before (broker_accounts.py).
+            result["broker_account"] = file_account
+            conn = _app.get_connection()
+            try:
+                mismatch = broker_accounts.check(conn, profile_id, file_account)
+            finally:
+                conn.close()
+            if mismatch and (result.get("account_match") or {}).get("matched", True):
+                result["target_profile_name"] = _app._get_profile_name(profile_id)
+                result["account_match"] = mismatch
         return jsonify(result)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400

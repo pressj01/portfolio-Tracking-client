@@ -160,6 +160,19 @@ def _valuation_snapshots(conn):
     """)
 
 
+def _broker_accounts(conn):
+    """Version 12: which broker account each portfolio imports from, kept as
+    the account number's last digits only (broker_accounts.py)."""
+    conn.execute("""
+        CREATE TABLE broker_accounts (
+            broker TEXT NOT NULL, account_ref TEXT NOT NULL,
+            profile_id INTEGER NOT NULL, label TEXT,
+            first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+            PRIMARY KEY (broker, account_ref)
+        )
+    """)
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -172,6 +185,7 @@ MIGRATIONS = [
     Migration(9, "decision_trade_prices", _decision_trade_prices),
     Migration(10, "journal_trade_details", _journal_trade_details),
     Migration(11, "valuation_snapshots", _valuation_snapshots),
+    Migration(12, "broker_accounts", _broker_accounts),
 ]
 
 
