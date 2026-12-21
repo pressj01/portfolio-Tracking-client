@@ -142,6 +142,10 @@ export function DashboardHelp() {
       </p>
 
       <HelpScreenshot src="./help-screenshots/dashboard/overview-cards.png" alt="Dashboard headline cards for value, estimated annual income, and performance" caption="Headline metrics for a sample portfolio." />
+      <h3>Since your last visit</h3>
+      <p>Open the Dashboard to save a starting point for this portfolio on this device. Return after an import or a market update to compare portfolio value and estimated annual income. Transfers and deposits also change portfolio value.</p>
+      <p>Select a change count to see the affected holdings, then follow the heading to review the underlying records. The summary tracks confirmed payout amounts, recorded Distribution Health ratings, allocation alerts and option trades with an expiration in the next 21 days. Open Distribution Health to refresh its ratings. Unavailable readings retain their previous comparison.</p>
+      <HelpScreenshot src="./help-screenshots/dashboard/visit-summary.png" alt="Changes in value and income with expanded payout, health, allocation and expiration details" caption="Since your last visit for a sample portfolio." />
       <h3>Needs attention</h3>
       <p>Click an item to expand its details, then use the link to open the relevant page or jump to a Dashboard section. Use <strong>All</strong> in the card header for the full Action Center list.</p>
       <HelpScreenshot src="./help-screenshots/dashboard/needs-attention.png" alt="Dashboard sidebar displaying Needs attention, This week, and Markets" caption="The Dashboard sidebar pairs alerts with the week’s payments and market links." />
