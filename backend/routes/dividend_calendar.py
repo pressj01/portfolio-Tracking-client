@@ -1517,7 +1517,8 @@ def forecast_accuracy():
     conn = _app.get_connection()
     try:
         ids = _app._cash_profile_ids_for_read(conn, aggregate, profiles)
-        missing = income_forecasts.missing_months(conn, ids, today)
+        # Reliability reads the track record without freezing a new forecast.
+        missing = [] if request.args.get("saved_only") == "1" else income_forecasts.missing_months(conn, ids, today)
         warning = None
         if missing:
             try:

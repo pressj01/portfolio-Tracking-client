@@ -9,6 +9,7 @@ import DistributionChanges from './DistributionChanges'
 import IncomeChangeAnalyzer from './IncomeChangeAnalyzer'
 import ForecastAccuracy from './ForecastAccuracy'
 import DistributionHealth from './DistributionHealth'
+import DividendReliability from './DividendReliability'
 import DistributionSortHeader from '../components/DistributionSortHeader'
 import BuilderModelSelect from '../components/BuilderModelSelect'
 import useTableSort from '../utils/useTableSort'
@@ -19,7 +20,7 @@ import './Distributions.css'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const TABS = [
-  ['monthly', 'Monthly Income'], ['forecast-accuracy', 'Forecast Accuracy'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'],
+  ['monthly', 'Monthly Income'], ['forecast-accuracy', 'Forecast Accuracy'], ['reliability', 'Dividend Reliability'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'],
   ['income-changes', 'Income Change Analyzer'], ['health', 'Distribution Health'], ['portfolio', 'Portfolio Income'],
   ['floor', 'Income Floor'], ['drip', 'DRIP Ledger'],
 ]
@@ -577,10 +578,11 @@ export default function Distributions() {
     return out
   }, [holdings])
   const symbols = [...new Set([...(allHoldings ? holdings : incomeHoldings).map(h => h.ticker), ...custom])].sort()
-  const symbolKey = symbols.join(',')
+  const reliability = tab === 'reliability'
+  const symbolKey = (reliability ? [...heldTickers].sort() : symbols).join(',')
   const marketKey = `${snapshotKey}:${marketRefresh}:${symbolKey}`
-  const marketEnabled = (tab === 'analyzer' || tab === 'changes' || tab === 'portfolio') && Boolean(currentSnapshot)
-  const marketReady = marketState?.key === marketKey
+  const marketEnabled = (reliability || tab === 'analyzer' || tab === 'changes' || tab === 'portfolio') && Boolean(currentSnapshot)
+  const marketReady = Boolean(marketState?.key === marketKey && marketState.complete)
 
   useEffect(() => {
     if (!marketEnabled || !symbolKey || marketReady) return
@@ -590,7 +592,8 @@ export default function Distributions() {
     const loadBatch = async batch => {
       try {
         const data = await readJSON(await pf(`/api/portfolio-distributions/analyzer?tickers=${encodeURIComponent(batch.join(','))}`))
-        return data.rows
+        const byTicker = new Map(data.rows.map(row => [row.ticker, row]))
+        return batch.map(ticker => byTicker.get(ticker.toUpperCase()) || { ticker, status: 'unavailable', message: 'No market history returned.' })
       } catch (e) { return batch.map(ticker => ({ ticker, status: 'unavailable', message: e.message })) }
     }
     const load = async () => {
@@ -598,12 +601,13 @@ export default function Distributions() {
       for (const batch of batches) {
         if (stale) return
         rows.push(...await loadBatch(batch))
+        if (!stale && reliability) setMarketState({ key: marketKey, rows: [...rows], complete: false })
       }
-      if (!stale) setMarketState({ key: marketKey, rows })
+      if (!stale) setMarketState({ key: marketKey, rows, complete: true })
     }
     load()
     return () => { stale = true }
-  }, [pf, marketKey, symbolKey, marketEnabled, marketReady])
+  }, [pf, marketKey, symbolKey, marketEnabled, marketReady, reliability])
 
   const marketRows = marketReady ? marketState.rows : []
   const market = new Map(marketRows.map(row => [row.ticker, row]))
@@ -646,6 +650,8 @@ export default function Distributions() {
       {tab === 'income-changes' && <IncomeChangeAnalyzer key={snapshotKey} today={data.as_of} model={model} range={incomeRange} setRange={setIncomeRange} />}
       {tab === 'analyzer' && <Analyzer rows={marketRowsFor(analyzerSymbols)} loading={loadingMarket} holdings={shownIncomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
       {tab === 'health' && <DistributionHealth refreshKey={refresh} model={model} />}
+      {reliability && <DividendReliability key={snapshotKey} model={model} asOf={data.as_of}
+        total={heldTickers.size} loading={loadingMarket} rows={marketState?.key === marketKey ? marketState.rows : []} />}
       {tab === 'portfolio' && <PortfolioIncome holdings={shownIncomeHoldings} history={shownData} market={market} loading={loadingMarket} model={model} />}
       {tab === 'drip' && <DistributionDripLedger key={viewKey} refreshKey={refresh} showSold={model ? true : showSold} setShowSold={model ? null : setShowSold} heldTickers={heldTickers} dripStatus={dripStatus} model={model} />}
       {tab === 'floor' && <DistributionIncomeFloor key={viewKey} history={shownData} holdings={shownHoldings} year={year} setYear={setYear} includeEstimates={floorIncludeEstimates} setIncludeEstimates={setFloorIncludeEstimates} model={model} />}

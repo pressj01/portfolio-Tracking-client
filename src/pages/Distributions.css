@@ -1,5 +1,11 @@
 /* --dist-compare matches COLORS.compare in Distributions.jsx (Plotly needs the hex). */
 .distributions-page { --dist-highlight: color-mix(in srgb, var(--accent) 9%, var(--surface)); --dist-compare: #a275ee; }
+.reliability-toggle { padding: .3rem 0; font: inherit; color: inherit; border: none; background: transparent; cursor: pointer; }
+.reliability-note { display: block; color: var(--text-dim); margin-top: .2rem; }
+.dist-table tbody td.reliability-detail:first-child { position: static; white-space: normal; color: var(--text); font-weight: 400; background: var(--dist-highlight); line-height: 1.5; padding: .9rem 1rem; }
+.reliability-detail p { margin: .35rem 0; }
+.reliability-factors { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .8rem; margin: .8rem 0; color: var(--text-dim); }
+.reliability-factors strong, .reliability-factors meter { display: block; width: 100%; color: var(--text); }
 .dist-page-header { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: flex-start; gap: .75rem; margin-bottom: .85rem; }
 .dist-page-header h1 { margin-bottom: .3rem; }
 .dist-note { color: var(--text-dim); font-size: .85rem; line-height: 1.5; margin: .55rem 0 1rem; }

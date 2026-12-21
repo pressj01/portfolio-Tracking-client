@@ -1,3 +1,4 @@
+import DividendReliabilityGuide from '../../components/DividendReliabilityGuide'
 
 
 export function DividendsHelp() {
@@ -540,7 +541,7 @@ export function DistributionsHelp() {
       <h2>Distributions</h2>
       <p style={{ marginBottom: '1rem' }}>
         The Distributions page (Portfolio → Distributions) tracks what your holdings paid, how their payouts have changed, and
-        whether that income covers your spending. The nine tabs are <strong>Monthly Income</strong>, <strong>Forecast Accuracy</strong>,
+        whether that income covers your spending. The ten tabs are <strong>Monthly Income</strong>, <strong>Forecast Accuracy</strong>, <strong>Dividend Reliability</strong>,
         <strong> Distribution Analyzer</strong>, <strong>Distribution Changes</strong>, <strong>Income Change Analyzer</strong>, <strong>Distribution Health</strong>, <strong>Portfolio Income</strong>,
         <strong> Income Floor</strong> and <strong>DRIP Ledger</strong>. Tabs use the portfolio selected in the navbar.
         Most can also test a Portfolio Builder model. <strong>Refresh data</strong> at
@@ -648,6 +649,14 @@ export function DistributionsHelp() {
         <li>A forecast of $8,500 and receipts of $8,420 give a difference of −$80 and accuracy of 99.1%. Accuracy subtracts the absolute percentage error from 100%, down to zero. Full months contribute to the weighted score in proportion to forecast dollars. Partial months are scored separately. “Forecast too high” counts full scored months with a shortfall out of all full scored months with a forecast for that row.</li>
       </ul>
 
+      <h3 style={h3}>Dividend Reliability Score</h3>
+      <p>Open Dividend Reliability to compare how predictable each holding’s regular payouts have been. Choose one, three or five years, filter by ticker or rating, and expand a ticker for the calculation. The lowest scores appear first. This tab includes all positive positions, even tickers excluded from other distribution views.</p>
+      <figure style={{ margin: '1rem 0' }}>
+        <img src="./help-screenshots/distributions/dividend-reliability.png" alt="Dividend Reliability filters and ratings with a ticker expanded to show its five scoring factors" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
+        <figcaption>Sample holdings. Select a ticker to see the points for each factor and any limit on its score. A dash under Forecast accuracy means the app left that factor out.</figcaption>
+      </figure>
+      <DividendReliabilityGuide />
+      <p>A steady payment can still be poorly covered. Check Distribution Health for coverage and review apparent gaps against issuer announcements.</p>
       <h3 style={h3}>Distribution Health</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         For every option-income fund and closed-end fund you hold: is the distribution being <strong>earned</strong>, or paid out of

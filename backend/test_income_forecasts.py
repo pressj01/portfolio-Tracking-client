@@ -123,6 +123,16 @@ def test_dashboard_and_tab_share_the_original_projection(conn, monkeypatch):
         assert dividend_calendar.forecast_accuracy().get_json()["months"][0]["rows"][0]["expected"][0][1] == 5000
 
 
+def test_reliability_reads_saved_forecasts_without_capture(conn, monkeypatch):
+    forecasts.capture(conn, [2], date(2020, 1, 2), [payment("2020-02-03", 75)])
+    conn.commit()
+    monkeypatch.setattr(app, "get_profile_filter", lambda: (False, [2]))
+    monkeypatch.setattr(forecasts, "missing_months", lambda *_: pytest.fail("unexpected capture check"))
+    with app.app.test_request_context("/?saved_only=1"):
+        result = dividend_calendar.forecast_accuracy().get_json()
+    assert result["months"][0]["rows"][0]["expected"][0][1] == 7500
+
+
 def test_delete_profile_removes_only_its_forecasts(conn):
     for ids in ([2], [2, 3], [12]):
         forecasts.capture(conn, ids, date(2026, 12, 31), [payment("2027-01-05", 24)])
