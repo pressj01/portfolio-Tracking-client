@@ -72,6 +72,18 @@ def broker_cusip_symbols():
     return dict(_BROKER_CUSIP_SYMBOLS)
 
 
+def register_broker_cusip_symbols(mapping):
+    """Add {CUSIP: ticker} pairs the user chose (Health of Data), saved in the
+    broker_cusip_symbols table, to the ones built in above. Imports store the
+    ticker from then on and the two spellings join one position."""
+    for cusip, ticker in (mapping or {}).items():
+        cusip = str(cusip or "").strip().upper()
+        ticker = str(ticker or "").strip().upper()
+        if cusip and ticker and cusip != ticker:
+            _BROKER_CUSIP_SYMBOLS[cusip] = ticker
+            _ACCOUNTING_SYMBOL_ALIASES[cusip] = ticker
+
+
 def accounting_aliases_for_ticker(ticker):
     """Return every stored symbol that belongs to the same accounting lot."""
     canonical = accounting_symbol_for_ticker(ticker)

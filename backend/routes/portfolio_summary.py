@@ -555,6 +555,95 @@ def symbol_map_delete(broker_symbol):
     return jsonify({"deleted": broker})
 
 
+@_route("/api/cusip-holdings", methods=["GET"])
+def cusip_holdings():
+    """Open holdings stored under a CUSIP, for Health of Data.
+
+    A bond is held by CUSIP and should stay that way. A fund or stock that a
+    broker exported by CUSIP (SEPQ as 53656F169) belongs under its ticker:
+    Health of Data offers to file it there.
+    """
+    from transaction_import import is_cusip
+
+    conn = _app.get_connection()
+    try:
+        rows = conn.execute(
+            """SELECT a.ticker, a.profile_id, p.name AS account, a.description,
+                      a.quantity, a.current_value
+                 FROM all_account_info a LEFT JOIN profiles p ON p.id = a.profile_id
+                WHERE COALESCE(a.quantity, 0) > 0 AND a.ticker IS NOT NULL"""
+        ).fetchall()
+        try:
+            priced_as = {
+                str(r["broker_symbol"] or "").upper(): str(r["yahoo_symbol"] or "").upper() or None
+                for r in conn.execute("SELECT broker_symbol, yahoo_symbol FROM symbol_map")
+            }
+        except Exception:
+            priced_as = {}
+    finally:
+        conn.close()
+    filed = _app._broker_cusip_symbols()
+    by_cusip = {}
+    for row in rows:
+        cusip = str(row["ticker"]).strip().upper()
+        if not is_cusip(cusip):
+            continue
+        entry = by_cusip.setdefault(cusip, {
+            "cusip": cusip, "description": row["description"] or "", "accounts": [],
+            "shares": 0.0, "value": 0.0, "priced_as": priced_as.get(cusip),
+            "filed_under": filed.get(cusip),
+        })
+        entry["accounts"].append(row["account"] or f"Account {row['profile_id']}")
+        entry["shares"] += float(row["quantity"] or 0)
+        entry["value"] += float(row["current_value"] or 0)
+    holdings = sorted(by_cusip.values(), key=lambda e: e["cusip"])
+    for entry in holdings:
+        entry["shares"] = round(entry["shares"], 4)
+        entry["value"] = round(entry["value"], 2)
+    return jsonify({"holdings": holdings})
+
+
+@_route("/api/cusip-holdings", methods=["POST"])
+def file_cusip_holding():
+    """File a CUSIP-exported fund under its ticker: remember the pair, so
+    imports store the ticker from now on, and move what is stored under the
+    CUSIP (_merge_broker_cusip_tickers)."""
+    from transaction_import import is_cusip
+
+    payload = request.get_json(silent=True) or {}
+    cusip = str(payload.get("cusip") or "").strip().upper()
+    ticker = str(payload.get("ticker") or "").strip().upper()
+    if not is_cusip(cusip):
+        return jsonify({"error": f"{cusip or 'That'} is not a CUSIP."}), 400
+    if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", ticker) or is_cusip(ticker):
+        return jsonify({"error": "Enter the fund's ticker symbol, such as SEPQ."}), 400
+    if not _app._symbol_prices_on_yahoo(ticker):
+        return jsonify({"error": f"Yahoo returns no price history for {ticker}. Check the symbol."}), 400
+    conn = _app.get_connection()
+    try:
+        description = conn.execute(
+            "SELECT MAX(description) FROM all_account_info WHERE UPPER(TRIM(ticker)) = ?", (cusip,)
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT OR REPLACE INTO broker_cusip_symbols (cusip, ticker, description, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (cusip, ticker, description, datetime.datetime.now().isoformat(timespec="seconds")),
+        )
+        conn.commit()
+        _app._register_broker_cusip_symbols({cusip: ticker})
+        merged, skipped = _app._merge_broker_cusip_tickers(conn)
+    finally:
+        conn.close()
+    _app._PORTFOLIO_SUMMARY_CACHE.clear()
+    _app._PORTFOLIO_COVERAGE_CACHE.clear()
+    return jsonify({
+        "cusip": cusip,
+        "ticker": ticker,
+        "filed": any(old == cusip for old, _ in merged),
+        "skipped": skipped,
+    })
+
+
 _TICKER_RESEARCH_CHECKLIST = {
     "cef": "/cef-buying-checklist-evaluator",
     "option_income": "/option-income-etf-evaluator",

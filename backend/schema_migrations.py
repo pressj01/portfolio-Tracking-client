@@ -238,6 +238,20 @@ def _delete_paired(conn, table, twins):
         conn.execute(f"DELETE FROM {table} WHERE id = ?", (doomed,))
 
 
+def _broker_cusip_symbols(conn):
+    """Version 14: tickers the user chose for funds a broker exported by CUSIP
+    (Health of Data). Loaded at startup into market_symbols, beside the
+    built-in list, so imports store the ticker."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS broker_cusip_symbols (
+            cusip       TEXT PRIMARY KEY,
+            ticker      TEXT NOT NULL,
+            description TEXT,
+            created_at  TEXT NOT NULL
+        )
+    """)
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -252,6 +266,7 @@ MIGRATIONS = [
     Migration(11, "valuation_snapshots", _valuation_snapshots),
     Migration(12, "broker_accounts", _broker_accounts),
     Migration(13, "renamed_ticker_duplicates", _renamed_ticker_duplicates),
+    Migration(14, "broker_cusip_symbols", _broker_cusip_symbols),
 ]
 
 

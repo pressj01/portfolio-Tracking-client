@@ -201,6 +201,84 @@ function HealthReport({ data, refresh, refreshing }) {
   )
 }
 
+// Holdings a broker exported by CUSIP instead of their ticker. A fund filed
+// under its ticker joins the rest of its history; bonds stay as they are.
+function CusipHoldings() {
+  const pf = useProfileFetch()
+  const [rows, setRows] = useState([])
+  const [tickers, setTickers] = useState({})
+  const [status, setStatus] = useState({})
+  const [version, setVersion] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    pf('/api/cusip-holdings', { signal: controller.signal, cache: 'no-store' })
+      .then(response => response.ok ? response.json() : { holdings: [] })
+      .then(body => { if (!controller.signal.aborted) setRows(body.holdings || []) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [pf, version])
+
+  if (!rows.length) return null
+
+  async function file(cusip) {
+    const ticker = (tickers[cusip] || '').trim().toUpperCase()
+    if (!ticker) return
+    setStatus(s => ({ ...s, [cusip]: { busy: true } }))
+    try {
+      const response = await pf('/api/cusip-holdings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cusip, ticker }),
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`)
+      setStatus(s => ({
+        ...s,
+        [cusip]: body.filed
+          ? { done: `Filed under ${ticker}. Imports will store ${ticker} from now on.` }
+          : { error: body.skipped?.[0] || `Saved. Imports will store ${ticker}; nothing stored under ${cusip} could be moved.` },
+      }))
+      setVersion(v => v + 1)
+    } catch (err) {
+      setStatus(s => ({ ...s, [cusip]: { error: err.message } }))
+    }
+  }
+
+  return (
+    <section>
+      <h2>Holdings stored under a CUSIP</h2>
+      <p>These positions are stored by CUSIP, the 9-character security ID. That is right for a bond. When a broker exports a
+        fund or stock by CUSIP instead of its ticker, the position is kept apart from that ticker&apos;s trades and payments,
+        and can appear twice. Enter its ticker to file it under that ticker; later imports will store the ticker too.
+        Leave bonds as they are.</p>
+      <div className="health-list">
+        {rows.map(row => (
+          <div key={row.cusip}>
+            <strong>{row.cusip}</strong>
+            <Status status={row.filed_under ? 'green' : 'amber'}>{row.filed_under ? `Filed under ${row.filed_under}` : 'Stored by CUSIP'}</Status>
+            <span>
+              {row.description || 'No description'} · {row.accounts.join(', ')} · {row.shares.toLocaleString()} shares
+              {row.priced_as && <> · priced as {row.priced_as}</>}
+              {!row.filed_under && (
+                <span className="health-cusip-form">
+                  <input aria-label={`Ticker for ${row.cusip}`} placeholder="Ticker, e.g. SEPQ" value={tickers[row.cusip] ?? row.priced_as ?? ''}
+                    onChange={e => setTickers(t => ({ ...t, [row.cusip]: e.target.value }))} />
+                  <button className="btn btn-secondary" disabled={status[row.cusip]?.busy || !(tickers[row.cusip] ?? row.priced_as)}
+                    onClick={() => file(row.cusip)}>
+                    {status[row.cusip]?.busy ? 'Filing…' : 'File under ticker'}
+                  </button>
+                </span>
+              )}
+              {status[row.cusip]?.done && <small>{status[row.cusip].done}</small>}
+              {status[row.cusip]?.error && <small role="alert">{status[row.cusip].error}</small>}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function HealthCheck() {
   const pf = useProfileFetch()
   const { profileQueryString } = useProfile()
@@ -265,6 +343,7 @@ function HealthCheck() {
       </div>
       {error && <p role="alert">Could not check data health. {error}</p>}
       {refreshError && <p role="alert">Refresh failed. {refreshError}</p>}
+      <CusipHoldings />
       {data && <HealthReport data={data} refresh={refresh} refreshing={isRefreshing} />}
     </div>
   )
