@@ -8,7 +8,7 @@ import { ImportHelp, HealthOfDataHelp, ExportHelp, PortfoliosHelp, MenuControlHe
 import { StockBuyingChecklistHelp, ETFBuyingChecklistHelp, OptionIncomeETFHelp, CEFBuyingChecklistHelp } from './help/ChecklistsTopics'
 import { DiversificationHelp, FundDefinitionsHelp, CorrelationHelp, AnalyticsHelp, ConsolidationHelp, MacroDashboardHelp, FearGreedHelp, RiskConsensusHelp, MacroPulseHelp, TrendOverlayHelp } from './help/DiagnosticsTopics'
 import { DividendsHelp, DivCalendarHelp, EarningsCalendarHelp, DivCompareHelp, DistributionsHelp, DividendHistoryHelp, DividendLedgerHelp, DividendCalculatorHelp } from './help/DividendTopics'
-import { Overview, ActionCenterHelp, DashboardHelp } from './help/GeneralTopics'
+import { Overview, PrivacyModeHelp, ActionCenterHelp, DashboardHelp } from './help/GeneralTopics'
 import { NavErosionHelp, NavScreenerHelp, DripScoreHelp, IncomeSimHelp, IncomeGrowthHelp } from './help/IncomeRiskTopics'
 import { FinancialNewsHelp, MacroHistoryHelp, CommoditiesHelp, MarketSnapshotHelp } from './help/MarketsTopics'
 import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, OptionAssignmentCalendarHelp, GeneralOptionScannerHelpEntry, OptionProbabilityCalculatorHelp } from './help/OptionsTopics'
@@ -31,6 +31,7 @@ const GROUPS = [
     label: 'Overview',
     sections: [
       { id: 'overview', label: 'Overview' },
+      { id: 'privacy-mode', label: 'Privacy Mode' },
     ],
   },
   {
@@ -185,6 +186,7 @@ const GROUPS = [
 
 const CONTENT_MAP = {
   overview: Overview,
+  'privacy-mode': PrivacyModeHelp,
   'action-center': ActionCenterHelp,
   options: OptionsHelp,
   'option-dashboard': OptionDashboardHelp,

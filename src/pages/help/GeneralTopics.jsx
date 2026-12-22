@@ -35,6 +35,48 @@ export function Overview() {
   )
 }
 
+export function PrivacyModeHelp() {
+  const list = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+  return (
+    <div>
+      <h2>Privacy Mode</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        Privacy Mode hides private figures on screen so you can share your screen or take a screenshot. Select the
+        eye button (<strong>Privacy on</strong> / <strong>Privacy off</strong>) in the header to switch it on or off.
+        Hidden values show as <strong>••••</strong>. Nothing is changed or deleted: the app keeps working with your
+        real data, and switching Privacy Mode off shows everything again.
+      </p>
+
+      <HelpScreenshot
+        src="./help-screenshots/settings/privacy-settings.png"
+        alt="Privacy settings dialog listing what to hide: account names, ticker symbols, company and fund names, balances, share quantities, percentages, text and number fields, chart tooltips and desktop notifications"
+        caption="Privacy settings, opened with the gear next to the Privacy button. Here input fields are left visible."
+      />
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Choosing what to hide</h3>
+      <p style={{ marginBottom: '0.5rem' }}>
+        Select the gear next to Privacy, tick what to hide and select <strong>Save</strong>. Your choices are kept on
+        this device. <strong>Reset defaults</strong> goes back to the standard set.
+      </p>
+      <ul style={list}>
+        <li><strong>Account names and identifiers</strong> &mdash; portfolio names become Portfolio 1, Portfolio 2 and so on, and account numbers are hidden.</li>
+        <li><strong>Ticker symbols</strong> and <strong>Company and fund names</strong> &mdash; tick both to hide which securities you hold.</li>
+        <li><strong>Balances and currency amounts</strong> &mdash; any figure with a currency symbol.</li>
+        <li><strong>Share quantities and other plain numbers</strong> &mdash; share counts and amounts written without a currency symbol.</li>
+        <li><strong>Percentages and yields</strong> &mdash; off by default, so returns and yields stay readable.</li>
+        <li><strong>Text and number fields</strong> &mdash; hatches over input boxes, which can show balances you typed.</li>
+        <li><strong>Plotly chart tooltips and toolbar</strong> and <strong>Desktop notifications</strong> &mdash; the values charts show on hover, and alert text outside the app.</li>
+      </ul>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Before you share</h3>
+      <ul style={list}>
+        <li>Text you typed yourself, such as bill names in Cash Flow or notes in the Decision Journal, is not recognized as private. Check it, or keep it off screen.</li>
+        <li>Exports, printed reports, saved files and the operating system&apos;s own dialogs still contain your real figures.</li>
+      </ul>
+    </div>
+  )
+}
+
 export function ActionCenterHelp() {
   return (
     <div>
@@ -107,6 +149,7 @@ export function ActionCenterHelp() {
         <li><strong>Title &amp; Detail</strong> — a plain-English description of the issue or observation.</li>
         <li><strong>Open / Refresh button</strong> — most items navigate to the relevant page. Stale market-data items run a price and dividend refresh from Action Center instead of sending you to Holdings.</li>
         <li><strong>Distribution Health changes</strong> — an Income item appears when a held CEF or option-income fund&apos;s Distribution Health status got worse in the last two weeks, for example &ldquo;moved from Watch to Uncovered&rdquo;. Its button opens the Distribution Health tab.</li>
+        <li><strong>Option assignment warnings</strong> — Options items appear when open options could cause trouble if assigned: short puts that would need more cash than an account holds, short calls pledging more shares than the account owns, or an in-the-money short call ahead of an ex-dividend date, which is often assigned the trading day before. They use the saved holding prices, and each opens the <strong>Assignment Calendar</strong>. Options past expiration with no close recorded appear as <strong>Settle expired option trades</strong>.</li>
         <li><strong>Mark complete</strong> — available only for items that can be manually reviewed or finished. It removes the item from the active list while keeping it available in Completed. Data holes such as unallocated holdings, stale broker imports, and unconfirmed dividend estimates stay until the underlying data changes.</li>
       </ul>
 
@@ -123,8 +166,8 @@ export function ActionCenterHelp() {
         option trades, broker imports, and income estimates. They are recalculated each time you open the
         Action Center or Dashboard; completed reviewable items stay hidden until you restore them.
         Click <strong>Refresh Data</strong> to run a market-data refresh in place (prices and dividends),
-        then the inbox reloads. Follow-ups also include option expirations and rolls, NAV erosion / CEF
-        discounts, estimated dividend deposits that still lack a broker actual, stale broker re-imports,
+        then the inbox reloads. Follow-ups also include option expirations and rolls, option assignment
+        warnings, NAV erosion / CEF discounts, estimated dividend deposits that still lack a broker actual, stale broker re-imports,
         and ETF closure risk.
       </p>
     </div>
