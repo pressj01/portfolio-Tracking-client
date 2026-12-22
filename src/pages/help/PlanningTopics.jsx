@@ -2,7 +2,7 @@ import { HelpScreenshot } from './shared'
 
 export function TradePreviewHelp() {
   return <div>
-    <h2>What If I Buy This?</h2>
+    <h2>How does my account change if I buy this?</h2>
     <p>Under Analysis → Planning &amp; Optimization, enter up to five symbols. For each purchase, enter new money, cash distributions already in your account, or both. Leave an unused field blank. Click Preview purchase to see the effect on your selected portfolio. Nothing is sold, saved or traded.</p>
     <p>Account value starts at the Dashboard’s Portfolio Value, including cash. Reinvesting distributions moves cash into shares and leaves account value unchanged. For example, $200 in new money and $300 in distributions buy $500 of shares and increase account value by $200. The preview assumes the distribution cash is already available.</p>
     <p><strong>My Rules.</strong> Every rule saved under Action Center → My Rules is checked against the portfolio now and after the purchase. <em>Would break</em> means the rule is within its limit today and would not be after buying. <em>Already broken</em> means it is over the limit either way, and <em>Would clear</em> means the purchase brings it back within the limit, for example by diluting a position that is too large. Snoozed rules are checked as if active; paused rules are not. Portfolio NAV erosion is not previewed. A new fund's ETF assets, CEF discount and latest payout cut are read the same way the Action Center reads them for funds you hold.</p>

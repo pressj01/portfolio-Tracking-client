@@ -234,7 +234,7 @@ function Preview() {
 export default function TradePreview() {
   const { profileQueryString } = useProfile()
   return <div className="page ra tp">
-    <h1>What If I Buy This?</h1>
+    <h1>How does my account change if I buy this?</h1>
     <Preview key={profileQueryString} />
   </div>
 }

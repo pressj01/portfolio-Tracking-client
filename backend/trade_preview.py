@@ -1,6 +1,6 @@
 """Trade Preview: a proposed purchase checked before it is placed.
 
-Answers "what if I buy this?" against the portfolio as it is: which saved
+Answers "How does my account change if I buy this?" against the portfolio as it is: which saved
 My Rules the purchase would break or clear, and how sector exposure shifts.
 Nothing here writes holdings or places trades.
 """
