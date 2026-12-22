@@ -35,7 +35,7 @@ def leg(side, kind, strike, expiration="2027-01-15", contracts=1, price=1.0):
             "strike": strike, "contracts": contracts, "price": price, "fees": 0}
 
 
-class CalendarTest(unittest.TestCase):
+class _CalendarCase(unittest.TestCase):
     def setUp(self):
         self.conn = memory_database()
 
@@ -55,6 +55,8 @@ class CalendarTest(unittest.TestCase):
             prices=prices, dividends=dividends or {}, today=TODAY, assigned=assigned,
         )
 
+
+class CalendarTest(_CalendarCase):
     def test_cash_secured_put_needs_the_strike_and_buys_the_shares(self):
         self.trade("KO", "Cash-Secured Put", [leg("SHORT", "PUT", 60, contracts=2)])
         result = self.calendar(
@@ -159,6 +161,37 @@ class CalendarTest(unittest.TestCase):
         account = self.calendar({"SPY": 600.0, "KO": 62.0}, cash={2: {"cash": 10000}})["accounts"][0]
         self.assertEqual(account["expirations"][0]["overlapping_positions"], 2)
         self.assertTrue([w for w in account["warnings"] if w["kind"] == "same_day"])
+
+
+class ActionItemsTest(_CalendarCase):
+    def test_each_warning_becomes_an_action_center_item(self):
+        self.trade("KO", "Cash-Secured Put", [leg("SHORT", "PUT", 60, contracts=3)])
+        self.trade("MSFT", "Covered Call", [leg("SHORT", "CALL", 400, "2027-03-19", contracts=2)])
+        calendar = self.calendar(
+            {"KO": 62.0, "MSFT": 440.0},
+            holdings={(2, "MSFT"): {"shares": 150, "price": 440.0, "value": 66000}},
+            cash={2: {"cash": 10000}},
+            dividends={"MSFT": {"ex_date": "11/19/26", "frequency": "Q", "amount": 0.91}},
+        )
+        items = {item[0]: item for item in oa.action_items(calendar)}
+        self.assertEqual(set(items), {"option-put-cash-shortfall", "option-uncovered-calls", "option-early-assignment"})
+        self.assertIn("Brokerage needs $18,000 with $10,000 available, short from 2027-01-15", items["option-put-cash-shortfall"][2])
+        self.assertEqual(items["option-put-cash-shortfall"][3], 8000)
+        self.assertIn("MSFT in Brokerage (200 pledged, 150 held)", items["option-uncovered-calls"][2])
+        self.assertIn("MSFT 400 call before the 2027-02-19 ex-date", items["option-early-assignment"][2])
+
+    def test_nothing_to_flag(self):
+        self.assertEqual(oa.action_items(None), [])
+        self.trade("KO", "Cash-Secured Put", [leg("SHORT", "PUT", 60)])
+        self.assertEqual(oa.action_items(self.calendar({"KO": 62.0}, cash={2: {"cash": 10000}})), [])
+
+    def test_the_action_center_reads_saved_prices_without_quotes(self):
+        self.trade("KO", "Cash-Secured Put", [leg("SHORT", "PUT", 60)])
+        with patch("options_api._fetch_quote", side_effect=AssertionError("no quotes on the Action Center")):
+            calendar = oa.calendar_for_view(self.conn, False, [2])
+        self.assertIsNone(calendar["prices"]["KO"]["price"])
+        self.assertEqual(calendar["accounts"][0]["put_commitment"], 6000)
+        self.assertIsNone(oa.calendar_for_view(memory_database(), False, [2]))
 
 
 class NextExDividendTest(unittest.TestCase):

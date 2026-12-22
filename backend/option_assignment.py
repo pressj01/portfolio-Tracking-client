@@ -556,13 +556,18 @@ def _scope_data(conn, profile_ids):
     return holdings, cash, dividends
 
 
-def _market_prices(tickers, dividends):
-    """Each underlying's price: a held position's saved price, else a quote."""
+def _market_prices(tickers, dividends, quote=True):
+    """Each underlying's price: a held position's saved price, else a quote
+    (unless quote is False, as on the Action Center, which must not wait on
+    the network)."""
     prices = {}
     for ticker in tickers:
         held = (dividends.get(ticker) or {}).get("price")
         if held and not is_cash_settled(ticker):
             prices[ticker] = round(float(held), 4)
+            continue
+        if not quote:
+            prices[ticker] = None
             continue
         symbol, factor = quote_symbol(ticker)
         try:
@@ -573,6 +578,85 @@ def _market_prices(tickers, dividends):
         except Exception:
             prices[ticker] = None
     return prices
+
+
+def calendar_for_view(conn, is_aggregate, profile_ids, quote=False):
+    """The calendar at market prices for a portfolio view, for callers other
+    than the page (the Action Center). Without quotes, an underlying no
+    account holds has no price: its commitments still count, its moneyness
+    and early-assignment risk are unknown."""
+    from option_trade_tracker import _option_trade_read_scope, load_trades
+
+    profile_ids, _ = _option_trade_read_scope(conn, is_aggregate, profile_ids)
+    trades = load_trades(conn, profile_ids, status="OPEN")
+    if not trades:
+        return None
+    holdings, cash, dividends = _scope_data(conn, profile_ids)
+    underlyings = sorted({str(t["underlying"]).strip().upper() for t in trades})
+    prices = _market_prices(underlyings, dividends, quote=quote)
+    return build_calendar(trades, holdings=holdings, cash=cash, prices=prices, dividends=dividends)
+
+
+def action_items(calendar):
+    """Action Center warnings from a calendar: [(id, title, detail, metric)].
+
+    Short puts that could need more cash than an account has, short calls
+    pledging more shares than held, and in-the-money short calls over an
+    ex-date (often assigned the trading day before it).
+    """
+    if not calendar:
+        return []
+    accounts = [a for a in calendar["accounts"] if a["open_leg_count"]]
+    items = []
+
+    short = [a for a in accounts if a["put_shortfall"] > 0]
+    if short:
+        parts = []
+        for a in short[:4]:
+            first = next((e["date"] for e in a["expirations"] if e["shortfall"] > 0), None)
+            parts.append(
+                f"{a['name']} needs ${a['put_commitment']:,.0f} with ${a['available_cash']:,.0f} available"
+                + (f", short from {first}" if first else "")
+            )
+        items.append((
+            "option-put-cash-shortfall",
+            "Short puts could need more cash than you have",
+            "If every short put were assigned: " + "; ".join(parts)
+            + ". Add cash, or plan to close or roll before expiration.",
+            round(sum(a["put_shortfall"] for a in short), 2),
+        ))
+
+    uncovered = [(a, c) for a in accounts for c in a["calls"] if c["shortfall"] > 0]
+    if uncovered:
+        shown = ", ".join(
+            f"{c['ticker']} in {a['name']} ({c['pledged']:,.0f} pledged, {c['held']:,.4g} held)"
+            for a, c in uncovered[:4]
+        )
+        items.append((
+            "option-uncovered-calls",
+            "Calls pledge more shares than you hold",
+            f"Assignment would leave you short stock: {shown}.",
+            len(uncovered),
+        ))
+
+    early = [
+        (a, leg)
+        for a in accounts for e in a["expirations"] for leg in e["legs"]
+        if (leg.get("ex_dividend") or {}).get("early_risk")
+    ]
+    if early:
+        shown = ", ".join(
+            f"{leg['underlying']} {leg['strike']:g} call before the {leg['ex_dividend']['date']} ex-date"
+            for _, leg in early[:4]
+        )
+        items.append((
+            "option-early-assignment",
+            "In-the-money calls may be assigned early",
+            f"These short calls are in the money ahead of an ex-dividend date, so they are often "
+            f"assigned the trading day before it and the dividend goes to the buyer: {shown}.",
+            len(early),
+        ))
+    return items
 
 
 def register_routes(app, get_profile_filter):
