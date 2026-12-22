@@ -6932,8 +6932,8 @@ def _load_broker_cusip_symbols(conn):
 def _merge_broker_cusip_tickers(conn):
     """File positions a broker exported by CUSIP under the fund's ticker.
 
-    Schwab exported SEPQ's positions as 53656F169 while its trades and
-    payments were recorded as SEPQ, so every page listed one fund twice, and
+    A broker exported a fund's positions by CUSIP while its trades and
+    payments were recorded under the ticker, so every page listed one fund twice, and
     the price refresh estimated each payout again under the CUSIP (a second
     December payment next to the November one already recorded). Imports now
     store the ticker (market_symbols.stored_symbol_for_ticker); this moves the
@@ -7008,8 +7008,8 @@ def _merge_broker_cusip_tickers(conn):
 
 
 def _fund_spellings(ticker):
-    """Every stored ticker of one fund: today's and any it was renamed from
-    (TUGN for SEPQ). Its trades and payments belong to one position."""
+    """Every stored ticker of one fund: today's, any it was renamed from, and a
+    CUSIP a broker exports it by. Its trades and payments belong to one position."""
     symbol = str(ticker or "").strip().upper()
     return tuple(dict.fromkeys((symbol, *_accounting_aliases_for_ticker(symbol))))
 
@@ -7041,8 +7041,8 @@ def _recorded_ytd_dividends(conn, pairs, year=None):
 
     An estimate within a distribution period (_distribution_window_days for
     the holding's frequency) of a recorded payment is that payment projected
-    and is not counted again: a TUGN payment on June 26 and a SEPQ estimate
-    on June 27 are one distribution.
+    and is not counted again: a payment under the old ticker on one day and an
+    estimate under the new ticker the next are one distribution.
     """
     from collections import defaultdict
 
@@ -8344,8 +8344,8 @@ def _find_distribution_period_rows(conn, ticker, profile_id, pay_date, frequency
     Every ticker the fund has had counts (accounting aliases): a holding stored
     under a broker's CUSIP or a former ticker is paid under the current one,
     and matching the exact ticker let the refresh estimate a payment again
-    that was already recorded (SEPQ's November payout became a second
-    December payment under 53656F169).
+    that was already recorded (a November payout became a second December
+    payment under the fund's CUSIP).
     """
     try:
         d = datetime.date.fromisoformat(str(pay_date))
@@ -9650,9 +9650,8 @@ def _share_latest_dividend_dates(conn, today=None):
 
     The ex-date and pay date describe the fund, not the account, but each
     holding row stores its own copy and a price refresh only rewrites the
-    accounts it refreshes. Accounts refreshed less often kept old dates: MLPI
-    read Jan 20 in one account, Dec 16 in two others and Sep 16 in a fourth,
-    and 57 of 124 funds held in more than one account disagreed.
+    accounts it refreshes. Accounts refreshed less often kept old dates, so
+    one fund could show three different ex-dates in different accounts.
 
     The row with the latest ex-date is the source; rows with an earlier or no
     ex-date take its ex-date and pay date. Rows with hand-entered dates still

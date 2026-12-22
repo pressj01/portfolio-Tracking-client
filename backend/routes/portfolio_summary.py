@@ -560,7 +560,7 @@ def cusip_holdings():
     """Open holdings stored under a CUSIP, for Health of Data.
 
     A bond is held by CUSIP and should stay that way. A fund or stock that a
-    broker exported by CUSIP (SEPQ as 53656F169) belongs under its ticker:
+    broker exported by CUSIP instead of its ticker belongs under that ticker:
     Health of Data offers to file it there.
     """
     from transaction_import import is_cusip
@@ -616,7 +616,7 @@ def file_cusip_holding():
     if not is_cusip(cusip):
         return jsonify({"error": f"{cusip or 'That'} is not a CUSIP."}), 400
     if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", ticker) or is_cusip(ticker):
-        return jsonify({"error": "Enter the fund's ticker symbol, such as SEPQ."}), 400
+        return jsonify({"error": "Enter the fund's ticker symbol, not its CUSIP."}), 400
     if not _app._symbol_prices_on_yahoo(ticker):
         return jsonify({"error": f"Yahoo returns no price history for {ticker}. Check the symbol."}), 400
     conn = _app.get_connection()

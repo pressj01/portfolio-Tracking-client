@@ -265,7 +265,7 @@ function CusipHoldings() {
               {row.priced_as && <> · priced as {row.priced_as}</>}
               {!row.filed_under && (
                 <span className="health-cusip-form">
-                  <input aria-label={`Ticker for ${row.cusip}`} placeholder="Ticker, e.g. SEPQ" value={tickerFor(row)}
+                  <input aria-label={`Ticker for ${row.cusip}`} placeholder="Fund's ticker" value={tickerFor(row)}
                     onChange={e => setTickers(t => ({ ...t, [row.cusip]: e.target.value }))} />
                   <button className="btn btn-secondary" disabled={status[row.cusip]?.busy || !tickerFor(row).trim()}
                     onClick={() => file(row)}>

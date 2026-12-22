@@ -1,6 +1,6 @@
 """Health of Data: holdings stored under a CUSIP, and filing one under its ticker.
 
-A broker can export a fund by CUSIP (SEPQ as 53656F169). Until the pair was
+A broker can export a fund by CUSIP instead of its ticker. Until the pair was
 written into market_symbols by hand, that position stayed apart from the
 fund's trades and payments. Health of Data now lists such holdings and files
 one under the ticker the user enters, saving the pair (migration 14) so
@@ -102,7 +102,8 @@ class CusipHoldingsTest(_DatabaseTest):
         self.assertEqual(market_symbols.stored_symbol_for_ticker(CUSIP), CUSIP)
         self.assertEqual(market_symbols.accounting_symbol_for_ticker(CUSIP), CUSIP)
         # The built-in pair is untouched.
-        self.assertEqual(market_symbols.stored_symbol_for_ticker("53656F169"), "SEPQ")
+        for cusip, ticker in market_symbols._BUILTIN_BROKER_CUSIP_SYMBOLS.items():
+            self.assertEqual(market_symbols.stored_symbol_for_ticker(cusip), ticker)
         rows = {r["cusip"]: r for r in self.client.get("/api/cusip-holdings?profile_id=2").get_json()["holdings"]}
         self.assertIsNone(rows[CUSIP]["filed_under"])
 

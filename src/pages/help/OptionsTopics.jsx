@@ -622,8 +622,8 @@ export function OptionAssignmentCalendarHelp() {
 
       <HelpScreenshot
         src="./help-screenshots/assignment-calendar/assignment-calendar.png"
-        alt="Options Assignment Calendar for one account: summary cards, assumed prices, the warnings, shares pledged to calls, the January and February expirations with each leg's moneyness and ex-dividend date, the account after the assumed assignments, and two expired legs"
-        caption="Sample positions: a covered call and two cash-secured puts, plus an expired put spread still open in the ledger. Amounts, strikes and contract counts are hidden with Privacy Mode."
+        alt="Options Assignment Calendar for one account: summary cards, assumed prices, the warnings, shares pledged to calls, the January and February expirations with each leg's moneyness and ex-dividend date, and the account after the assumed assignments"
+        caption="Sample positions: a covered call and two cash-secured puts, with example prices. Amounts, strikes, contract counts, percentages and tickers are hidden with Privacy Mode."
       />
 
       <p style={{ marginBottom: '0.5rem' }}>

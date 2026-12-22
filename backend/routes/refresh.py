@@ -1542,7 +1542,7 @@ def refresh_market_data():
     # payments are recorded. The figure computed above from market data and
     # today's share count is wrong whenever shares changed during the year, and
     # for a reinvesting holding it only counts payments since the last import
-    # (a Roth IRA holding of SEPQ showed $0 against $184.81 paid). It stays
+    # (a reinvesting holding showed $0 for a year of recorded payments). It stays
     # for holdings with no recorded payments. Runs after this refresh's
     # estimates are written so a payment made since the last import counts.
     recorded_ytd = _app._recorded_ytd_dividends(conn, list(holding_map))
