@@ -1,5 +1,16 @@
 import { HelpScreenshot } from './shared'
 
+export function TradePreviewHelp() {
+  return <div>
+    <h2>What If I Buy This?</h2>
+    <p>Under Analysis → Planning &amp; Optimization, enter up to five symbols and the amount of new money for each, then click Preview purchase. Nothing is sold, saved or traded. Use it before placing an order to see what the purchase would do to the portfolio you have selected.</p>
+    <p><strong>My Rules.</strong> Every rule saved under Action Center → My Rules is checked against the portfolio now and after the purchase. <em>Would break</em> means the rule is within its limit today and would not be after buying. <em>Already broken</em> means it is over the limit either way, and <em>Would clear</em> means the purchase brings it back within the limit, for example by diluting a position that is too large. Snoozed rules are checked as if active; paused rules are not. Portfolio NAV erosion is not previewed. A new fund's ETF assets, CEF discount and latest payout cut are read the same way the Action Center reads them for funds you hold.</p>
+    <p><strong>Portfolio impact.</strong> Value, annual and monthly income, yield, the largest position, top-five weight and the concentration index before and after. Automatic yields use your own income estimate for a symbol you already hold, or the Dividend Calculator's yield for a new one. Enter a yield override to test another payout rate.</p>
+    <p><strong>Proposed purchases.</strong> Shares, income and the position's weight and share of income once bought, with notes when it adds to a holding, has closure risk or trades at a CEF discount or premium.</p>
+    <p><strong>Sector and asset-class shift.</strong> How each sector's share of the whole portfolio moves, looking through funds to their holdings as Sector Exposure does. Symbols the app has no sector data for count as Unclassified.</p>
+  </div>
+}
+
 export function ReplacementAnalyzerHelp() {
   return <div>
     <h2>Portfolio Replacement Analyzer</h2>

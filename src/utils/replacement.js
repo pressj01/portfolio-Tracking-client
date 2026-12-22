@@ -29,7 +29,7 @@ export function equalWeights(rows) {
   return rows.map((row, i) => ({ ...row, weight: (share + (i < 10000 % rows.length ? 1 : 0)) / 100 }))
 }
 
-function totals(rows) {
+export function totals(rows) {
   const value = sum(rows, r => r.value)
   const income = rows.some(r => r.income == null) ? null : sum(rows, r => r.income)
   const ranked = [...rows].sort((a, b) => b.value - a.value)

@@ -3,6 +3,7 @@ import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useCurrency } from '../context/CurrencyContext'
 import { formatMoney } from '../utils/money'
 import { basketOverlap, compareHistory, equalWeights, navSummary, positions, replacementPlan, validatePlan } from '../utils/replacement'
+import { request, resolveBuy } from '../utils/securityQuote'
 import './ReplacementAnalyzer.css'
 
 const money = n => formatMoney(n)
@@ -11,15 +12,6 @@ const pct = n => n == null ? '—' : n.toFixed(2) + '%'
 const num = n => n == null ? '—' : n.toLocaleString('en-US', { maximumFractionDigits: 4 })
 const blank = () => ({ ticker: '', weight: 100, override: '' })
 const month = annual => annual == null ? null : annual / 12
-
-async function request(pf, path, signal, body) {
-  const response = await pf(path, { signal, ...(body && {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  }) })
-  const data = await response.json()
-  if (!response.ok || data.error) throw new Error(data.error || 'Could not load data.')
-  return data
-}
 
 function Comparison({ title, headings = ['Before', 'After'], rows }) {
   return <div className="ra-scroll"><table>
@@ -162,20 +154,6 @@ function Research({ plan, pf }) {
         <td>{overlap[i]?.shared_count ?? '—'}</td><td>{pct(overlap[i]?.overlap_pct)}</td></tr>)}</tbody>
     </table><p>Each pair uses the smaller reported weight in each shared constituent. Incomplete fund disclosures can understate overlap. A dash means no comparison was available.</p></div>}
   </>
-}
-
-async function resolveBuy(row, book, pf, signal) {
-  const held = book.find(p => p.ticker === row.ticker)
-  const manual = row.override !== ''
-  if (held && (manual || held.income != null)) {
-    return { ...row, price: held.price, yieldPct: manual ? row.override : held.income / held.value * 100,
-      source: manual ? 'Override' : 'Holdings' }
-  }
-  const quote = await request(pf, '/api/dividend-calc/lookup/' + encodeURIComponent(row.ticker), signal)
-  if (quote.currency && quote.currency !== 'USD') throw new Error(row.ticker + ' is quoted in ' + quote.currency + '. Choose a USD listing.')
-  if (quote.ticker !== row.ticker || !(quote.price > 0)) throw new Error('No matching price for ' + row.ticker + '. Check the symbol.')
-  return { ...row, price: held?.price ?? quote.price, yieldPct: manual ? row.override : quote.yield_pct,
-    source: manual ? 'Override' : 'Dividend Calculator' }
 }
 
 function Scenario() {

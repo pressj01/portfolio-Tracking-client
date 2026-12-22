@@ -22,6 +22,16 @@ export function DecisionJournalHelp() {
   </div>
 }
 
+export function AskPortfolioHelp() {
+  return <div>
+    <h2>Ask Your Portfolio</h2>
+    <p>Under Portfolio → Ask Your Portfolio, type a question in plain English, such as which holdings pay the most income, how concentrated a category is, or which positions are below cost. Claude answers from a summary of the portfolio selected at the top of the app.</p>
+    <p><strong>Setting up.</strong> It needs your own Anthropic API key. The Settings card links straight to the Claude Console&apos;s API keys page: sign in (a Console account is separate from claude.ai), add credits under Billing, click Create key (choose Somewhere else if asked where your code runs), link it to yourself and scope it to one workspace, not the whole organization. Copy the key, then paste it under Settings → Ask Your Portfolio (Claude) and click Save. The key is checked with Anthropic, stored only in this app&apos;s database on this computer, and sent only to Anthropic. Questions are billed to your Anthropic account.</p>
+    <p><strong>What is sent.</strong> Nothing is sent until you ask. Each question sends Anthropic the summary (portfolio name, totals, and for each holding its ticker, name, category, shares, value, cost, estimated income, yield, payment frequency, dividend dates and DRIP setting) and the conversation so far. Account numbers, transactions and notes are not included. Switching portfolios starts a new conversation; New conversation clears it.</p>
+    <p><strong>Limits.</strong> Claude sees only that summary: no price or payout history, news or tax lots. It says when a question needs data it does not have and names the screen that has it. Answers are educational, not advice, and can be wrong, so check important figures on the app&apos;s own screens. Privacy Mode masks amounts in answers like everywhere else.</p>
+  </div>
+}
+
 export function MonthlyReportHelp() {
   return <div>
     <h2>Monthly Portfolio Report</h2>

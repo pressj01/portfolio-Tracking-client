@@ -43,7 +43,7 @@ may use it, and the owner does not have one yet.
 
 ## API Keys and Secrets
 
-Every provider key (Tiingo, FRED, Alpha Vantage, E*TRADE) is entered by the user
+Every provider key (Tiingo, FRED, Alpha Vantage, Anthropic, E*TRADE) is entered by the user
 in Settings and stored only in the local database. Never put a key, secret or
 token in code, tests, docs, logs, commits or error messages. Never commit,
 bundle or share `portfolio.db` or its backups.

@@ -9,6 +9,36 @@ const buyCost = transaction => (
 )
 
 /**
+ * Find, for each account, the first sale (or transfer out) that removes more
+ * shares than the history recorded before it.
+ *
+ * The lot replay takes such a shortage out of later BUYs, so the lot that looks
+ * wrong can be months after the entry that is actually missing. Expects the
+ * ledger order the API returns; same-day order matters.
+ */
+export function findLotShortfalls(transactions) {
+  const accounts = new Map()
+  for (const transaction of Array.isArray(transactions) ? transactions : []) {
+    const type = String(transaction?.transaction_type || 'BUY').toUpperCase()
+    if (transaction?.record_type === 'dividend' || (type !== 'BUY' && type !== 'SELL')) continue
+    const key = transaction.profile_id ?? null
+    const account = accounts.get(key) || { balance: 0, shortfall: null }
+    accounts.set(key, account)
+    const shares = Math.abs(numberOrZero(transaction.shares))
+    account.balance += type === 'BUY' ? shares : -shares
+    if (type === 'SELL' && !account.shortfall && account.balance < -1e-6) {
+      account.shortfall = {
+        transaction,
+        sold_shares: shares,
+        missing_shares: -account.balance,
+        is_transfer: String(transaction.raw_notes || transaction.notes || '').toLowerCase().includes('[transfer'),
+      }
+    }
+  }
+  return [...accounts.values()].map(account => account.shortfall).filter(Boolean)
+}
+
+/**
  * Build the broker-style view of the BUY lots that are still open.
  *
  * Transaction history owns the remaining shares for each lot. Holdings owns
@@ -59,6 +89,10 @@ export function buildOpenLotMetrics(transactions, holding) {
     numberOrZero(holding?.share_tolerance),
   )
   const sharesMatchHolding = rows.length > 0 && Math.abs(lotShares - holdingShares) <= shareTolerance
+  const missingLotShares = holdingShares - lotShares
+  // An oversold history only explains lots that come up short of the holding.
+  const shortfalls = missingLotShares > shareTolerance ? findLotShortfalls(sourceRows) : []
+  const shortfallShares = shortfalls.reduce((sum, item) => sum + item.missing_shares, 0)
   const canUseSelectedBasis = sharesMatchHolding && selectedBasis > 0 && rawBasis > 0
   const basisScale = canUseSelectedBasis ? selectedBasis / rawBasis : 1
   const basisAdjusted = canUseSelectedBasis && Math.abs(selectedBasis - rawBasis) >= 0.005
@@ -89,6 +123,9 @@ export function buildOpenLotMetrics(transactions, holding) {
     rows: measuredRows,
     basis_adjusted: basisAdjusted,
     shares_match_holding: sharesMatchHolding,
+    shortfalls,
+    shortfall_explains_gap: shortfalls.length > 0
+      && Math.abs(shortfallShares - missingLotShares) <= Math.max(shareTolerance, 1e-5),
     totals: {
       shares: lotShares,
       cost_basis: costBasis,

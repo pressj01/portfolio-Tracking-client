@@ -17,94 +17,116 @@
  * View flattens that model to optgroups after Menu Control ordering and
  * visibility have been applied, without changing routes.
  */
-import React from 'react'
+import React, { lazy, Suspense } from 'react'
 import { Navigate, Routes, Route } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
-import Import from './pages/Import'
-import ManageHoldings from './pages/ManageHoldings'
-import Settings from './pages/Settings'
-import HealthOfData from './pages/HealthOfData'
-import Categories from './pages/Categories'
-import GrowthWorkspace from './pages/GrowthWorkspace'
-import DividendAnalysis from './pages/DividendAnalysis'
-import Distributions from './pages/Distributions'
-import TotalReturn from './pages/TotalReturn'
-import ETFScreen from './pages/ETFScreen'
-import DividendCalendar from './pages/DividendCalendar'
-import EarningsCalendar from './pages/EarningsCalendar'
-import Watchlist from './pages/Watchlist'
-import BuySellSignals from './pages/BuySellSignals'
-import NavErosion from './pages/NavErosion'
-import NavErosionPortfolio from './pages/NavErosionPortfolio'
-import DripScore from './pages/DripScore'
-import PortfolioIncomeSim from './pages/PortfolioIncomeSim'
-import Correlation from './pages/Correlation'
-import Analytics from './pages/Analytics'
-import PortfolioBuilder from './pages/PortfolioBuilder'
-import ReplacementAnalyzer from './pages/ReplacementAnalyzer'
-import DistributionCompare from './pages/DistributionCompare'
-import ManagePortfolios from './pages/ManagePortfolios'
-import Export from './pages/Export'
-import DividendCompare from './pages/DividendCompare'
-import ConsolidationAnalysis from './pages/ConsolidationAnalysis'
-import Diversification from './pages/Diversification'
-import FundDefinitions from './pages/FundDefinitions'
-import EtfOverlap from './pages/EtfOverlap'
-import MacroRegimeDashboard from './pages/MacroRegimeDashboard'
-import { OptionsPositioningPage } from './pages/OptionsPositioningTab'
-import MarketSnapshot from './pages/MarketSnapshot'
-import MacroHistory from './pages/MacroHistory'
-import CommodityHistory from './pages/CommodityHistory'
-import FinancialNews from './pages/FinancialNews'
-import IncomeGrowthSim from './pages/IncomeGrowthSim'
-import GrowthIncomeFreedom from './pages/GrowthIncomeFreedom'
-import RetirementReadiness from './pages/RetirementReadiness'
-import CashFlowSustainability from './pages/CashFlowSustainability'
-import CashFlowCalendar from './pages/CashFlowCalendar'
-import MonthlyReport from './pages/MonthlyReport'
-import DecisionJournal from './pages/DecisionJournal'
-import DividendHistory from './pages/DividendHistory'
-import DividendLedger from './pages/DividendLedger'
-import ReinvestmentImpact from './pages/ReinvestmentImpact'
-import GainsLosses from './pages/GainsLosses'
-import TaxLossHarvest from './pages/TaxLossHarvest'
-import BlendedYield from './pages/BlendedYield'
-import SafeWithdrawal from './pages/SafeWithdrawal'
-import Help from './pages/Help'
-import TechnicalScanner from './pages/TechnicalScanner'
-import GeneralScanner from './pages/GeneralScanner'
-import PortfolioTester from './pages/PortfolioTester'
-import SecurityResearch from './pages/SecurityResearch'
-import DividendCalculator from './pages/DividendCalculator'
-import AnnualTaxReport from './pages/AnnualTaxReport'
-import ETFProviderUpdate from './pages/ETFProviderUpdate'
-import ETFComparer from './pages/ETFComparer'
-import StockComparer from './pages/StockComparer'
-import StockValuation from './pages/StockValuation'
-import RebalanceWizard from './pages/RebalanceWizard'
-import HoldingTargets from './pages/HoldingTargets'
-import ActionCenter from './pages/ActionCenter'
-import ClosedCEFInformation from './pages/ClosedCEFInformation'
-import CEFBuyingGuide from './pages/CEFBuyingGuide'
-import CEFBuyingChecklistEvaluator from './pages/CEFBuyingChecklistEvaluator'
-import CEFvsIncomeETF from './pages/CEFvsIncomeETF'
-import ETFBuyingChecklistEvaluator from './pages/ETFBuyingChecklistEvaluator'
-import OptionIncomeETFEvaluator from './pages/OptionIncomeETFEvaluator'
-import StockBuyingChecklist from './pages/StockBuyingChecklist'
-import OptionTradingTools from './pages/OptionTradingTools'
-import OptionDashboard from './pages/OptionDashboard'
-import OptionProbabilityCalculator from './pages/OptionProbabilityCalculator'
-import OptionTrades from './pages/OptionTrades'
-import OptionTradeImport from './pages/OptionTradeImport'
-import AssignmentCalendar from './pages/AssignmentCalendar'
-import OptionEducation from './pages/OptionEducation'
-import GeneralOptionScanner from './pages/GeneralOptionScanner'
-import GeneralOptionScannerHelp from './pages/GeneralOptionScannerHelp'
-import GeneralOptionScannerStrategyGuide from './pages/GeneralOptionScannerStrategyGuide'
-import GreeksGuide from './pages/GreeksGuide'
-import SplitScreen from './pages/SplitScreen'
-import MenuControl from './pages/MenuControl'
 import { generalScannerRoute } from './utils/optionScannerCatalog'
+
+// Every screen but the Dashboard loads when first opened, so the app starts
+// without parsing all of them up front. `screen` remembers each loader so the
+// code can also be fetched ahead of time: on hovering a menu item, and for
+// every screen once the app is idle (preloadPages, started from App).
+const LOADERS = new Map()
+function screen(load) {
+  let loaded = null
+  let pending = null
+  const fetchCode = () => (pending ??= load().then(
+    module => (loaded = module),
+    error => { pending = null; throw error }, // let a later attempt retry
+  ))
+  // React shows a lazy screen's fallback for at least 300 ms once it suspends.
+  // When the code is already here, hand React a thenable that resolves at once,
+  // so the screen renders in the same pass instead of flashing "Loading…".
+  const Component = lazy(() => (loaded ? { then: resolve => resolve(loaded) } : fetchCode()))
+  LOADERS.set(Component, fetchCode)
+  return Component
+}
+const Import = screen(() => import('./pages/Import'))
+const ManageHoldings = screen(() => import('./pages/ManageHoldings'))
+const Settings = screen(() => import('./pages/Settings'))
+const HealthOfData = screen(() => import('./pages/HealthOfData'))
+const Categories = screen(() => import('./pages/Categories'))
+const GrowthWorkspace = screen(() => import('./pages/GrowthWorkspace'))
+const DividendAnalysis = screen(() => import('./pages/DividendAnalysis'))
+const Distributions = screen(() => import('./pages/Distributions'))
+const TotalReturn = screen(() => import('./pages/TotalReturn'))
+const ETFScreen = screen(() => import('./pages/ETFScreen'))
+const DividendCalendar = screen(() => import('./pages/DividendCalendar'))
+const EarningsCalendar = screen(() => import('./pages/EarningsCalendar'))
+const Watchlist = screen(() => import('./pages/Watchlist'))
+const BuySellSignals = screen(() => import('./pages/BuySellSignals'))
+const NavErosion = screen(() => import('./pages/NavErosion'))
+const NavErosionPortfolio = screen(() => import('./pages/NavErosionPortfolio'))
+const DripScore = screen(() => import('./pages/DripScore'))
+const PortfolioIncomeSim = screen(() => import('./pages/PortfolioIncomeSim'))
+const Correlation = screen(() => import('./pages/Correlation'))
+const Analytics = screen(() => import('./pages/Analytics'))
+const PortfolioBuilder = screen(() => import('./pages/PortfolioBuilder'))
+const ReplacementAnalyzer = screen(() => import('./pages/ReplacementAnalyzer'))
+const TradePreview = screen(() => import('./pages/TradePreview'))
+const AskPortfolio = screen(() => import('./pages/AskPortfolio'))
+const AssignmentCalendar = screen(() => import('./pages/AssignmentCalendar'))
+const DistributionCompare = screen(() => import('./pages/DistributionCompare'))
+const ManagePortfolios = screen(() => import('./pages/ManagePortfolios'))
+const Export = screen(() => import('./pages/Export'))
+const DividendCompare = screen(() => import('./pages/DividendCompare'))
+const ConsolidationAnalysis = screen(() => import('./pages/ConsolidationAnalysis'))
+const Diversification = screen(() => import('./pages/Diversification'))
+const FundDefinitions = screen(() => import('./pages/FundDefinitions'))
+const EtfOverlap = screen(() => import('./pages/EtfOverlap'))
+const MacroRegimeDashboard = screen(() => import('./pages/MacroRegimeDashboard'))
+const OptionsPositioningPage = screen(() => import('./pages/OptionsPositioningTab').then(m => ({ default: m.OptionsPositioningPage })))
+const MarketSnapshot = screen(() => import('./pages/MarketSnapshot'))
+const MacroHistory = screen(() => import('./pages/MacroHistory'))
+const CommodityHistory = screen(() => import('./pages/CommodityHistory'))
+const FinancialNews = screen(() => import('./pages/FinancialNews'))
+const IncomeGrowthSim = screen(() => import('./pages/IncomeGrowthSim'))
+const GrowthIncomeFreedom = screen(() => import('./pages/GrowthIncomeFreedom'))
+const RetirementReadiness = screen(() => import('./pages/RetirementReadiness'))
+const CashFlowSustainability = screen(() => import('./pages/CashFlowSustainability'))
+const CashFlowCalendar = screen(() => import('./pages/CashFlowCalendar'))
+const MonthlyReport = screen(() => import('./pages/MonthlyReport'))
+const DecisionJournal = screen(() => import('./pages/DecisionJournal'))
+const DividendHistory = screen(() => import('./pages/DividendHistory'))
+const DividendLedger = screen(() => import('./pages/DividendLedger'))
+const ReinvestmentImpact = screen(() => import('./pages/ReinvestmentImpact'))
+const GainsLosses = screen(() => import('./pages/GainsLosses'))
+const TaxLossHarvest = screen(() => import('./pages/TaxLossHarvest'))
+const BlendedYield = screen(() => import('./pages/BlendedYield'))
+const SafeWithdrawal = screen(() => import('./pages/SafeWithdrawal'))
+const Help = screen(() => import('./pages/Help'))
+const TechnicalScanner = screen(() => import('./pages/TechnicalScanner'))
+const GeneralScanner = screen(() => import('./pages/GeneralScanner'))
+const PortfolioTester = screen(() => import('./pages/PortfolioTester'))
+const SecurityResearch = screen(() => import('./pages/SecurityResearch'))
+const DividendCalculator = screen(() => import('./pages/DividendCalculator'))
+const AnnualTaxReport = screen(() => import('./pages/AnnualTaxReport'))
+const ETFProviderUpdate = screen(() => import('./pages/ETFProviderUpdate'))
+const ETFComparer = screen(() => import('./pages/ETFComparer'))
+const StockComparer = screen(() => import('./pages/StockComparer'))
+const StockValuation = screen(() => import('./pages/StockValuation'))
+const RebalanceWizard = screen(() => import('./pages/RebalanceWizard'))
+const HoldingTargets = screen(() => import('./pages/HoldingTargets'))
+const ActionCenter = screen(() => import('./pages/ActionCenter'))
+const ClosedCEFInformation = screen(() => import('./pages/ClosedCEFInformation'))
+const CEFBuyingGuide = screen(() => import('./pages/CEFBuyingGuide'))
+const CEFBuyingChecklistEvaluator = screen(() => import('./pages/CEFBuyingChecklistEvaluator'))
+const CEFvsIncomeETF = screen(() => import('./pages/CEFvsIncomeETF'))
+const ETFBuyingChecklistEvaluator = screen(() => import('./pages/ETFBuyingChecklistEvaluator'))
+const OptionIncomeETFEvaluator = screen(() => import('./pages/OptionIncomeETFEvaluator'))
+const StockBuyingChecklist = screen(() => import('./pages/StockBuyingChecklist'))
+const OptionTradingTools = screen(() => import('./pages/OptionTradingTools'))
+const OptionDashboard = screen(() => import('./pages/OptionDashboard'))
+const OptionProbabilityCalculator = screen(() => import('./pages/OptionProbabilityCalculator'))
+const OptionTrades = screen(() => import('./pages/OptionTrades'))
+const OptionTradeImport = screen(() => import('./pages/OptionTradeImport'))
+const OptionEducation = screen(() => import('./pages/OptionEducation'))
+const GeneralOptionScanner = screen(() => import('./pages/GeneralOptionScanner'))
+const GeneralOptionScannerHelp = screen(() => import('./pages/GeneralOptionScannerHelp'))
+const GeneralOptionScannerStrategyGuide = screen(() => import('./pages/GeneralOptionScannerStrategyGuide'))
+const GreeksGuide = screen(() => import('./pages/GreeksGuide'))
+const SplitScreen = screen(() => import('./pages/SplitScreen'))
+const MenuControl = screen(() => import('./pages/MenuControl'))
 
 export const PAGE_GROUPS = [
   {
@@ -145,6 +167,7 @@ export const PAGE_GROUPS = [
     pages: [
       { path: '/holdings', label: 'Holdings', element: <ManageHoldings /> },
       { path: '/monthly-report', label: 'Monthly Portfolio Report', element: <MonthlyReport /> },
+      { path: '/ask-portfolio', label: 'Ask Your Portfolio', element: <AskPortfolio /> },
       { path: '/decision-journal', label: 'Investment Decision Journal', element: <DecisionJournal /> },
       { path: '/categories', label: 'Categories', element: <Categories /> },
       { path: '/holding-targets', label: 'Holding Targets', element: <HoldingTargets /> },
@@ -206,6 +229,7 @@ export const PAGE_GROUPS = [
       { path: '/growth-income-freedom', label: 'Growth & Income Freedom', element: <GrowthIncomeFreedom /> },
       { path: '/portfolio-builder', label: 'Portfolio Builder', element: <PortfolioBuilder /> },
       { path: '/replacement-analyzer', label: 'Portfolio Replacement Analyzer', element: <ReplacementAnalyzer /> },
+      { path: '/trade-preview', label: 'What If I Buy This?', element: <TradePreview /> },
       { path: '/portfolio-tester', label: 'Portfolio Tester', element: <PortfolioTester /> },
       { path: '/rebalance-wizard', label: 'Rebalance Wizard', element: <RebalanceWizard /> },
     ],
@@ -301,20 +325,60 @@ export const isKnownPagePath = (path) => {
 /** The screen a Split View pane should render, or null if the path is stale. */
 export const pageElement = (path) => {
   const pathname = pathnameOf(path)
-  if (pathname === '/growth-2') return PAGE_BY_PATH.get('/growth')?.element || null
-  if (pathname === '/common-info') return PAGE_BY_PATH.get('/')?.element || null
-  return PAGE_BY_PATH.get(pathname)?.element || null
+  const page = pathname === '/growth-2' ? PAGE_BY_PATH.get('/growth')
+    : pathname === '/common-info' ? PAGE_BY_PATH.get('/')
+      : PAGE_BY_PATH.get(pathname)
+  return page ? <Suspense fallback={<PageLoading />}>{page.element}</Suspense> : null
+}
+
+/** Shown while a screen's code loads, usually a fraction of a second. */
+export function PageLoading() {
+  return <div className="page" role="status" aria-live="polite" style={{ color: 'var(--text-dim)', padding: '2rem' }}>Loading…</div>
+}
+
+/** Start fetching a screen's code, e.g. when its menu item is hovered. */
+export function preloadPage(path) {
+  const page = PAGE_BY_PATH.get(pathnameOf(path))
+  const load = page && LOADERS.get(page.element?.type)
+  if (load) load().catch(() => {}) // a failed fetch is retried when the screen opens
+}
+
+/**
+ * Fetch every screen's code in the background, one at a time while the
+ * browser is idle, so later clicks open screens at once. Returns a cancel
+ * function. Starts after `delayMs` so the first screen's own requests go first.
+ */
+export function preloadPages({ delayMs = 4000 } = {}) {
+  let cancelled = false
+  const idle = window.requestIdleCallback
+    ? cb => window.requestIdleCallback(cb, { timeout: 2000 })
+    : cb => setTimeout(cb, 200)
+  const queue = [...new Set(LOADERS.values())]
+  const next = () => {
+    if (cancelled || !queue.length) return
+    idle(() => {
+      if (cancelled) return
+      queue.shift()().catch(() => {}).finally(next)
+    })
+  }
+  const timer = setTimeout(next, delayMs)
+  return () => { cancelled = true; clearTimeout(timer) }
 }
 
 export default function AppRoutes() {
   return (
-    <Routes>
-      {ALL_PAGES.map(page => (
-        <Route key={page.path} path={page.path} element={page.element} />
-      ))}
-      {EXTRA_ROUTES.map(route => (
-        <Route key={route.path} path={route.path} element={route.element} />
-      ))}
-    </Routes>
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
+        {[...ALL_PAGES, ...EXTRA_ROUTES].map(page => (
+          <Route key={page.path} path={page.path} element={
+            // Keyed so each screen mounts a new boundary, which shows
+            // "Loading…" at once. A reused boundary inside the router's
+            // transition would keep the previous screen up, looking stuck,
+            // until the new screen's code had arrived.
+            <Suspense key={page.path} fallback={<PageLoading />}>{page.element}</Suspense>
+          } />
+        ))}
+      </Routes>
+    </Suspense>
   )
 }
