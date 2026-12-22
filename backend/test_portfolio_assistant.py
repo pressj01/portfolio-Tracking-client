@@ -182,3 +182,38 @@ def test_empty_portfolio_summary(client):
     text = pa.build_context(conn, [99], "Empty", today=date(2026, 12, 21))
     conn.close()
     assert "Positions: 0" in text and "No holdings" in text
+
+
+def test_summary_uses_the_selected_cost_basis(client):
+    conn = client.connect()
+    conn.execute("""UPDATE all_account_info SET original_purchase_value = 7000, broker_purchase_value = 7600
+                    WHERE profile_id = 2 AND ticker = 'TEST'""")
+    conn.commit()
+    conn.close()
+    save_key(client)
+    for mode, total, label in [("original", "9,500.00", "original cost"),
+                               ("broker_adjusted", "10,100.00", "broker-adjusted cost")]:
+        client.post(f"/api/assistant/ask?profile_id=2&basis_mode={mode}", json={"question": "Hi"})
+        summary = [c for c in FakeClient.calls if c[0] == "create"][-1][1]["system"][1]["text"]
+        assert f"Cost basis ({label}): {total}" in summary
+        cost = "7,000.00" if mode == "original" else "7,600.00"
+        assert f"| 8,000.00 | 80.00% | {cost} |" in summary
+
+
+def test_categories_are_counted_per_account_before_combining(client):
+    conn = client.connect()
+    database.ensure_tables_exist(conn)
+    conn.executemany("INSERT INTO all_account_info (profile_id, ticker, description, quantity, current_value, "
+                     "estim_payment_per_year) VALUES (?,?,?,?,?,?)", [
+                         (5, "SAME", "Shared Fund", 10, 1000, 100),
+                         (6, "SAME", "Shared Fund", 10, 1000, 100)])
+    conn.execute("INSERT INTO profiles (id, name) VALUES (5, 'One'), (6, 'Two')")
+    conn.execute("INSERT INTO categories (id, name, profile_id) VALUES (11, 'Growth', 5), (12, 'Income', 6)")
+    conn.execute("INSERT INTO ticker_categories (ticker, category_id, profile_id) VALUES ('SAME', 11, 5), ('SAME', 12, 6)")
+    conn.commit()
+    text = pa.build_context(conn, [5, 6], "Both", today=date(2026, 12, 21))
+    conn.close()
+    assert "- Growth | 1,000.00 | 50.0% | 100.00 | 50.0%" in text
+    assert "- Income | 1,000.00 | 50.0% | 100.00 | 50.0%" in text
+    assert "SAME | Shared Fund | Mixed: Growth / Income | 20 | 2,000.00" in text
+    assert "Positions: 1" in text

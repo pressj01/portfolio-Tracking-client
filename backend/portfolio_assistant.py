@@ -119,21 +119,27 @@ def _money(n):
     return "" if n is None else f"{n:,.2f}"
 
 
-def build_context(conn, profile_ids, scope_name, today=None):
-    """A compact, deterministic text summary of the selected portfolio."""
+BASIS_LABELS = {"original": "original cost", "broker_adjusted": "broker-adjusted cost"}
+
+
+def _stored_cost(row):
+    return _num(row["purchase_value"])
+
+
+def build_context(conn, profile_ids, scope_name, today=None, cost_of=None, basis_mode=None):
+    """A compact, deterministic text summary of the selected portfolio.
+
+    cost_of(row) gives one account row's cost in the cost-basis mode the user
+    selected (the route passes app._basis_fallback_total, the same rule the
+    Holdings screen uses); without it the stored purchase_value is used.
+    Rows are read per account and combined here, so a ticker held in several
+    accounts keeps each account's category in the category totals.
+    """
     today = today or date.today()
+    cost_of = cost_of or _stored_cost
     placeholders = ",".join("?" * len(profile_ids))
     rows = conn.execute(
-        f"""SELECT a.ticker, MAX(a.description) AS description,
-                   SUM(COALESCE(a.quantity, 0)) AS shares,
-                   SUM(COALESCE(a.current_value, 0)) AS value,
-                   SUM(COALESCE(a.purchase_value, 0)) AS cost,
-                   SUM(COALESCE(a.estim_payment_per_year, 0)) AS income,
-                   MAX(a.div_frequency) AS frequency,
-                   MAX(a.ex_div_date) AS ex_date,
-                   MAX(a.div_pay_date) AS pay_date,
-                   MAX(COALESCE(a.reinvest, '')) AS reinvest,
-                   MAX(c.name) AS category
+        f"""SELECT a.*, c.name AS category_name
             FROM all_account_info a
             LEFT JOIN ticker_categories tc
                    ON tc.ticker = a.ticker AND tc.profile_id = a.profile_id
@@ -141,27 +147,50 @@ def build_context(conn, profile_ids, scope_name, today=None):
             WHERE a.profile_id IN ({placeholders})
               AND COALESCE(a.quantity, 0) > 1e-9
               AND a.ticker IS NOT NULL AND TRIM(a.ticker) <> ''
-            GROUP BY UPPER(TRIM(a.ticker))
-            ORDER BY value DESC, a.ticker""",
+            ORDER BY a.profile_id, a.ticker""",
         profile_ids,
     ).fetchall()
 
-    holdings = []
+    by_ticker = {}
+    by_category = {}
     for r in rows:
-        value = _num(r["value"]) or 0.0
-        income = _num(r["income"]) or 0.0
-        cost = _num(r["cost"])
-        holdings.append({
-            "ticker": str(r["ticker"]).strip().upper(),
-            "name": str(r["description"] or "").strip()[:60],
-            "category": str(r["category"] or "").strip(),
-            "shares": _num(r["shares"]) or 0.0,
-            "value": value, "cost": cost, "income": income,
-            "frequency": str(r["frequency"] or "").strip(),
-            "ex_date": str(r["ex_date"] or "").strip()[:10],
-            "pay_date": str(r["pay_date"] or "").strip()[:10],
-            "drip": str(r["reinvest"] or "").strip().upper() in ("Y", "YES", "1", "TRUE"),
+        ticker = str(r["ticker"]).strip().upper()
+        value = _num(r["current_value"]) or 0.0
+        income = _num(r["estim_payment_per_year"]) or 0.0
+        cost = _num(cost_of(dict(r)))
+        category = str(r["category_name"] or "").strip()
+        # Category totals come from each account's own category, before the
+        # accounts' positions are combined by ticker.
+        v, i = by_category.get(category or "Uncategorized", (0.0, 0.0))
+        by_category[category or "Uncategorized"] = (v + value, i + income)
+        h = by_ticker.setdefault(ticker, {
+            "ticker": ticker, "name": "", "categories": set(), "shares": 0.0,
+            "value": 0.0, "cost": 0.0, "cost_known": True, "income": 0.0,
+            "frequency": "", "ex_date": "", "pay_date": "", "drip": False,
         })
+        h["name"] = h["name"] or str(r["description"] or "").strip()[:60]
+        if category:
+            h["categories"].add(category)
+        h["shares"] += _num(r["quantity"]) or 0.0
+        h["value"] += value
+        h["income"] += income
+        if cost is None:
+            h["cost_known"] = False
+        else:
+            h["cost"] += cost
+        h["frequency"] = max(h["frequency"], str(r["div_frequency"] or "").strip())
+        h["ex_date"] = max(h["ex_date"], str(r["ex_div_date"] or "").strip()[:10])
+        h["pay_date"] = max(h["pay_date"], str(r["div_pay_date"] or "").strip()[:10])
+        h["drip"] = h["drip"] or str(r["reinvest"] or "").strip().upper() in ("Y", "YES", "1", "TRUE")
+
+    holdings = []
+    for h in by_ticker.values():
+        cats = sorted(h.pop("categories"))
+        h["category"] = cats[0] if len(cats) == 1 else ("Mixed: " + " / ".join(cats) if cats else "")
+        if not h.pop("cost_known") or h["cost"] <= 0:
+            h["cost"] = None
+        holdings.append(h)
+    holdings.sort(key=lambda h: (-h["value"], h["ticker"]))
 
     total = sum(h["value"] for h in holdings)
     income = sum(h["income"] for h in holdings)
@@ -171,18 +200,14 @@ def build_context(conn, profile_ids, scope_name, today=None):
         f"Summary date: {today.isoformat()}",
         f"Positions: {len(holdings)}",
         f"Market value: {_money(total)}",
-        f"Cost basis: {_money(cost)}",
+        f"Cost basis ({BASIS_LABELS.get(basis_mode, 'as stored')}): {_money(cost)}",
         f"Unrealized gain/loss: {_money(total - cost)}" if cost else "Unrealized gain/loss: unknown",
         f"Estimated annual income: {_money(income)} (monthly {_money(income / 12)})",
         f"Income yield on value: {income / total * 100:.2f}%" if total else "Income yield on value: n/a",
     ]
-    by_category = {}
-    for h in holdings:
-        key = h["category"] or "Uncategorized"
-        v, i = by_category.get(key, (0.0, 0.0))
-        by_category[key] = (v + h["value"], i + h["income"])
     if by_category and total:
-        lines += ["", "Categories (value | % of value | annual income | % of income):"]
+        lines += ["", "Categories, each account's position counted in its own category "
+                  "(value | % of value | annual income | % of income):"]
         for name, (v, i) in sorted(by_category.items(), key=lambda kv: (-kv[1][0], kv[0])):
             share_i = f"{i / income * 100:.1f}%" if income else "n/a"
             lines.append(f"- {name} | {_money(v)} | {v / total * 100:.1f}% | {_money(i)} | {share_i}")

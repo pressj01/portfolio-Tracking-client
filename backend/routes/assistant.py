@@ -79,7 +79,10 @@ def assistant_ask():
         if not key:
             return jsonify({"error": "Add your Anthropic API key in Settings first.", "needs_key": True}), 400
         _is_agg, pids, _names, scope_name = accrual._action_center_profile_info(conn)
-        context = pa.build_context(conn, pids, scope_name)
+        mode = _app._basis_mode()
+        context = pa.build_context(
+            conn, pids, scope_name, basis_mode=mode,
+            cost_of=lambda row: _app._basis_fallback_total(row, mode))
     finally:
         conn.close()
     try:
