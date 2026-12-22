@@ -1,0 +1,32 @@
+.time-machine { max-width: 1180px; margin: 0 auto; }
+.time-machine > p, .tm-sheet p { line-height: 1.5; color: var(--text-dim); font-size: .9rem; margin: .6rem 0; }
+.time-machine [role=alert] { color: var(--neg); }
+.tm-toolbar { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; margin: 1rem 0; }
+.tm-toolbar label { display: flex; gap: .4rem; align-items: center; color: var(--text-dim); font-size: .9rem; }
+.tm-toolbar input { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: .55rem; font: inherit; }
+.tm-sheet { font-variant-numeric: tabular-nums; color: var(--text); }
+.tm-sheet h2 { margin: .45rem 0; font-size: 1.6rem; }
+.tm-sheet h3 { margin: 0 0 .65rem; font-size: 1.1rem; }
+.tm-sheet header, .tm-sheet section, section.tm-sheet { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.2rem; margin-top: 1rem; }
+.tm-sheet header { border-top: 3px solid var(--accent); }
+.tm-sheet small { color: var(--accent); font-weight: 600; display: block; }
+.tm-sheet header small + h2 { margin-top: .2rem; }
+.tm-facts, .tm-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.tm-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 1.25rem; }
+.tm-facts div { font-size: .85rem; color: var(--text-dim); }
+.tm-facts strong { display: block; color: var(--text); font-size: 1.28rem; margin-top: .4rem; overflow-wrap: anywhere; }
+.tm-facts small { display: block; margin-top: .25rem; font-weight: 500; color: var(--text-dim); }
+.tm-sheet .positive { color: var(--pos); }
+.tm-sheet .negative { color: var(--neg); }
+.tm-sheet .tm-scroll { overflow: auto; max-height: 70vh; }
+.tm-sheet thead th { position: sticky; top: 0; z-index: 2; }
+.tm-sheet table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.tm-sheet th, .tm-sheet td { padding: .65rem .4rem; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.tm-sheet th:first-child, .tm-sheet td:last-child { text-align: left; white-space: normal; }
+.tm-sheet tbody th { font-weight: 500; position: static; }
+.tm-sheet thead { color: var(--accent); }
+.tm-sheet li { font-size: .92rem; margin: .5rem 0 .5rem 1rem; }
+@media screen and (max-width: 850px) {
+  .tm-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tm-columns { display: block; }
+}

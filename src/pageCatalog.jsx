@@ -86,6 +86,7 @@ const RetirementReadiness = screen(() => import('./pages/RetirementReadiness'))
 const CashFlowSustainability = screen(() => import('./pages/CashFlowSustainability'))
 const CashFlowCalendar = screen(() => import('./pages/CashFlowCalendar'))
 const MonthlyReport = screen(() => import('./pages/MonthlyReport'))
+const TimeMachine = screen(() => import('./pages/TimeMachine'))
 const DecisionJournal = screen(() => import('./pages/DecisionJournal'))
 const DividendHistory = screen(() => import('./pages/DividendHistory'))
 const DividendLedger = screen(() => import('./pages/DividendLedger'))
@@ -167,6 +168,7 @@ export const PAGE_GROUPS = [
     pages: [
       { path: '/holdings', label: 'Holdings', element: <ManageHoldings /> },
       { path: '/monthly-report', label: 'Monthly Portfolio Report', element: <MonthlyReport /> },
+      { path: '/time-machine', label: 'Portfolio Time Machine', element: <TimeMachine /> },
       { path: '/ask-portfolio', label: 'Ask Your Portfolio', element: <AskPortfolio /> },
       { path: '/decision-journal', label: 'Investment Decision Journal', element: <DecisionJournal /> },
       { path: '/categories', label: 'Categories', element: <Categories /> },

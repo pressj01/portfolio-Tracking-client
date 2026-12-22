@@ -39,6 +39,15 @@ export function AskPortfolioHelp() {
   </div>
 }
 
+export function TimeMachineHelp() {
+  return <div>
+    <h2>Portfolio Time Machine</h2>
+    <p>Open Portfolio → Portfolio Time Machine and choose a date. The page rebuilds share counts from today by undoing later buys and sells, then prices those shares with the close on that date or the prior session. Later splits are reversed so the share count and price match that day. Allocation, cost basis, recorded distributions, a reconstructed income forecast and concentration are shown for the same date.</p>
+    <p>Choose a second date to compare holdings value, income and holdings. Added, removed and resized positions are listed. Cash is shown only for today, because past cash balances are not stored as a daily history. Total-value change is omitted when either date has no cash figure.</p>
+    <p>The income forecast uses the last payment recorded on or before the chosen date and the shares held on that payment’s ex-date. A saved calendar forecast is used only when it was captured on or before that date. Missing prices, imported share counts with no earlier trade, and incomplete cost lots are listed under Missing or reconstructed records.</p>
+  </div>
+}
+
 export function MonthlyReportHelp() {
   return <div>
     <h2>Monthly Portfolio Report</h2>

@@ -13,7 +13,7 @@ import { NavErosionHelp, NavScreenerHelp, DripScoreHelp, IncomeSimHelp, IncomeGr
 import { FinancialNewsHelp, MacroHistoryHelp, CommoditiesHelp, MarketSnapshotHelp } from './help/MarketsTopics'
 import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, OptionAssignmentCalendarHelp, GeneralOptionScannerHelpEntry, OptionProbabilityCalculatorHelp } from './help/OptionsTopics'
 import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp, ReplacementAnalyzerHelp, TradePreviewHelp } from './help/PlanningTopics'
-import { HoldingsHelp, MonthlyReportHelp, AskPortfolioHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
+import { HoldingsHelp, MonthlyReportHelp, TimeMachineHelp, AskPortfolioHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
 import { DecisionJournalHelp } from './help/PortfolioTopics'
 import { SecurityResearchHelp, ETFScreenHelp, DistCompareHelp, ETFComparerHelp, EtfOverlapHelp, StockComparerHelp, StockValuationHelp } from './help/ResearchTopics'
 import { GeneralScannerHelp, BuySellHelp, SingleStrategyHelp } from './help/ScreenerTopics'
@@ -92,6 +92,7 @@ const GROUPS = [
     sections: [
       { id: 'holdings', label: 'Holdings' },
       { id: 'monthly-report', label: 'Monthly Portfolio Report' },
+      { id: 'time-machine', label: 'Portfolio Time Machine' },
       { id: 'ask-portfolio', label: 'Ask Your Portfolio' },
       { id: 'decision-journal', label: 'Investment Decision Journal' },
       { id: 'reinvestment-impact', label: 'Reinvestment Impact' },
@@ -210,6 +211,7 @@ const CONTENT_MAP = {
   dashboard: DashboardHelp,
   holdings: HoldingsHelp,
   'monthly-report': MonthlyReportHelp,
+  'time-machine': TimeMachineHelp,
   'ask-portfolio': AskPortfolioHelp,
   'decision-journal': DecisionJournalHelp,
   'reinvestment-impact': ReinvestmentImpactHelp,

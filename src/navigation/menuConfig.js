@@ -40,6 +40,7 @@ export const NAVIGATION_ITEMS = [
     link('split-view', 'Split View', '/split-screen', { title: 'Show two pages side by side. Each pane can use a different account; they still share one date range' }),
     link('holdings', 'Holdings', '/holdings'),
     link('monthly-report', 'Monthly Portfolio Report', '/monthly-report'),
+    link('time-machine', 'Portfolio Time Machine', '/time-machine', { title: 'Holdings, value, income and risk as of a chosen date, with a comparison against a second date' }),
     link('ask-portfolio', 'Ask Your Portfolio', '/ask-portfolio', { title: 'Plain-English questions about the selected portfolio, answered by Claude with your own Anthropic API key' }),
     link('decision-journal', 'Investment Decision Journal', '/decision-journal'),
     link('categories', 'Categories', '/categories'),
