@@ -21543,7 +21543,7 @@ from routes.regime import (  # noqa: E402,F401  re-exported: app.<name> keeps wo
     macro_quadrant_backtest,
 )
 
-# Trade Preview ("What if I buy this?"): routes/trade_preview.py.
+# Trade Preview ("How does my account change if I buy this?"): routes/trade_preview.py.
 from routes import trade_preview as _routes_trade_preview  # noqa: E402
 _routes_trade_preview.register_routes(sys.modules[__name__])
 

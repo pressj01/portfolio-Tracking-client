@@ -1,4 +1,4 @@
-"""Trade Preview: "What if I buy this?"
+"""Trade Preview: "How does my account change if I buy this?"
 
 POST /api/trade-preview checks proposed purchases against the portfolio's
 saved My Rules and sector exposure, before and after. Income, yield and

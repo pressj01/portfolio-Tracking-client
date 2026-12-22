@@ -229,7 +229,7 @@ export const PAGE_GROUPS = [
       { path: '/growth-income-freedom', label: 'Growth & Income Freedom', element: <GrowthIncomeFreedom /> },
       { path: '/portfolio-builder', label: 'Portfolio Builder', element: <PortfolioBuilder /> },
       { path: '/replacement-analyzer', label: 'Portfolio Replacement Analyzer', element: <ReplacementAnalyzer /> },
-      { path: '/trade-preview', label: 'What If I Buy This?', element: <TradePreview /> },
+      { path: '/trade-preview', label: 'How does my account change if I buy this?', element: <TradePreview /> },
       { path: '/portfolio-tester', label: 'Portfolio Tester', element: <PortfolioTester /> },
       { path: '/rebalance-wizard', label: 'Rebalance Wizard', element: <RebalanceWizard /> },
     ],
