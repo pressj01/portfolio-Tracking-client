@@ -6,6 +6,7 @@ import { clearDashboardCacheForSelection } from '../utils/dashboardCache'
 import { formatMoney } from '../utils/money'
 import { isRollupImportTarget } from '../utils/importWorkflow'
 import { cashRowStamp, cashRowTitle, cashDriftLine, cashDriftTitle } from '../utils/cashSnapshot'
+import { joinNames, ownerCandidates, ownerMembers, ownerSetupStage } from '../utils/ownerSetup'
 
 const BROKER_OPTIONS = [
   { value: '', label: 'Not set' },
@@ -19,6 +20,56 @@ const BROKER_OPTIONS = [
   { value: 'snowball', label: 'Snowball' },
   { value: 'other', label: 'Other / Manual' },
 ]
+
+const guideBox = {
+  border: '1px solid var(--p-333)', borderRadius: 6, padding: '0.75rem 1rem',
+  marginBottom: '1rem', fontSize: '0.9rem', color: 'var(--p-aaa)', lineHeight: 1.55,
+}
+const guideList = { margin: '0.45rem 0 0 1.2rem', padding: 0 }
+
+/** Step-by-step help for the optional Owner rollup, matched to where the user is. */
+function OwnerGuide({ ownerActive, profiles, onCreate }) {
+  const stage = ownerSetupStage({ ownerActive, profiles })
+  const members = ownerMembers(profiles).map(p => p.name)
+  const candidates = ownerCandidates(profiles).map(p => p.name)
+  const heading = <strong style={{ color: 'var(--text)' }}>Owner account (optional)</strong>
+
+  if (stage === 'none') {
+    return <div style={guideBox} role="region" aria-label="How to set up the Owner account">
+      {heading}{' '}
+      — combines several of your accounts into one view, with their holdings, income, cash and history added together.
+      You don&apos;t have one yet. To set it up:
+      <ol style={guideList}>
+        <li>Create each brokerage account with <strong>+ New Portfolio</strong> and import that account&apos;s files into it.</li>
+        <li>
+          Click{' '}
+          <button className="btn btn-sm" type="button" onClick={onCreate}>+ Create Owner</button>
+          {' '}(also at the top right). Owner starts empty.
+        </li>
+        <li>In the table below, tick <strong>In Owner</strong> for each account to include. Only accounts set to <strong>User-owned</strong> can be ticked.</li>
+        <li>Choose <strong>Owner</strong> in the portfolio selector at the top of the app to see the combined totals.</li>
+      </ol>
+    </div>
+  }
+
+  if (stage === 'empty') {
+    return <div style={{ ...guideBox, borderColor: 'var(--warning, #f0ad4e)' }} role="status">
+      {heading}{' '}
+      — you already have an Owner (the first row below), but it doesn&apos;t include any accounts yet.
+      Tick <strong>In Owner</strong> next to each account to add
+      {candidates.length ? <> ({joinNames(candidates, 4)} can be added)</> : null}.
+      Only accounts set to <strong>User-owned</strong> can be ticked. Then choose <strong>Owner</strong> in the portfolio selector to see the combined totals.
+    </div>
+  }
+
+  return <div style={guideBox} role="status">
+    {heading}{' '}
+    — set up. It combines {members.length === 1 ? 'one account' : `${members.length} accounts`}: <strong style={{ color: 'var(--text)' }}>{joinNames(members)}</strong>.
+    Choose <strong>Owner</strong> in the portfolio selector to see them together.
+    To add or remove an account, tick or untick its <strong>In Owner</strong> box below.
+    {' '}There is only one Owner, so there is nothing more to create.
+  </div>
+}
 
 export default function ManagePortfolios() {
   const {
@@ -492,12 +543,10 @@ export default function ManagePortfolios() {
         </div>
       </div>
 
-      <p style={{ color: 'var(--p-aaa)', marginTop: 0, marginBottom: '1rem', fontSize: '0.9rem' }}>
-        Every portfolio starts as a regular account. Create Owner only when you want a personal rollup, then choose its member accounts in the Owner column.
-      </p>
+      <OwnerGuide ownerActive={ownerActive} profiles={summary} onCreate={createOwner} />
 
       <details className="tracker-help" style={{ marginBottom: '1.25rem' }}>
-        <summary>What is the optional Owner account?</summary>
+        <summary>More about the Owner account</summary>
         <div className="tracker-help-footer">
           <p>
             <strong>Owner combines its member accounts.</strong> It combines the regular brokerage
@@ -507,7 +556,8 @@ export default function ManagePortfolios() {
           </p>
           <ul>
             <li>Create each brokerage account normally and import only that account&apos;s files into it.</li>
-            <li>Click <strong>Create Owner</strong> when you want the rollup, then check any user-owned accounts to include.</li>
+            <li>Click <strong>Create Owner</strong> when you want the rollup (the button shows only while there is no Owner), then tick <strong>In Owner</strong> for each account to include.</li>
+            <li>Only accounts whose Account Type is <strong>User-owned</strong> can be included. Test or demo accounts stay out of Owner&apos;s totals.</li>
             <li>When Owner has members, import each account&apos;s files into that account. Owner combines their balances.</li>
             <li>If Owner has no members and holds your single account, set its broker source and use the single-account import. The portfolio name does not require an All Accounts file.</li>
             <li>The Show checkbox can hide Owner from the selector without deleting it.</li>
@@ -607,7 +657,7 @@ export default function ManagePortfolios() {
             <th>Broker Source</th>
             <th>Account Type</th>
             <th style={{ textAlign: 'center' }} title="Show this portfolio in the navbar portfolio selector">Show</th>
-            <th style={{ textAlign: 'center' }} title="Include this portfolio in the Owner aggregate">Owner</th>
+            <th style={{ textAlign: 'center' }} title="Tick to include this account in the Owner rollup">In Owner</th>
             <th style={{ textAlign: 'right' }}>Holdings</th>
             <th
               style={{ textAlign: 'right' }}
