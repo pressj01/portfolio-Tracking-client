@@ -361,6 +361,14 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
                 )
                 continue
 
+            # After a rename a broker reports earlier payments again under the
+            # fund's new ticker (TUGN's as SEPQ): the payment is already here.
+            if _app._renamed_dividend_twin(conn, ticker, profile_id, date_str, info["amount"]):
+                duplicates_skipped += 1
+                # The holding under the new ticker counts it from here on.
+                tickers_with_divs.add(ticker)
+                continue
+
             # Layered imports: the same payment can arrive from a second feed
             # stamped with a slightly different date. Treat a nearby same-amount
             # dividend as the same payment instead of double-counting it.
@@ -414,13 +422,17 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
                 and txn["type"] == "BUY"
                 and _app._is_drip_transaction_notes(txn.get("notes"))
             )
+            # Every ticker the fund has had: after a rename a broker reports the
+            # earlier trades again under the new ticker.
+            spellings = _app._fund_spellings(ticker)
+            spelling_marks = ",".join("?" * len(spellings))
             if layered_drip:
                 existing_candidates = conn.execute(
                     "SELECT price_per_share, notes FROM transactions "
-                    "WHERE ticker = ? AND profile_id = ? "
+                    f"WHERE UPPER(TRIM(ticker)) IN ({spelling_marks}) AND profile_id = ? "
                     "AND transaction_type = ? AND transaction_date = ? "
                     "AND ABS(shares - ?) < 0.0001",
-                    (ticker, profile_id, txn["type"], txn["date"], txn["shares"]),
+                    (*spellings, profile_id, txn["type"], txn["date"], txn["shares"]),
                 ).fetchall()
                 existing_count = sum(
                     1 for candidate in existing_candidates
@@ -437,14 +449,15 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
             else:
                 price_tolerance = _app._txn_price_match_tolerance(txn["shares"])
                 existing_count = conn.execute(
-                    "SELECT COUNT(*) FROM transactions WHERE ticker = ? AND profile_id = ? "
-                    "AND transaction_type = ? AND transaction_date = ? "
+                    f"SELECT COUNT(*) FROM transactions WHERE UPPER(TRIM(ticker)) IN ({spelling_marks}) "
+                    "AND profile_id = ? AND transaction_type = ? AND transaction_date = ? "
                     "AND ABS(shares - ?) < 0.0001 AND ABS(COALESCE(price_per_share, 0) - ?) < ?",
-                    (ticker, profile_id, txn["type"], txn["date"],
+                    (*spellings, profile_id, txn["type"], txn["date"],
                      txn["shares"], txn["price_per_share"] or 0, price_tolerance),
                 ).fetchone()[0]
                 import_count = sum(1 for t in non_div_txns
-                                   if t["type"] == txn["type"] and t["ticker"] == ticker
+                                   if t["type"] == txn["type"]
+                                   and str(t["ticker"] or "").strip().upper() in spellings
                                    and t["date"] == txn["date"]
                                    and t["shares"] is not None
                                    and abs(t["shares"] - txn["shares"]) < 0.0001
