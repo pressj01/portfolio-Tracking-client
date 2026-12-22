@@ -51,12 +51,26 @@ class ShareLatestDividendDatesTest(unittest.TestCase):
         ])
         updated = app_module._share_latest_dividend_dates(conn, TODAY)
         self.assertEqual(updated, {16, 28, 30})
-        self.assertEqual(set(_dates(conn, "MLPI").values()), {("01/20/27", "01/22/27", "M")})
+        # Dates only: the frequency drives each holding's income estimates,
+        # which only that account's refresh recomputes.
+        self.assertEqual(_dates(conn, "MLPI"), {
+            6: ("01/20/27", "01/22/27", "M"),
+            16: ("01/20/27", "01/22/27", "M"),
+            28: ("01/20/27", "01/22/27", "Q"),
+            30: ("01/20/27", "01/22/27", None),
+        })
+        # The replaced schedules are kept for imports that arrive later.
+        self.assertEqual(
+            [tuple(r) for r in conn.execute(
+                "SELECT profile_id, ex_div_date, pay_date, frequency, source FROM dividend_schedule_history "
+                "WHERE ticker = 'MLPI' ORDER BY profile_id")],
+            [(16, "12/16/26", "12/18/26", "M", "shared"), (28, "09/16/26", "09/18/26", "Q", "shared")],
+        )
 
-    def test_hand_entered_dates_and_a_locked_frequency_are_kept(self):
+    def test_hand_entered_dates_are_kept(self):
         conn = _db([
             (6, "SEPI", "01/20/27", "01/22/27", "Q", {}),
-            (16, "SEPI", "11/20/26", "11/24/26", "M", {"locked": 1}),
+            (16, "SEPI", "11/20/26", "11/24/26", "M", {}),
             # Typed by hand and still in force: neither changed nor copied,
             # though its date is the latest.
             (18, "SEPI", "02/03/27", "02/05/27", "M", {"manual_until": "2027-02-05"}),
