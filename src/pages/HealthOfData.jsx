@@ -221,8 +221,12 @@ function CusipHoldings() {
 
   if (!rows.length) return null
 
-  async function file(cusip) {
-    const ticker = (tickers[cusip] || '').trim().toUpperCase()
+  // What the box shows: what was typed, else the symbol the CUSIP is priced as.
+  const tickerFor = row => tickers[row.cusip] ?? row.priced_as ?? ''
+
+  async function file(row) {
+    const { cusip } = row
+    const ticker = tickerFor(row).trim().toUpperCase()
     if (!ticker) return
     setStatus(s => ({ ...s, [cusip]: { busy: true } }))
     try {
@@ -261,10 +265,10 @@ function CusipHoldings() {
               {row.priced_as && <> · priced as {row.priced_as}</>}
               {!row.filed_under && (
                 <span className="health-cusip-form">
-                  <input aria-label={`Ticker for ${row.cusip}`} placeholder="Ticker, e.g. SEPQ" value={tickers[row.cusip] ?? row.priced_as ?? ''}
+                  <input aria-label={`Ticker for ${row.cusip}`} placeholder="Ticker, e.g. SEPQ" value={tickerFor(row)}
                     onChange={e => setTickers(t => ({ ...t, [row.cusip]: e.target.value }))} />
-                  <button className="btn btn-secondary" disabled={status[row.cusip]?.busy || !(tickers[row.cusip] ?? row.priced_as)}
-                    onClick={() => file(row.cusip)}>
+                  <button className="btn btn-secondary" disabled={status[row.cusip]?.busy || !tickerFor(row).trim()}
+                    onClick={() => file(row)}>
                     {status[row.cusip]?.busy ? 'Filing…' : 'File under ticker'}
                   </button>
                 </span>
