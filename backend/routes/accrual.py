@@ -687,6 +687,27 @@ def action_center():
                 id="option-rolls-due",
             )
 
+        # What open options would do if assigned: cash short puts could take,
+        # shares short calls pledge, and calls in the money over an ex-date.
+        # Saved holding prices only; the Action Center does not wait on quotes.
+        try:
+            import option_assignment as _oa
+            calendar = _oa.calendar_for_view(conn, is_agg, pids, quote=False)
+            for item_id, title, detail, metric in _oa.action_items(calendar):
+                _action_item(
+                    items,
+                    "options",
+                    "warning",
+                    title,
+                    detail,
+                    "/option-assignment-calendar",
+                    cta="Open Assignment Calendar",
+                    metric=metric,
+                    id=item_id,
+                )
+        except Exception:
+            _app.app.logger.warning("Action Center could not read the assignment calendar", exc_info=True)
+
         past_estimates = _action_center_unconfirmed_estimates(conn, action_read_pids, today)
         if past_estimates:
             total_amt = sum(item["amount"] for item in past_estimates)
