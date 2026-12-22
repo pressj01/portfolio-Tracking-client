@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildOpenLotMetrics } from './openLotMetrics.js'
+import { buildOpenLotMetrics, findLotShortfalls } from './openLotMetrics.js'
 
 test('open lot metrics exclude sells, dividends, and fully closed buys', () => {
   const result = buildOpenLotMetrics([
@@ -72,4 +72,58 @@ test('an incomplete ledger is not stretched to the holding basis', () => {
   assert.equal(result.basis_adjusted, false)
   assert.equal(result.totals.cost_basis, 40)
   assert.equal(result.totals.shares, 1)
+})
+
+const txn = (id, transaction_type, transaction_date, shares, extra = {}) => ({
+  id, transaction_type, transaction_date, shares, profile_id: 1, price_per_share: 10, ...extra,
+})
+
+test('a shortage is traced to the oversold sale, not the later lot that absorbs it', () => {
+  const result = buildOpenLotMetrics([
+    txn(1, 'BUY', '2025-08-05', 1677.5972, { shares_remaining: 0 }),
+    { id: 'DIV-1', record_type: 'dividend', transaction_type: 'DIVIDEND', profile_id: 1, dividend_amount: 774 },
+    txn(2, 'SELL', '2025-10-17', 1720),
+    txn(3, 'BUY', '2026-02-12', 467, { shares_remaining: 0 }),
+    txn(4, 'SELL', '2026-02-17', 467),
+    txn(5, 'BUY', '2026-08-13', 256, { shares_remaining: 213.5972 }),
+  ], { quantity: 256, current_price: 5 })
+
+  assert.equal(result.shares_match_holding, false)
+  assert.equal(result.shortfalls.length, 1)
+  assert.equal(result.shortfalls[0].transaction.id, 2)
+  assert.ok(Math.abs(result.shortfalls[0].missing_shares - 42.4028) < 1e-6)
+  assert.equal(result.shortfall_explains_gap, true)
+})
+
+test('shortages are found per account and transfers out are labelled', () => {
+  const shortfalls = findLotShortfalls([
+    txn(1, 'BUY', '2025-01-01', 100, { profile_id: 2 }),
+    txn(2, 'BUY', '2025-01-01', 10),
+    txn(3, 'SELL', '2025-02-01', 15, { notes: '[Transfer out] ACAT' }),
+  ])
+  assert.deepEqual(shortfalls.map(s => [s.transaction.id, s.missing_shares, s.is_transfer]), [[3, 5, true]])
+})
+
+test('no sale is blamed when the history never oversells or the lots exceed the holding', () => {
+  const clean = buildOpenLotMetrics([
+    txn(1, 'BUY', '2025-01-01', 10, { shares_remaining: 4 }),
+    txn(2, 'SELL', '2025-02-01', 6),
+  ], { quantity: 7, current_price: 5 })
+  assert.deepEqual(clean.shortfalls, [])
+  assert.equal(clean.shortfall_explains_gap, false)
+
+  const extraLots = buildOpenLotMetrics([
+    txn(1, 'SELL', '2025-01-01', 5),
+    txn(2, 'BUY', '2025-02-01', 20, { shares_remaining: 15 }),
+  ], { quantity: 12, current_price: 5 })
+  assert.deepEqual(extraLots.shortfalls, [])
+})
+
+test('a shortage that differs from the gap is reported as partial', () => {
+  const result = buildOpenLotMetrics([
+    txn(1, 'SELL', '2025-01-01', 5),
+    txn(2, 'BUY', '2025-02-01', 20, { shares_remaining: 15 }),
+  ], { quantity: 30, current_price: 5 })
+  assert.equal(result.shortfalls.length, 1)
+  assert.equal(result.shortfall_explains_gap, false)
 })
