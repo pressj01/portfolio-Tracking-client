@@ -10,3 +10,8 @@
 .ra.tp { max-width: 1680px; }
 .ra.tp td.tp-notes { min-width: 12rem; max-width: 22rem; }
 .ra.tp .tp-text { text-align: left; }
+.ra.tp .ra-leg { grid-template-columns: 1.2fr 1fr 1fr 1fr auto; }
+@media (max-width: 960px) {
+  .ra.tp .ra-leg { grid-template-columns: 1fr 1fr; }
+  .ra.tp .ra-leg button { justify-self: start; }
+}

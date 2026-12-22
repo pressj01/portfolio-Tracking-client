@@ -1,11 +1,30 @@
-// Trade Preview: the portfolio after new money buys one to five securities.
-// Purchases add to the portfolio; nothing is sold. Values are USD.
+// The holdings book contains securities only. The Dashboard's account value
+// also includes cash and estimated distributions since the last import.
 import { totals } from './replacement.js'
 
 export const MAX_PURCHASES = 5
 const TICKER = /^[A-Z0-9][A-Z0-9.^=-]{0,19}$/
 
-export const blankPurchase = () => ({ ticker: '', amount: '', override: '' })
+export const blankPurchase = () => ({ ticker: '', amount: '', distributions: '', override: '' })
+
+export function purchaseFunding(rows) {
+  let newMoney = 0
+  let distributions = 0
+  for (const row of rows) {
+    const deposit = Number(row.amount ?? 0)
+    const cash = Number(row.distributions ?? 0)
+    if (deposit < 0 || cash < 0 || !Number.isFinite(deposit + cash)) return null
+    newMoney += deposit
+    distributions += cash
+  }
+  return { newMoney, distributions, value: newMoney + distributions }
+}
+
+// Reinvesting replaces cash with shares. Only deposits change the account total.
+export function accountImpact(accountValue, { newMoney }) {
+  const before = Number.isFinite(accountValue) ? accountValue : null
+  return { before, after: before == null ? null : before + newMoney, change: newMoney }
+}
 
 export function validatePurchases(rows) {
   if (!rows.length) return 'Add a purchase.'
@@ -15,19 +34,21 @@ export function validatePurchases(rows) {
     if (!TICKER.test(row.ticker)) return 'Enter a valid ticker in each row.'
     if (seen.has(row.ticker)) return row.ticker + ' is listed more than once.'
     seen.add(row.ticker)
-    if (!(Number(row.amount) > 0)) return 'Enter an amount above zero for ' + row.ticker + '.'
+    const funding = purchaseFunding([row])
+    if (!funding) return 'Enter valid amounts of zero or more for ' + row.ticker + '.'
+    if (!funding.value) return 'Enter new money or distributions above zero for ' + row.ticker + '.'
     if (row.override !== '' && !(Number(row.override) >= 0)) return 'A yield override cannot be negative.'
   }
   return ''
 }
 
-// book: positions() rows. buys: resolved rows with ticker, amount (USD), price, yieldPct.
+// book: positions() rows. buys: resolved rows with both funding amounts in USD.
 export function purchasePlan(book, buys) {
   const error = validatePurchases(buys)
   if (error) throw new Error(error)
   const next = new Map(book.map(row => [row.ticker, { ...row }]))
   const rows = buys.map(buy => {
-    const value = Number(buy.amount)
+    const { value } = purchaseFunding([buy])
     const price = Number(buy.price)
     const yieldPct = buy.yieldPct === '' || buy.yieldPct == null ? NaN : Number(buy.yieldPct)
     if (!(price > 0) || !(yieldPct >= 0)) throw new Error('Check price and yield for ' + buy.ticker + '.')
@@ -51,7 +72,7 @@ export function purchasePlan(book, buys) {
     buys: rows,
     before: book.length ? totals(book) : null,
     after: totals(after),
-    added: { value: rows.reduce((s, r) => s + r.value, 0), income: rows.reduce((s, r) => s + r.income, 0) },
+    added: { ...purchaseFunding(rows), income: rows.reduce((s, r) => s + r.income, 0) },
   }
 }
 

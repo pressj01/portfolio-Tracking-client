@@ -5,7 +5,7 @@ import { useCurrency } from '../context/CurrencyContext'
 import { formatMoney } from '../utils/money'
 import { positions } from '../utils/replacement'
 import { request, resolveBuy } from '../utils/securityQuote'
-import { blankPurchase, MAX_PURCHASES, purchasePlan, RULE_CHANGE, sectorMoves, validatePurchases } from '../utils/tradePreview'
+import { accountImpact, blankPurchase, MAX_PURCHASES, purchaseFunding, purchasePlan, RULE_CHANGE, sectorMoves, validatePurchases } from '../utils/tradePreview'
 import './ReplacementAnalyzer.css'
 import './TradePreview.css'
 
@@ -17,13 +17,13 @@ const num = n => n == null ? '—' : n.toLocaleString('en-US', { maximumFraction
 const month = annual => annual == null ? null : annual / 12
 const TIER = { high: 'High closure risk', elevated: 'Elevated closure risk', watch: 'Closure watch' }
 
-function Impact({ plan }) {
+function Impact({ plan, accountValue }) {
   const { before: a, after: b } = plan
+  const account = accountImpact(accountValue, plan.added)
   const rows = [
-    ['Invested value', a?.value, b.value, money, signed],
     ['Annual income', a?.income, b.income, money, signed],
     ['Average monthly income', month(a?.income), month(b.income), money, signed],
-    ['Income yield', a?.yieldPct, b.yieldPct, pct, points],
+    ['Income yield on holdings', a?.yieldPct, b.yieldPct, pct, points],
     ['Largest position', a?.largest, b.largest, v => v ?? '—'],
     ['Largest weight', a?.largestPct, b.largestPct, pct, points],
     ['Top five weight', a?.topFive, b.topFive, pct, points],
@@ -32,10 +32,17 @@ function Impact({ plan }) {
   return <div className="ra-scroll"><table>
     <caption>Portfolio impact</caption>
     <thead><tr><th>Measure</th><th>Now</th><th>After purchase</th><th>Change</th></tr></thead>
-    <tbody>{rows.map(([name, x, y, format, delta]) => <tr key={name}>
-      <th scope="row">{name}</th><td>{format(x)}</td><td>{format(y)}</td>
-      <td>{x == null || y == null || !delta ? '—' : delta(y - x)}</td>
-    </tr>)}</tbody>
+    <tbody>
+      <tr>
+        <th scope="row">Account value (including cash)</th>
+        <td>{money(account.before)}</td><td>{money(account.after)}</td>
+        <td>{account.change === 0 ? money(0) : signed(account.change)}</td>
+      </tr>
+      {rows.map(([name, x, y, format, delta]) => <tr key={name}>
+        <th scope="row">{name}</th><td>{format(x)}</td><td>{format(y)}</td>
+        <td>{x == null || y == null || !delta ? '—' : delta(y - x)}</td>
+      </tr>)}
+    </tbody>
   </table></div>
 }
 
@@ -108,6 +115,7 @@ function Preview() {
   const rate = displayCurrency === 'CAD' ? usdToCadRate : 1
   const pf = useProfileFetch()
   const [book, setBook] = useState(null)
+  const [accountValue, setAccountValue] = useState(undefined)
   const [rows, setRows] = useState([blankPurchase()])
   const [plan, setPlan] = useState(null)
   const [check, setCheck] = useState(undefined)
@@ -120,12 +128,15 @@ function Preview() {
     request(pf, '/api/holdings', controller.signal)
       .then(data => { if (!controller.signal.aborted) setBook(positions(data)) })
       .catch(e => { if (!controller.signal.aborted) setError(e.message) })
+    request(pf, '/api/portfolio-value', controller.signal)
+      .then(data => { if (!controller.signal.aborted) setAccountValue(data.account_value ?? null) })
+      .catch(() => { if (!controller.signal.aborted) setAccountValue(null) })
     return () => { controller.abort(); pending.current?.abort() }
   }, [pf])
 
   if (!book) return <p role={error ? 'alert' : 'status'}>{error || 'Loading holdings…'}</p>
   const problem = validatePurchases(rows)
-  const total = rows.reduce((s, r) => s + (Number(r.amount) > 0 ? Number(r.amount) : 0), 0)
+  const funding = purchaseFunding(rows)
 
   function invalidate() {
     pending.current?.abort()
@@ -150,7 +161,9 @@ function Preview() {
     setBusy(true)
     try {
       const resolved = await Promise.all(rows.map(async row => ({
-        ...await resolveBuy(row, book, pf, controller.signal), amount: Number(row.amount) / rate,
+        ...await resolveBuy(row, book, pf, controller.signal),
+        amount: Number(row.amount) / rate,
+        distributions: Number(row.distributions) / rate,
       })))
       if (controller.signal.aborted) return
       const next = purchasePlan(book, resolved)
@@ -170,13 +183,15 @@ function Preview() {
 
   const breaks = check?.rules?.filter(r => r.change === 'breaks').length
   return <>
-    <p>{currentProfileName} · {book.length} valued long positions · {displayCurrency}. New money buys the securities below; nothing is sold and no trade is placed.</p>
+    <p>{currentProfileName} · {book.length} valued long positions · {displayCurrency}. Use new money, cash distributions already in your account, or both. No trades are placed.</p>
     <form onSubmit={preview}>
       {rows.map((row, i) => <div key={i} className="ra-leg">
         <label>Ticker {i + 1}<input required type="text" data-security="tickers" autoComplete="off" placeholder="Enter symbol"
           value={row.ticker} onChange={e => change(i, { ticker: e.target.value.trim().toUpperCase() })} /></label>
-        <label>Amount ({displayCurrency})<input type="number" min="0.01" step="any" required
+        <label>New money ({displayCurrency})<input type="number" min="0" step="any" placeholder="0.00"
           value={row.amount} onChange={e => change(i, { amount: e.target.value })} /></label>
+        <label>Distributions ({displayCurrency})<input type="number" min="0" step="any" placeholder="0.00"
+          value={row.distributions} onChange={e => change(i, { distributions: e.target.value })} /></label>
         <label>Yield override (%)<input type="number" min="0" step="any" placeholder="Automatic"
           value={row.override} onChange={e => change(i, { override: e.target.value })} /></label>
         <button type="button" className="btn btn-sm" disabled={rows.length === 1}
@@ -185,21 +200,30 @@ function Preview() {
       <div className="ra-actions">
         <button type="button" className="btn btn-sm" disabled={rows.length >= MAX_PURCHASES}
           onClick={() => update([...rows, blankPurchase()])}>+ Add purchase</button>
-        <span>Total {formatMoney(total / rate)}</span>
+        {funding && <span aria-live="polite">Total <strong>{money(funding.value / rate)}</strong>
+          {funding.distributions > 0 && <small> · {money(funding.newMoney / rate)} new money + {money(funding.distributions / rate)} distributions</small>}
+        </span>}
         <button className="btn btn-primary" type="submit" disabled={Boolean(problem) || busy}>{busy ? 'Checking prices…' : 'Preview purchase'}</button>
       </div>
-      {problem && rows.some(r => r.ticker || r.amount) && <p role="status">{problem}</p>}
+      {problem && rows.some(r => r.ticker || r.amount || r.distributions) && <p role="status">{problem}</p>}
       <small>Up to {MAX_PURCHASES} USD-listed securities. Automatic yields use your holding estimates or the Dividend Calculator for new symbols.</small>
     </form>
     {error && <p role="alert">{error}</p>}
     {plan && <>
       <div className="ra-stats" aria-live="polite">
         <div>Monthly income change<strong>{signed(month(plan.added.income))}</strong></div>
-        <div>Income yield before → after<strong>{pct(plan.before?.yieldPct)} → {pct(plan.after.yieldPct)}</strong></div>
+        <div>Income yield on holdings<strong>{pct(plan.before?.yieldPct)} → {pct(plan.after.yieldPct)}</strong></div>
         <div>My Rules that would break<strong className={breaks ? 'tp-neg-text' : undefined}>{check === undefined ? '…' : check ? breaks : '—'}</strong></div>
       </div>
       <Rules check={check} />
-      <Impact plan={plan} />
+      <Impact plan={plan} accountValue={accountValue} />
+      {accountValue === null && <p role="status">The current account balance is unavailable. The change shows only the new money added.</p>}
+      {plan.added.distributions > 0 && <p>
+        Reinvesting {money(plan.added.distributions)} moves cash already in the account into shares.{' '}
+        {plan.added.newMoney > 0
+          ? <>Only the <strong>{money(plan.added.newMoney)}</strong> deposit increases account value.</>
+          : <strong>Account value stays the same.</strong>}
+      </p>}
       <Purchases plan={plan} facts={check?.facts} />
       <Sectors sectors={check?.sectors} />
       <p>Monthly income averages annual estimates over 12 months. Weights use current market values and assume fractional shares at the shown prices. Changes in rates use percentage points (pp).</p>
