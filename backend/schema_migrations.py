@@ -176,8 +176,8 @@ def _broker_accounts(conn):
 def _renamed_ticker_duplicates(conn):
     """Version 13: drop trades and payments recorded twice across a rename.
 
-    After TUGN became SEPQ, a Schwab export reported the June-July history
-    again under SEPQ, and the importer, matching on the exact ticker, stored
+    After a fund changed its ticker, a broker export reported the earlier
+    history again under the new ticker, and the importer, matching on the exact ticker, stored
     each trade and payment a second time. A row under a fund's old ticker
     with a twin under its current ticker (same account, date and amounts) is
     that copy; the current ticker's row is kept. Imports now match across a

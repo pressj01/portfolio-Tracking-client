@@ -1,11 +1,14 @@
 """A renamed fund's history counted once, and YTD dividends from the ledger.
 
-After TUGN became SEPQ, a Schwab export reported the June-July trades and
-payments again under SEPQ and they were stored twice. Imports now match
-across a fund's tickers; migration 13 removes the copies already stored.
-Separately, the price refresh overwrote year-to-date dividends with a market
-estimate (a Roth IRA's SEPQ showed $0 against $184.81 paid); holdings whose
-payments are recorded now take it from the ledger.
+After a fund changed its ticker, a broker export reported the earlier trades
+and payments again under the new ticker, and they were stored twice. Imports
+now match across a fund's tickers; migration 13 removes the copies already
+stored. Separately, the price refresh overwrote year-to-date dividends with a
+market estimate (a reinvesting holding showed $0 for a year of recorded
+payments); holdings whose payments are recorded now take it from the ledger.
+
+Made-up symbols and amounts throughout: OLDT was renamed NEWT, OTHO renamed
+OTHN, patched into the alias list for these tests.
 """
 
 import datetime
@@ -15,14 +18,17 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app as app_module
 import config
 import database
+import market_symbols
 import schema_migrations
 
 YEAR = datetime.date.today().year
+RENAMES = {"OLDT": "NEWT", "OTHO": "OTHN"}
 
 
 def _db():
@@ -32,7 +38,7 @@ def _db():
     return conn
 
 
-def _pay(conn, ticker, pid, date, amount, source="schwab_transactions"):
+def _pay(conn, ticker, pid, date, amount, source="broker_transactions"):
     conn.execute(
         "INSERT INTO dividend_payments (ticker, profile_id, payment_date, amount, source) VALUES (?, ?, ?, ?, ?)",
         (ticker, pid, date, amount, source),
@@ -47,68 +53,76 @@ def _buy(conn, ticker, pid, date, shares, price, dedupe):
     )
 
 
-class MigrationTest(unittest.TestCase):
+class _Renames(unittest.TestCase):
+    def setUp(self):
+        aliases = patch.dict(market_symbols._ACCOUNTING_SYMBOL_ALIASES, RENAMES)
+        aliases.start()
+        self.addCleanup(aliases.stop)
+
+
+class MigrationTest(_Renames):
     def test_copies_under_the_old_ticker_go_and_the_rest_stays(self):
         conn = _db()
-        _pay(conn, "TUGN", 9, "2026-06-26", 34.37)
-        _pay(conn, "SEPQ", 9, "2026-06-26", 34.37)
-        _pay(conn, "TUGN", 9, "2026-05-29", 30.00)   # before the rename: no twin, kept
-        _pay(conn, "WPAY", 9, "2026-06-26", 12.00)   # another rename, no twin, kept
-        _buy(conn, "TUGN", 9, "2026-06-18", 125, 28.58, "a")
-        _buy(conn, "TUGN", 9, "2026-06-18", 125, 28.58, "b")  # two identical fills...
-        _buy(conn, "SEPQ", 9, "2026-06-18", 125, 28.58, "c")  # ...one reported again
-        _buy(conn, "SEPQ", 6, "2026-06-18", 125, 28.58, "d")  # another account's own trade
+        _pay(conn, "OLDT", 2, "2026-06-26", 40.00)
+        _pay(conn, "NEWT", 2, "2026-06-26", 40.00)
+        _pay(conn, "OLDT", 2, "2026-05-29", 30.00)   # before the rename: no twin, kept
+        _pay(conn, "OTHO", 2, "2026-06-26", 12.00)   # another rename, no twin, kept
+        _buy(conn, "OLDT", 2, "2026-06-18", 100, 20.00, "a")
+        _buy(conn, "OLDT", 2, "2026-06-18", 100, 20.00, "b")  # two identical fills...
+        _buy(conn, "NEWT", 2, "2026-06-18", 100, 20.00, "c")  # ...one reported again
+        _buy(conn, "NEWT", 3, "2026-06-18", 100, 20.00, "d")  # another account's own trade
 
         schema_migrations._renamed_ticker_duplicates(conn)
 
         self.assertEqual(
             [tuple(r) for r in conn.execute("SELECT ticker, payment_date FROM dividend_payments ORDER BY ticker, payment_date")],
-            [("SEPQ", "2026-06-26"), ("TUGN", "2026-05-29"), ("WPAY", "2026-06-26")],
+            [("NEWT", "2026-06-26"), ("OLDT", "2026-05-29"), ("OTHO", "2026-06-26")],
         )
         self.assertEqual(
             [tuple(r) for r in conn.execute("SELECT profile_id, ticker FROM transactions ORDER BY profile_id, ticker")],
-            [(6, "SEPQ"), (9, "SEPQ"), (9, "TUGN")],
+            [(2, "NEWT"), (2, "OLDT"), (3, "NEWT")],
         )
 
     def test_a_broker_payment_is_kept_over_an_estimate_under_either_ticker(self):
         conn = _db()
-        _pay(conn, "TUGN", 9, "2026-06-26", 34.37)                         # broker, old ticker
-        _pay(conn, "SEPQ", 9, "2026-06-26", 34.37, "refresh_estimate")     # estimate, new ticker
-        _pay(conn, "TUGN", 6, "2026-07-24", 61.44, "refresh_estimate")     # estimate, old ticker
-        _pay(conn, "SEPQ", 6, "2026-07-24", 61.44)                         # broker, new ticker
+        _pay(conn, "OLDT", 2, "2026-06-26", 40.00)                       # broker, old ticker
+        _pay(conn, "NEWT", 2, "2026-06-26", 40.00, "refresh_estimate")   # estimate, new ticker
+        _pay(conn, "OLDT", 3, "2026-07-24", 50.00, "refresh_estimate")   # estimate, old ticker
+        _pay(conn, "NEWT", 3, "2026-07-24", 50.00)                       # broker, new ticker
         schema_migrations._renamed_ticker_duplicates(conn)
         self.assertEqual(
             [tuple(r) for r in conn.execute("SELECT profile_id, ticker, source FROM dividend_payments ORDER BY profile_id")],
-            [(6, "SEPQ", "schwab_transactions"), (9, "TUGN", "schwab_transactions")],
+            [(2, "OLDT", "broker_transactions"), (3, "NEWT", "broker_transactions")],
         )
 
     def test_it_is_registered(self):
         self.assertIn(13, {m.version for m in schema_migrations.MIGRATIONS})
 
 
-class RecordedYtdTest(unittest.TestCase):
+class RecordedYtdTest(_Renames):
     def test_ledger_payments_under_every_ticker_plus_estimates(self):
         conn = _db()
-        _pay(conn, "SEPQ", 9, f"{YEAR}-06-26", 34.37)
-        _pay(conn, "TUGN", 9, f"{YEAR}-05-29", 30.00)
-        _pay(conn, "SEPQ", 9, f"{YEAR}-12-02", 12.50, "refresh_estimate")
-        _pay(conn, "SEPQ", 9, f"{YEAR - 1}-12-29", 40.00)
-        _pay(conn, "SCHD", 9, f"{YEAR}-12-02", 9.00, "refresh_estimate")  # estimates only
-        ytd = app_module._recorded_ytd_dividends(conn, [(9, "SEPQ"), (9, "SCHD"), (9, "JEPI")])
-        self.assertEqual(ytd, {(9, "SEPQ"): 76.87})
+        _pay(conn, "NEWT", 2, f"{YEAR}-06-26", 40.00)
+        _pay(conn, "OLDT", 2, f"{YEAR}-05-29", 30.00)
+        _pay(conn, "NEWT", 2, f"{YEAR}-12-02", 12.50, "refresh_estimate")
+        _pay(conn, "NEWT", 2, f"{YEAR - 1}-12-29", 45.00)
+        _pay(conn, "EEEE", 2, f"{YEAR}-12-02", 9.00, "refresh_estimate")  # estimates only
+        ytd = app_module._recorded_ytd_dividends(conn, [(2, "NEWT"), (2, "EEEE"), (2, "FFFF")])
+        self.assertEqual(ytd, {(2, "NEWT"): 82.50})
 
     def test_an_estimate_of_a_recorded_payment_is_not_counted_again(self):
         conn = _db()
-        conn.execute("INSERT INTO all_account_info (ticker, profile_id, quantity, div_frequency) VALUES ('SEPQ', 9, 50, 'M')")
-        _pay(conn, "TUGN", 9, f"{YEAR}-06-26", 34.37)
-        _pay(conn, "SEPQ", 9, f"{YEAR}-06-27", 35.00, "refresh_estimate")  # the same distribution
-        _pay(conn, "SEPQ", 9, f"{YEAR}-07-28", 35.00, "refresh_estimate")  # the next one, not yet imported
-        ytd = app_module._recorded_ytd_dividends(conn, [(9, "SEPQ")])
-        self.assertEqual(ytd, {(9, "SEPQ"): 69.37})
+        conn.execute("INSERT INTO all_account_info (ticker, profile_id, quantity, div_frequency) VALUES ('NEWT', 2, 50, 'M')")
+        _pay(conn, "OLDT", 2, f"{YEAR}-06-26", 40.00)
+        _pay(conn, "NEWT", 2, f"{YEAR}-06-27", 41.00, "refresh_estimate")  # the same distribution
+        _pay(conn, "NEWT", 2, f"{YEAR}-07-28", 41.00, "refresh_estimate")  # the next one, not yet imported
+        ytd = app_module._recorded_ytd_dividends(conn, [(2, "NEWT")])
+        self.assertEqual(ytd, {(2, "NEWT"): 81.00})
 
 
-class ImportTest(unittest.TestCase):
+class ImportTest(_Renames):
     def setUp(self):
+        super().setUp()
         handle = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
         handle.close()
         self.db_path = handle.name
@@ -117,9 +131,9 @@ class ImportTest(unittest.TestCase):
         conn.execute("DELETE FROM profiles")
         conn.execute(
             "INSERT INTO profiles (id, name, broker_source, include_in_owner, display_order) "
-            "VALUES (1, 'Owner', '', 1, 1), (2, 'Roth IRA', 'schwab', 1, 2)"
+            "VALUES (1, 'Owner', '', 1, 1), (2, 'Account A', 'schwab', 1, 2)"
         )
-        conn.execute("INSERT INTO all_account_info (ticker, profile_id, quantity) VALUES ('SEPQ', 2, 126.2485)")
+        conn.execute("INSERT INTO all_account_info (ticker, profile_id, quantity) VALUES ('NEWT', 2, 100)")
         conn.commit()
         conn.close()
         self._saved = (app_module.get_connection, app_module._create_import_backup,
@@ -144,11 +158,11 @@ class ImportTest(unittest.TestCase):
     def _import(self, symbol):
         content = "\n".join([
             "Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount",
-            f"06/18/2026,Buy,{symbol},STF TACTICAL GROWTH & INCOME ETF,125,$28.58,,-$3572.50",
-            f"06/26/2026,Cash Dividend,{symbol},STF TACTICAL GROWTH & INCOME ETF,,,,$34.37",
+            f"06/18/2026,Buy,{symbol},EXAMPLE INCOME ETF,100,$20.00,,-$2000.00",
+            f"06/26/2026,Cash Dividend,{symbol},EXAMPLE INCOME ETF,,,,$40.00",
         ]).encode("utf-8")
         response = self.client.post("/api/import/transactions?profile_id=2", data={
-            "file": (io.BytesIO(content), "Roth_Transactions.csv"), "format": "schwab_transactions",
+            "file": (io.BytesIO(content), "Transactions.csv"), "format": "schwab_transactions",
         }, content_type="multipart/form-data")
         self.assertEqual(response.status_code, 200, response.get_json())
 
@@ -160,14 +174,14 @@ class ImportTest(unittest.TestCase):
             conn.close()
 
     def test_history_reported_again_under_the_new_ticker_is_not_stored_twice(self):
-        self._import("TUGN")
-        self._import("SEPQ")
-        self.assertEqual(self._rows("SELECT ticker FROM transactions WHERE profile_id = 2"), [("TUGN",)])
-        self.assertEqual(self._rows("SELECT ticker, amount FROM dividend_payments WHERE profile_id = 2"), [("TUGN", 34.37)])
+        self._import("OLDT")
+        self._import("NEWT")
+        self.assertEqual(self._rows("SELECT ticker FROM transactions WHERE profile_id = 2"), [("OLDT",)])
+        self.assertEqual(self._rows("SELECT ticker, amount FROM dividend_payments WHERE profile_id = 2"), [("OLDT", 40.0)])
         # ...and the position counts that payment as its own.
         self.assertEqual(
-            self._rows("SELECT total_divs_received FROM all_account_info WHERE profile_id = 2 AND ticker = 'SEPQ'"),
-            [(34.37,)],
+            self._rows("SELECT total_divs_received FROM all_account_info WHERE profile_id = 2 AND ticker = 'NEWT'"),
+            [(40.0,)],
         )
 
 

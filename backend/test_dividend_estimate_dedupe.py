@@ -11,10 +11,12 @@ import os
 import sqlite3
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import app as app_module
+import market_symbols
 import repair_dividend_estimates as repair
 
 
@@ -273,23 +275,34 @@ class DividendEstimateDedupeTest(unittest.TestCase):
 
     # ── a fund's other tickers ────────────────────────────────────────────────
 
+    # Made-up pair: fund NEWT, formerly OLDT, which a broker also exports by
+    # the CUSIP below (a valid check digit, borrowed from the bond tests).
+    FUND_CUSIP = "037833DX5"
+
+    def _fund_aliases(self):
+        patcher = patch.dict(market_symbols._ACCOUNTING_SYMBOL_ALIASES, {self.FUND_CUSIP: "NEWT", "OLDT": "NEWT"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_a_payment_under_the_funds_current_ticker_covers_its_cusip(self):
-        """SEPQ's November payout was estimated again as a December payment
-        for the position Schwab exported as 53656F169."""
-        self.add_payment("SEPQ", "2026-11-27", 30.20, "schwab_transactions")
-        rows = app_module._find_distribution_period_rows(self.conn, "53656F169", 6, "2026-12-02", "M")
-        self.assertEqual([(r["payment_date"], r["source"]) for r in rows], [("2026-11-27", "schwab_transactions")])
+        """A November payout was estimated again as a December payment for the
+        position the broker exported by CUSIP."""
+        self._fund_aliases()
+        self.add_payment("NEWT", "2026-11-27", 20.00, "broker_transactions")
+        rows = app_module._find_distribution_period_rows(self.conn, self.FUND_CUSIP, 6, "2026-12-02", "M")
+        self.assertEqual([(r["payment_date"], r["source"]) for r in rows], [("2026-11-27", "broker_transactions")])
         # A former ticker's payments cover the current one, and the reverse.
-        self.add_payment("TUGN", "2026-07-24", 61.44, "schwab_transactions")
-        self.assertEqual(len(app_module._find_distribution_period_rows(self.conn, "SEPQ", 6, "2026-07-27", "M")), 1)
+        self.add_payment("OLDT", "2026-07-24", 40.00, "broker_transactions")
+        self.assertEqual(len(app_module._find_distribution_period_rows(self.conn, "NEWT", 6, "2026-07-27", "M")), 1)
         # Another account's payment does not.
-        self.assertEqual(app_module._find_distribution_period_rows(self.conn, "SEPQ", 7, "2026-12-02", "M"), [])
+        self.assertEqual(app_module._find_distribution_period_rows(self.conn, "NEWT", 7, "2026-12-02", "M"), [])
 
     def test_a_broker_payment_clears_an_estimate_under_another_ticker(self):
-        self.add_payment("TUGN", "2026-07-28", 61.44, "refresh_estimate")
-        removed = app_module._prune_superseded_refresh_estimates(self.conn, "SEPQ", 6, "2026-07-24", "M")
+        self._fund_aliases()
+        self.add_payment("OLDT", "2026-07-28", 40.00, "refresh_estimate")
+        removed = app_module._prune_superseded_refresh_estimates(self.conn, "NEWT", 6, "2026-07-24", "M")
         self.assertEqual(removed, 1)
-        self.assertEqual(self.payments("TUGN"), [])
+        self.assertEqual(self.payments("OLDT"), [])
 
 
 if __name__ == "__main__":

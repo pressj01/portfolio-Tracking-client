@@ -362,7 +362,7 @@ def api_import_transactions(_parsed=None, _profile_id=None, _fmt=None, _nav_date
                 continue
 
             # After a rename a broker reports earlier payments again under the
-            # fund's new ticker (TUGN's as SEPQ): the payment is already here.
+            # fund's new ticker: the payment is already here under the old one.
             if _app._renamed_dividend_twin(conn, ticker, profile_id, date_str, info["amount"]):
                 duplicates_skipped += 1
                 # The holding under the new ticker counts it from here on.

@@ -11,8 +11,8 @@ _ACCOUNTING_SYMBOL_ALIASES = {
     "TUGN": "SEPQ",   # STF Tactical Growth & Income ETF, renamed Aug 2026
 }
 
-# Funds a broker exports by CUSIP instead of their ticker (Schwab does this
-# for some ETFs). Unlike a rename above, the CUSIP is only another way of
+# Funds a broker exports by CUSIP instead of their ticker (some brokers do
+# this for some ETFs). Unlike a rename above, the CUSIP is only another way of
 # writing today's ticker, so imports store the ticker: one position, one row.
 _BROKER_CUSIP_SYMBOLS = {
     "53656F169": "SEPQ",  # STF Tactical Growth & Income ETF

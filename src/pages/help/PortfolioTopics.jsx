@@ -8,7 +8,7 @@ export function DecisionJournalHelp() {
     <HelpScreenshot
       src="./help-screenshots/decision-journal/decision-journal.png"
       alt="Investment Decision Journal with a sale moved to uninvested cash and a trade group marked Successful, each with Trade details, Rationale, Expectations and a review date"
-      caption="Two decisions: a sale to cash and a group of trades in one ticker. Amounts and notes are hidden with Privacy Mode."
+      caption="Two decisions: a sale to cash and a group of trades in one ticker, with example dates. Amounts, tickers and notes are hidden with Privacy Mode."
     />
     <p>Owner shows decisions for included accounts. Trade and position drafts use their source account. For manual decisions or older Owner entries, choose Save in account when creating or editing a decision. Changes and deletions apply in both views. Aggregate journals stay separate.</p>
     <p>To review a ticker across multiple dates, choose From portfolio records, search for the ticker and select Group trades on a row for the desired account. Uncheck any trades outside the decision. The first selected trade sets the decision date. Edit / review → Reload all trades brings in later imports for review before saving. Group results include imported reinvestment purchases, recorded fees and estimated distributions.</p>
@@ -29,7 +29,7 @@ export function MonthlyReportHelp() {
     <HelpScreenshot
       src="./help-screenshots/monthly-report/monthly-report.png"
       alt="Monthly Portfolio Report for November 2026: headline figures, the Month in review table against October, Forecast vs. receipts, Options results, and the top contributors and detractors"
-      caption="The top of a monthly report. Below these sections come the payout changes and next month's priorities. Amounts are hidden with Privacy Mode."
+      caption="The top of a monthly report. Below these sections come the payout changes and next month's priorities. Amounts, percentages and tickers are hidden with Privacy Mode."
     />
     <p>Opening value is the prior trading month’s last close. A missing boundary value or gaps in imported activity can prevent performance calculations. Worst drawdown uses the available flow-adjusted valuations.</p>
     <p>Recorded income excludes estimates. A forecast saved partway through a month is compared only with payments after it was saved. The projected monthly rate uses the regular payout frequency and shares held at each date. It can change even when no cash arrived that month.</p>
