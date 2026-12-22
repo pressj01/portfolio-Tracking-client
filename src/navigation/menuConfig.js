@@ -30,6 +30,7 @@ export const NAVIGATION_ITEMS = [
     link('option-probability-calculator', 'Probability Calculator', '/option-probability-calculator'),
     link('option-trades', 'Option Trades', '/option-trades'),
     link('option-trades-import', 'Import Option Trades', '/option-trades/import'),
+    link('option-assignment-calendar', 'Assignment Calendar', '/option-assignment-calendar'),
     link('strategy-lab', 'Strategy Lab', '/options'),
     link('general-option-scanner', 'General Option Scanner', '/general-option-scanner'),
     link('option-education', 'Option Strategy Education', '/option-education'),

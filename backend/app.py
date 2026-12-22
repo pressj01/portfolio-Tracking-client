@@ -151,6 +151,7 @@ from live_quote import register_routes as register_live_quote_routes
 from macro_history import register_routes as register_macro_history_routes
 from commodity_history import register_routes as register_commodity_history_routes
 from macro_recession import register_routes as register_macro_recession_routes
+from option_assignment import register_routes as register_option_assignment_routes
 from option_iv_history import collect_daily_iv_rank, pending_iv_collector_tickers
 from option_trade_tracker import (
     expired_open_legs,
@@ -19595,6 +19596,7 @@ def _resolve_scan_tickers(payload, include_cef_universe=False):
 # ── Route registration: modules split out of app.py (stays here) ──────────
 
 register_option_trade_routes(app, get_profile_filter=get_profile_filter, get_profile_id=get_profile_id)
+register_option_assignment_routes(app, get_profile_filter=get_profile_filter)
 register_put_scanner_routes(app)
 
 # E*TRADE key and daily sign-in (routes/etrade.py).
