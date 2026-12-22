@@ -179,6 +179,8 @@ from market_symbols import (
     accounting_aliases_for_ticker as _accounting_aliases_for_ticker,
     accounting_symbol_for_ticker as _accounting_symbol_for_ticker,
     broker_cusip_symbols as _broker_cusip_symbols,
+    load_broker_cusip_symbols as _replace_broker_cusip_symbols,
+    register_broker_cusip_symbols as _register_broker_cusip_symbols,
     stored_symbol_for_ticker as _stored_symbol_for_ticker,
     yahoo_symbol_for_ticker as _yahoo_symbol_for_ticker,
 )
@@ -6684,6 +6686,7 @@ def _ensure_db():
             # the normal __main__ startup path (the settings key makes this a
             # one-time replay).
             _repair_specific_lot_basis(conn)
+            _load_broker_cusip_symbols(conn)
             try:
                 _repair_lone_buy_basis_gains(conn)
             except Exception as _lone_buy_problem:
@@ -6911,6 +6914,19 @@ def _owner_is_rollup(conn):
         ).fetchone())
     except sqlite3.OperationalError:
         return False
+
+
+def _load_broker_cusip_symbols(conn):
+    """Make market_symbols use exactly the CUSIP tickers this database saved on
+    Health of Data (broker_cusip_symbols), beside the built-in ones. Pairs from
+    a database no longer in use, such as one replaced by a restored backup,
+    are dropped. Returns how many were loaded."""
+    try:
+        rows = conn.execute("SELECT cusip, ticker FROM broker_cusip_symbols").fetchall()
+    except sqlite3.OperationalError:
+        rows = []  # before migration 14: built-in pairs only
+    _replace_broker_cusip_symbols({row[0]: row[1] for row in rows})
+    return len(rows)
 
 
 def _merge_broker_cusip_tickers(conn):
@@ -21784,6 +21800,7 @@ if __name__ == "__main__":
             conn.rollback()
             print(f"Slash ticker repair failed: {_slash_problem}")
         try:
+            _load_broker_cusip_symbols(conn)
             _cusip_merged, _cusip_skipped = _merge_broker_cusip_tickers(conn)
             for _old, _new in _cusip_merged:
                 print(f"[startup] filed {_old} under {_new}; the broker exported the fund by CUSIP")

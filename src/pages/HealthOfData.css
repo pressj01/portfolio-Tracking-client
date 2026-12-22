@@ -117,3 +117,6 @@
 @container (max-width: 23rem) {
   .health-table tbody tr, .health-list > div { grid-template-columns: 1fr; }
 }
+
+.health-cusip-form { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.health-cusip-form input { padding: .4rem .5rem; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-inset); color: var(--text); font: inherit; width: 11rem; text-transform: uppercase; }

@@ -19,6 +19,10 @@ _BROKER_CUSIP_SYMBOLS = {
 }
 _ACCOUNTING_SYMBOL_ALIASES.update(_BROKER_CUSIP_SYMBOLS)
 
+# The lists as shipped, before any pair the user saves (load_broker_cusip_symbols).
+_BUILTIN_BROKER_CUSIP_SYMBOLS = dict(_BROKER_CUSIP_SYMBOLS)
+_BUILTIN_ACCOUNTING_SYMBOL_ALIASES = dict(_ACCOUNTING_SYMBOL_ALIASES)
+
 # Share classes stored the way Fidelity writes them (no separator), with the
 # Yahoo spelling each is priced under.
 _SHARE_CLASS_SYMBOLS = {
@@ -70,6 +74,33 @@ def stored_symbol_for_ticker(ticker):
 def broker_cusip_symbols():
     """{CUSIP: ticker} for funds a broker exports by CUSIP."""
     return dict(_BROKER_CUSIP_SYMBOLS)
+
+
+def load_broker_cusip_symbols(mapping):
+    """Make the user's {CUSIP: ticker} pairs exactly the ones in `mapping`.
+
+    Both dictionaries go back to the built-in lists first, so a pair the
+    current database no longer has does not outlive it: restoring a backup
+    from before a pair was saved must drop that pair, not keep rewriting the
+    CUSIP on import.
+    """
+    _BROKER_CUSIP_SYMBOLS.clear()
+    _BROKER_CUSIP_SYMBOLS.update(_BUILTIN_BROKER_CUSIP_SYMBOLS)
+    _ACCOUNTING_SYMBOL_ALIASES.clear()
+    _ACCOUNTING_SYMBOL_ALIASES.update(_BUILTIN_ACCOUNTING_SYMBOL_ALIASES)
+    register_broker_cusip_symbols(mapping)
+
+
+def register_broker_cusip_symbols(mapping):
+    """Add {CUSIP: ticker} pairs the user chose (Health of Data), saved in the
+    broker_cusip_symbols table, to the ones built in above. Imports store the
+    ticker from then on and the two spellings join one position."""
+    for cusip, ticker in (mapping or {}).items():
+        cusip = str(cusip or "").strip().upper()
+        ticker = str(ticker or "").strip().upper()
+        if cusip and ticker and cusip != ticker:
+            _BROKER_CUSIP_SYMBOLS[cusip] = ticker
+            _ACCOUNTING_SYMBOL_ALIASES[cusip] = ticker
 
 
 def accounting_aliases_for_ticker(ticker):
