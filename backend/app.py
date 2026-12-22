@@ -177,6 +177,7 @@ from general_option_scanner import register_routes as register_general_option_sc
 from market_symbols import (
     accounting_aliases_for_ticker as _accounting_aliases_for_ticker,
     accounting_symbol_for_ticker as _accounting_symbol_for_ticker,
+    broker_cusip_symbols as _broker_cusip_symbols,
     stored_symbol_for_ticker as _stored_symbol_for_ticker,
     yahoo_symbol_for_ticker as _yahoo_symbol_for_ticker,
 )
@@ -6893,6 +6894,100 @@ def _repair_slash_tickers(conn):
             conn.rollback()
             skipped.append(str(exc))
     return renamed, skipped
+
+
+# Ticker-keyed caches with no ledger meaning: rebuilt under the ticker.
+_CUSIP_MERGE_CACHE_TABLES = ("holding_refresh_status", "distribution_health_log")
+
+
+def _owner_is_rollup(conn):
+    """Whether Owner's rows are a copy of member accounts, rebuilt by the reconcile."""
+    if not _owner_profile_is_active(conn):
+        return False
+    try:
+        return bool(conn.execute(
+            "SELECT 1 FROM profiles WHERE id != 1 AND include_in_owner = 1 LIMIT 1"
+        ).fetchone())
+    except sqlite3.OperationalError:
+        return False
+
+
+def _merge_broker_cusip_tickers(conn):
+    """File positions a broker exported by CUSIP under the fund's ticker.
+
+    Schwab exported SEPQ's positions as 53656F169 while its trades and
+    payments were recorded as SEPQ, so every page listed one fund twice, and
+    the price refresh estimated each payout again under the CUSIP (a second
+    December payment next to the November one already recorded). Imports now
+    store the ticker (market_symbols.stored_symbol_for_ticker); this moves the
+    rows saved before that.
+
+    Per CUSIP:
+    - refresh estimates and caches under the CUSIP are deleted: the next price
+      refresh writes them again under the ticker, without the duplicate;
+    - in an Owner rollup, Owner's copies are deleted and the rollup rebuilt;
+    - every other account's rows are renamed like the holdings editor's
+      rename, which stops, changing nothing, where the account also holds the
+      ticker in its own row (reported, for a hand merge).
+
+    `conn` must have nothing uncommitted. Returns (merged [(cusip, ticker)],
+    skipped [reason]).
+    """
+    merged, skipped = [], []
+    rollup = _owner_is_rollup(conn)
+    for cusip, ticker in sorted(_broker_cusip_symbols().items()):
+        profile_ids = set()
+        for table, column in _HOLDING_TICKER_RENAME_TABLES:
+            if not {column, "profile_id"}.issubset(_table_columns(conn, table)):
+                continue
+            profile_ids.update(
+                int(row[0]) for row in conn.execute(
+                    f'SELECT DISTINCT profile_id FROM "{table}" WHERE UPPER("{column}") = ?',
+                    (cusip,),
+                )
+            )
+        if not profile_ids:
+            continue
+        try:
+            if "source" in _table_columns(conn, "dividend_payments"):
+                conn.execute(
+                    "DELETE FROM dividend_payments WHERE UPPER(ticker) = ? "
+                    "AND LOWER(COALESCE(source, '')) = 'refresh_estimate'",
+                    (cusip,),
+                )
+            for table in _CUSIP_MERGE_CACHE_TABLES:
+                if "ticker" in _table_columns(conn, table):
+                    conn.execute(f'DELETE FROM "{table}" WHERE UPPER(ticker) = ?', (cusip,))
+            members = sorted(profile_ids)
+            if rollup and 1 in profile_ids:
+                for table, column in _HOLDING_TICKER_RENAME_TABLES:
+                    if {column, "profile_id"}.issubset(_table_columns(conn, table)):
+                        conn.execute(
+                            f'DELETE FROM "{table}" WHERE UPPER("{column}") = ? AND profile_id = 1',
+                            (cusip,),
+                        )
+                members.remove(1)
+            if members:
+                _rename_holding_ticker_records(conn, cusip, ticker, profile_ids=members)
+            # The payments were filed under the ticker while the position sat
+            # under the CUSIP, so its received totals never counted them.
+            for pid in members:
+                paid = conn.execute(
+                    "SELECT source FROM dividend_payments WHERE ticker = ? AND profile_id = ? "
+                    "AND LOWER(COALESCE(source, '')) != 'refresh_estimate' "
+                    "ORDER BY payment_date DESC LIMIT 1",
+                    (ticker, pid),
+                ).fetchone()
+                if paid:
+                    _store_imported_dividend_totals(conn, ticker, pid, paid[0])
+            conn.commit()
+            merged.append((cusip, ticker))
+        except _TickerRenameConflict as exc:
+            conn.rollback()
+            skipped.append(f"{cusip} was not filed under {ticker}: {exc}")
+    if merged and rollup:
+        _auto_reconcile_owner()
+    return merged, skipped
 
 
 def _store_imported_dividend_totals(conn, ticker, profile_id, source):
@@ -21550,6 +21645,15 @@ if __name__ == "__main__":
         except Exception as _slash_problem:
             conn.rollback()
             print(f"Slash ticker repair failed: {_slash_problem}")
+        try:
+            _cusip_merged, _cusip_skipped = _merge_broker_cusip_tickers(conn)
+            for _old, _new in _cusip_merged:
+                print(f"[startup] filed {_old} under {_new}; the broker exported the fund by CUSIP")
+            for _reason in _cusip_skipped:
+                print(f"[startup] {_reason}")
+        except Exception as _cusip_problem:
+            conn.rollback()
+            print(f"Broker CUSIP merge failed: {_cusip_problem}")
         try:
             _moved_distributions = _move_schwab_distribution_activity(
                 conn, before_write=_create_import_backup,
