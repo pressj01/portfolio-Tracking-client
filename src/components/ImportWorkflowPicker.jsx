@@ -62,6 +62,8 @@ export default function ImportWorkflowPicker({
   onRefresh,
   refreshing,
   refreshMessage,
+  stepsRef,
+  refreshStepRef,
 }) {
   const broker = IMPORT_BROKERS.find((item) => item.id === workflow.brokerId)
   const brokerMultiFormat = step === 'transactions'
@@ -69,7 +71,7 @@ export default function ImportWorkflowPicker({
     : broker?.positionsMultiFormat
 
   return (
-    <div style={{ marginBottom: '1rem' }}>
+    <div ref={stepsRef} className="import-step-anchor" style={{ marginBottom: '1rem' }}>
       <p className="import-workflow-label">Import in this order</p>
       <div className="import-steps" role="tablist" aria-label="Import steps">
         {IMPORT_STEPS.map((item) => {
@@ -200,7 +202,7 @@ export default function ImportWorkflowPicker({
       )}
 
       {step === 'refresh' && (
-        <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+        <div ref={refreshStepRef} className="alert alert-info import-step-anchor" style={{ marginBottom: '1rem' }}>
           <p style={{ margin: '0 0 0.75rem' }}>
             This step is optional. After positions (and any transaction history) are in, use it to
             refresh market prices and dividend fields. Do it last so a refresh and an import are not

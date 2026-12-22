@@ -767,6 +767,14 @@ export default function Import() {
     () => readAutoAdvancePreference(preferenceStorage())
   )
   const [lastImportKind, setLastImportKind] = useState('')
+  // Moving to the next step from below the import panel (a Next button, or
+  // auto-advance after an import) swaps or hides that panel, so the page
+  // shrinks and whatever sat under it — the Database Backups card — slid up
+  // to where the user was looking. The step that opens is scrolled into view
+  // once it has drawn.
+  const workflowStepsRef = useRef(null)
+  const refreshStepRef = useRef(null)
+  const pendingStepScrollRef = useRef(null)
   // Holdings the last positions import kept at their existing share count, with
   // what it takes to re-send that file at the broker's count instead.
   const [preservedQuantity, setPreservedQuantity] = useState(null)
@@ -1104,7 +1112,28 @@ export default function Import() {
     }
   }
 
-  const selectWorkflowStep = (step, { preserveFeedback = false } = {}) => {
+  const scrollWorkflowStepIntoView = useCallback((step) => {
+    const target = step === 'refresh' ? refreshStepRef.current : workflowStepsRef.current
+    if (!target) return
+    const { top, bottom } = target.getBoundingClientRect()
+    const headerHeight = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--app-header-height'),
+    ) || 0
+    if (top >= headerHeight && bottom <= window.innerHeight) return
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
+
+  useEffect(() => {
+    const requested = pendingStepScrollRef.current
+    pendingStepScrollRef.current = null
+    if (requested && requested === workflowStep) scrollWorkflowStepIntoView(requested)
+  }, [workflowStep, scrollWorkflowStepIntoView])
+
+  const selectWorkflowStep = (step, { preserveFeedback = false, scrollIntoView = false } = {}) => {
+    if (scrollIntoView) {
+      if (step === workflowStep) scrollWorkflowStepIntoView(step)
+      else pendingStepScrollRef.current = step
+    }
     setWorkflowStep(step)
     if (!preserveFeedback) {
       setResult(null)
@@ -1532,7 +1561,7 @@ export default function Import() {
         setLastImportKind('positions')
         setCompletedSteps((prev) => ({ ...prev, positions: true }))
         const nextStep = nextWorkflowStepAfterImport('positions', ['positions'], autoAdvanceWorkflow)
-        if (nextStep) selectWorkflowStep(nextStep, { preserveFeedback: true })
+        if (nextStep) selectWorkflowStep(nextStep, { preserveFeedback: true, scrollIntoView: true })
       }
       clearAllDashboardCache()
       await loadDataStats()
@@ -1970,6 +1999,8 @@ export default function Import() {
               onTxnOrderAckChange={setTxnOrderAck}
               onAutoAdvanceChange={changeAutoAdvanceWorkflow}
               onSelectStep={selectWorkflowStep}
+              stepsRef={workflowStepsRef}
+              refreshStepRef={refreshStepRef}
               onSelectBroker={selectImportBroker}
               onSelectBrokerScope={selectBrokerScope}
               onSelectOtherFormat={(value) => applyTxnFormat(value, workflowStepForFormat(value, 'positions'))}
@@ -2510,7 +2541,7 @@ export default function Import() {
                     clearAllDashboardCache()
                     await loadDataStats()
                     loadBackups()
-                    if (nextStep) selectWorkflowStep(nextStep, { preserveFeedback: true })
+                    if (nextStep) selectWorkflowStep(nextStep, { preserveFeedback: true, scrollIntoView: true })
                   } catch (e) {
                     setError(e.message)
                   } finally {
@@ -3051,14 +3082,14 @@ export default function Import() {
           ))}
           {activeTab === 'txnHistory' && lastImportKind === 'positions' && workflowStep === 'positions' && (
             <div style={{ marginTop: '0.75rem' }}>
-              <button type="button" className="btn btn-secondary" onClick={() => selectWorkflowStep('transactions')}>
+              <button type="button" className="btn btn-secondary" onClick={() => selectWorkflowStep('transactions', { scrollIntoView: true })}>
                 Next: import transactions
               </button>
             </div>
           )}
           {activeTab === 'txnHistory' && lastImportKind === 'transactions' && workflowStep === 'transactions' && (
             <div style={{ marginTop: '0.75rem' }}>
-              <button type="button" className="btn btn-secondary" onClick={() => selectWorkflowStep('refresh')}>
+              <button type="button" className="btn btn-secondary" onClick={() => selectWorkflowStep('refresh', { scrollIntoView: true })}>
                 Next: refresh prices
               </button>
             </div>

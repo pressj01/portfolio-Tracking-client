@@ -1773,6 +1773,10 @@ html[data-privacy~="charts"] .js-plotly-plot :is(.hoverlayer, .modebar) {
 }
 
 /* Import checklist */
+/* Where a workflow step scrolls to: a little room below the pinned header. */
+.import-step-anchor {
+  scroll-margin-top: 0.75rem;
+}
 .import-steps {
   display: grid;
   gap: 0.5rem;
