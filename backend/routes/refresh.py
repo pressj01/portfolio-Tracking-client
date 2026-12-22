@@ -1518,6 +1518,12 @@ def refresh_market_data():
           bool(div_snapshot_map[t].get("known"))) for pid, t in holding_map],
     )
 
+    # Dividend dates belong to the fund: carry the dates just fetched to the
+    # accounts this refresh did not cover, so no account shows an older
+    # schedule for the same fund.
+    # Their derived tables are rebuilt below with the refreshed accounts'.
+    updated_pids.update(_app._share_latest_dividend_dates(conn))
+
     # Save last-refresh timestamps for next refresh's accrual calculation
     now_iso = _dt.now().isoformat()
     for pid in source_pids:
