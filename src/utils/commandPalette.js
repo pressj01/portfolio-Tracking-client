@@ -39,6 +39,7 @@ const PAGE_KEYWORDS = {
   'growth-income-freedom': ['freedom', 'retirement'],
   'menu-control': ['nav', 'menu', 'hide', 'preset'],
   holdings: ['positions', 'lots'],
+  'time-machine': ['history', 'as of', 'past portfolio', 'reconstruct'],
   'security-research': ['research', 'lookup', 'ticker'],
   'closed-cef-information': ['cef', 'discount', 'nav'],
   'general-option-scanner': ['gos', 'scanner'],
