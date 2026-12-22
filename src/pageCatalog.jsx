@@ -96,6 +96,7 @@ import OptionDashboard from './pages/OptionDashboard'
 import OptionProbabilityCalculator from './pages/OptionProbabilityCalculator'
 import OptionTrades from './pages/OptionTrades'
 import OptionTradeImport from './pages/OptionTradeImport'
+import AssignmentCalendar from './pages/AssignmentCalendar'
 import OptionEducation from './pages/OptionEducation'
 import GeneralOptionScanner from './pages/GeneralOptionScanner'
 import GeneralOptionScannerHelp from './pages/GeneralOptionScannerHelp'
@@ -130,6 +131,7 @@ export const PAGE_GROUPS = [
       { path: '/option-probability-calculator', label: 'Probability Calculator', element: <OptionProbabilityCalculator /> },
       { path: '/option-trades', label: 'Option Trades', element: <OptionTrades /> },
       { path: '/option-trades/import', label: 'Import Option Trades', element: <OptionTradeImport /> },
+      { path: '/option-assignment-calendar', label: 'Assignment Calendar', element: <AssignmentCalendar /> },
       { path: '/options', label: 'Strategy Lab', element: <OptionTradingTools /> },
       { path: '/general-option-scanner', label: 'General Option Scanner', element: <GeneralOptionScanner /> },
       { path: '/general-option-scanner/help', label: 'General Option Scanner Help', element: <GeneralOptionScannerHelp /> },
