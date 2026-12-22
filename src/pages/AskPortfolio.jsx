@@ -36,19 +36,37 @@ function Conversation() {
   const { currentProfileName } = useProfile()
   const pf = useProfileFetch()
   const [ready, setReady] = useState(null)
+  const [checkFailed, setCheckFailed] = useState(false)
   const [messages, setMessages] = useState([])
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const end = useRef(null)
   const pending = useRef(null)
+  const recheck = useRef(() => {})
 
+  // Whether a key is saved: asked on opening, and again whenever the window
+  // comes back into focus, so a key saved in the meantime (or a backend that
+  // has since restarted) is picked up without reloading. A check that fails is
+  // shown as a failed check, not as a missing key, and never hides a
+  // conversation in progress.
   useEffect(() => {
     let active = true
-    pf('/api/assistant/provider').then(r => r.json())
-      .then(data => { if (active) setReady(Boolean(data.key_configured)) })
-      .catch(() => { if (active) setReady(false) })
-    return () => { active = false; pending.current?.abort() }
+    const check = () => pf('/api/assistant/provider')
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json() })
+      .then(data => { if (active) { setReady(Boolean(data.key_configured)); setCheckFailed(false) } })
+      .catch(() => { if (active) setCheckFailed(true) })
+    recheck.current = check
+    check()
+    const onVisible = () => { if (document.visibilityState === 'visible') check() }
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      active = false
+      pending.current?.abort()
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [pf])
 
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' }) }, [messages, busy])
@@ -84,10 +102,16 @@ function Conversation() {
     }
   }
 
+  if (checkFailed && ready !== true) {
+    return <div className="ap-setup" role="alert">
+      <p>Could not check whether an Anthropic API key is saved: the app&apos;s server did not answer. If it was just restarted, try again in a moment.</p>
+      <button type="button" className="btn btn-sm" onClick={() => recheck.current()}>Check again</button>
+    </div>
+  }
   if (ready === null) return <p role="status">Loading…</p>
   if (!ready) {
     return <div className="ap-setup">
-      <p>Ask Your Portfolio uses Claude with your own Anthropic API key. Add the key under <Link to="/settings">Settings → Ask Your Portfolio (Claude)</Link>, then come back here.</p>
+      <p>Ask Your Portfolio uses Claude with your own Anthropic API key. Add the key under <Link to="/settings">Settings → Ask Your Portfolio (Claude)</Link>, then come back here. This page checks again when you return to it.</p>
       <p>Nothing is sent until you ask a question. Each question sends Anthropic a summary of the selected portfolio (holdings, values, income, yields and categories) and the conversation so far.</p>
     </div>
   }
