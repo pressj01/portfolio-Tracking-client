@@ -271,6 +271,26 @@ class DividendEstimateDedupeTest(unittest.TestCase):
         self.assertEqual(repair.infer_frequency(dates(91)), "Q")
         self.assertIsNone(repair.infer_frequency(dates(30, n=2)))
 
+    # ── a fund's other tickers ────────────────────────────────────────────────
+
+    def test_a_payment_under_the_funds_current_ticker_covers_its_cusip(self):
+        """SEPQ's November payout was estimated again as a December payment
+        for the position Schwab exported as 53656F169."""
+        self.add_payment("SEPQ", "2026-11-27", 30.20, "schwab_transactions")
+        rows = app_module._find_distribution_period_rows(self.conn, "53656F169", 6, "2026-12-02", "M")
+        self.assertEqual([(r["payment_date"], r["source"]) for r in rows], [("2026-11-27", "schwab_transactions")])
+        # A former ticker's payments cover the current one, and the reverse.
+        self.add_payment("TUGN", "2026-07-24", 61.44, "schwab_transactions")
+        self.assertEqual(len(app_module._find_distribution_period_rows(self.conn, "SEPQ", 6, "2026-07-27", "M")), 1)
+        # Another account's payment does not.
+        self.assertEqual(app_module._find_distribution_period_rows(self.conn, "SEPQ", 7, "2026-12-02", "M"), [])
+
+    def test_a_broker_payment_clears_an_estimate_under_another_ticker(self):
+        self.add_payment("TUGN", "2026-07-28", 61.44, "refresh_estimate")
+        removed = app_module._prune_superseded_refresh_estimates(self.conn, "SEPQ", 6, "2026-07-24", "M")
+        self.assertEqual(removed, 1)
+        self.assertEqual(self.payments("TUGN"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

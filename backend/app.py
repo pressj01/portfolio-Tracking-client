@@ -8324,17 +8324,26 @@ def _find_distribution_period_rows(conn, ticker, profile_id, pay_date, frequency
     collision. One distribution reaches us on several dates — the projected pay
     date moves as the fund declares it, and the broker settles it on a different
     day again — so period matching is what actually identifies a duplicate.
+
+    Every ticker the fund has had counts (accounting aliases): a holding stored
+    under a broker's CUSIP or a former ticker is paid under the current one,
+    and matching the exact ticker let the refresh estimate a payment again
+    that was already recorded (SEPQ's November payout became a second
+    December payment under 53656F169).
     """
     try:
         d = datetime.date.fromisoformat(str(pay_date))
     except (TypeError, ValueError):
         return []
     window = datetime.timedelta(days=_distribution_window_days(frequency))
+    symbol = str(ticker or "").strip().upper()
+    spellings = tuple(dict.fromkeys((symbol, *_accounting_aliases_for_ticker(symbol))))
     rows = conn.execute(
         "SELECT id, payment_date, amount, source, notes FROM dividend_payments "
-        "WHERE ticker = ? AND profile_id = ? AND payment_date BETWEEN ? AND ? "
+        f"WHERE UPPER(TRIM(ticker)) IN ({','.join('?' * len(spellings))}) "
+        "AND profile_id = ? AND payment_date BETWEEN ? AND ? "
         "ORDER BY payment_date",
-        (ticker, profile_id, (d - window).isoformat(), (d + window).isoformat()),
+        (*spellings, profile_id, (d - window).isoformat(), (d + window).isoformat()),
     ).fetchall()
     return [dict(r) for r in rows]
 
