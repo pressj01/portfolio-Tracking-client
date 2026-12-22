@@ -21543,6 +21543,14 @@ from routes.regime import (  # noqa: E402,F401  re-exported: app.<name> keeps wo
     macro_quadrant_asset_stats,
     macro_quadrant_backtest,
 )
+
+# Trade Preview ("What if I buy this?"): routes/trade_preview.py.
+from routes import trade_preview as _routes_trade_preview  # noqa: E402
+_routes_trade_preview.register_routes(sys.modules[__name__])
+
+# Ask Your Portfolio (user's own Anthropic API key): routes/assistant.py.
+from routes import assistant as _routes_assistant  # noqa: E402
+_routes_assistant.register_routes(sys.modules[__name__])
 register_call_scanner_routes(app)
 register_bear_put_spread_scanner_routes(app)
 register_bull_put_spread_scanner_routes(app)
@@ -21695,14 +21703,7 @@ def _kill_stale_backend(port=5001):
     Conservatively only kills the process if it is a python interpreter
     running our own app.py, to avoid taking out unrelated services.
     """
-    import socket
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(0.3)
-    try:
-        in_use = s.connect_ex(("127.0.0.1", port)) == 0
-    finally:
-        s.close()
-    if not in_use:
+    if not _port_in_use(port):
         return
 
     import subprocess, time
@@ -21732,10 +21733,7 @@ def _kill_stale_backend(port=5001):
             continue
         try:
             if sys.platform == "win32":
-                info = subprocess.check_output(
-                    ["wmic", "process", "where", f"ProcessId={pid}", "get", "CommandLine", "/format:list"],
-                    text=True, stderr=subprocess.DEVNULL,
-                )
+                info = _windows_command_line(pid)
             else:
                 info = subprocess.check_output(["ps", "-p", str(pid), "-o", "command="], text=True, stderr=subprocess.DEVNULL)
             if "app.py" not in info or "python" not in info.lower():
@@ -21747,7 +21745,43 @@ def _kill_stale_backend(port=5001):
             print(f"[startup] killed stale backend PID {pid} on port {port}")
         except Exception:
             pass
-    time.sleep(0.5)
+    # Windows lets a second server bind a port that is already listening, so a
+    # backend left running would keep answering while this one rewrites the
+    # API token file: every request then fails with "invalid API token".
+    for _ in range(20):
+        time.sleep(0.25)
+        if not _port_in_use(port):
+            return
+    print(f"[startup] Port {port} is still in use by another program, so a second backend "
+          "will not start. Close the other Portfolio Tracker window or terminal, then start again.")
+    sys.exit(1)
+
+
+def _port_in_use(port):
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.3)
+    try:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+    finally:
+        s.close()
+
+
+def _windows_command_line(pid):
+    """A process's command line. wmic is gone from current Windows 11, so ask
+    PowerShell first and fall back to wmic on older systems."""
+    import subprocess
+    try:
+        return subprocess.check_output(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
+            text=True, stderr=subprocess.DEVNULL, timeout=15,
+        )
+    except Exception:
+        return subprocess.check_output(
+            ["wmic", "process", "where", f"ProcessId={int(pid)}", "get", "CommandLine", "/format:list"],
+            text=True, stderr=subprocess.DEVNULL,
+        )
 
 
 if __name__ == "__main__":

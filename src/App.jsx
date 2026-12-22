@@ -17,7 +17,7 @@ import { PrivacyMode, PrivacyToggle, usePrivacyAlertsMuted } from './components/
 import AdviceAcknowledgement from './components/AdviceAcknowledgement'
 import LicenseGate from './components/LicenseGate'
 import { NotFinancialAdviceBanner } from './components/NotFinancialAdviceNotice'
-import AppRoutes from './pageCatalog'
+import AppRoutes, { preloadPage, preloadPages } from './pageCatalog'
 import { visibleNavigation } from './navigation/menuConfig'
 import { openCommandPalette, paletteShortcutLabel } from './utils/commandPalette'
 
@@ -163,6 +163,8 @@ function AppHeader() {
 
 function AppFrame() {
   const alertsMuted = usePrivacyAlertsMuted()
+  // Fetch every screen's code once the app is idle, so menu clicks open at once.
+  useEffect(() => preloadPages(), [])
   return (
     <TickerResearchProvider>
       <AppHeader />
@@ -253,7 +255,8 @@ function Nav() {
   const menus = visibleNavigation(menuOrder, hiddenIds)
 
   const renderLink = (item) => (
-    <NavLink key={item.id} to={item.path} title={item.title} end={item.end}>
+    <NavLink key={item.id} to={item.path} title={item.title} end={item.end}
+      onPointerEnter={() => preloadPage(item.path)} onFocus={() => preloadPage(item.path)}>
       {item.label}
     </NavLink>
   )

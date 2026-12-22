@@ -1,0 +1,27 @@
+.ap { max-width: 1100px; margin: 0 auto; color: var(--text); }
+.ap h1 { margin: 0 0 .4rem; font-size: 1.55rem; }
+.ap-note, .ap-setup p { color: var(--text-dim); font-size: .9rem; line-height: 1.5; }
+.ap-setup { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 1.1rem; }
+.ap-thread { display: grid; gap: .8rem; margin: 1rem 0; }
+.ap-suggestions { display: grid; gap: .5rem; justify-items: start; }
+.ap-suggestions p { color: var(--text-dim); margin: 0 0 .2rem; }
+.ap-suggestions .btn { text-align: left; white-space: normal; }
+.ap-msg { border: 1px solid var(--border); border-radius: 10px; padding: .8rem 1rem; line-height: 1.55; }
+.ap-user { background: var(--surface-sunken); margin-left: 15%; }
+.ap-assistant { background: var(--surface); margin-right: 5%; }
+.ap-who { font-size: .75rem; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; margin-bottom: .3rem; }
+.ap-msg p { margin: .35rem 0; }
+.ap-msg h3 { font-size: 1rem; margin: .7rem 0 .3rem; }
+.ap-msg ul, .ap-msg ol { margin: .35rem 0; padding-left: 1.3rem; }
+.ap-table { overflow-x: auto; margin: .5rem 0; }
+.ap-table table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .88rem; }
+.ap-table th, .ap-table td { border-bottom: 1px solid var(--border); padding: .4rem .7rem; text-align: left; }
+.ap-table th { color: var(--accent); }
+.ap-thinking { color: var(--text-dim); font-style: italic; }
+.ap-error { color: var(--neg); }
+.ap-form { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: .8rem; position: sticky; bottom: .5rem; }
+.ap-form textarea { width: 100%; box-sizing: border-box; resize: vertical; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 6px; padding: .6rem; font: inherit; }
+.ap-actions { display: flex; align-items: center; gap: .6rem; margin-top: .5rem; flex-wrap: wrap; }
+.ap-actions span { color: var(--text-dim); font-size: .8rem; }
+.ap-actions .btn-primary { margin-left: auto; }
+.ap-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
