@@ -45,7 +45,8 @@ export default defineConfig({
       '/api': {
         // 127.0.0.1, not localhost: Flask listens on IPv4 only, and on macOS
         // Node resolves localhost to ::1 first, so every proxied call failed.
-        target: 'http://127.0.0.1:5001',
+        // VITE_API_TARGET points the page smoke tests (e2e/) at their own backend.
+        target: process.env.VITE_API_TARGET || 'http://127.0.0.1:5001',
         // Long scanner force-refresh requests (500+ tickers × yfinance
         // rate-limited batches) can take ~5–10 minutes.  Bump both timeouts
         // — `timeout` is the socket read timeout to the target, and

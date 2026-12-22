@@ -554,6 +554,9 @@ def _build_earnings_events():
     from concurrent.futures import ThreadPoolExecutor, as_completed
     rows = [row for _, row in df.iterrows()]
     events = []
+    if not rows:
+        # An empty portfolio has nothing to look up, and a pool of 0 workers raises.
+        return events
     with ThreadPoolExecutor(max_workers=min(5, len(rows))) as pool:
         futures = {pool.submit(_fetch_ticker_event, row): row for row in rows}
         for future in as_completed(futures):

@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "test": "node --test \"src/**/*.test.mjs\" \"electron/**/*.test.mjs\"",
     "test:backend": "node scripts/run-python.js -m pytest backend -q",
+    "test:pages": "playwright test",
     "dev:all": "concurrently --kill-others \"py backend/app.py\" \"vite\"",
     "start": "concurrently --kill-others \"py backend/app.py\" \"wait-on http://127.0.0.1:5001/api/health && electron .\"",
     "prebuild": "npm run icons",
@@ -130,6 +131,7 @@
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@vitejs/plugin-react": "^4.3.0",
     "concurrently": "^9.0.0",
     "electron": "^33.0.0",

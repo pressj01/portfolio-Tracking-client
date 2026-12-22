@@ -559,8 +559,19 @@ def _position_splits(tkr, meta, holdings, exposure, sector_cache, name_idx,
     return {UNCLASSIFIED: 100.0}, "unresolved"
 
 
-def build_sector_exposure(conn, profile_ids=None, mode="economic", nest_depth=2):
+def build_sector_exposure(conn, profile_ids=None, mode="economic", nest_depth=2,
+                          extra_positions=None):
+    """Sector and asset-class exposure for the scope.
+
+    extra_positions is an optional {ticker: value} of hypothetical purchases
+    (Trade Preview) added to the held positions before the roll-up.
+    """
     positions = _portfolio_positions(conn, profile_ids)
+    if extra_positions:
+        merged = dict(positions)
+        for tkr, value in extra_positions.items():
+            merged[tkr] = merged.get(tkr, 0.0) + float(value)
+        positions = list(merged.items())
     total = sum(v for _, v in positions)
     holdings, meta, exposure = _load_cache(conn)
     sector_cache = load_sector_cache(conn)

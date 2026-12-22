@@ -4,6 +4,7 @@ import { useTheme, FONT_SCALE_MIN, FONT_SCALE_MAX, FONT_SCALE_STEP } from '../co
 import { useCurrency } from '../context/CurrencyContext'
 import { useAdviceNoticeVisibility } from '../components/NotFinancialAdviceNotice'
 import AlphaVantageSettingsCard from '../components/AlphaVantageSettingsCard'
+import AnthropicSettingsCard from '../components/AnthropicSettingsCard'
 import ETradeSettingsCard from '../components/ETradeSettingsCard'
 import { ETRADE_DATA } from '../features'
 import LicenseSettingsCard from '../components/LicenseSettingsCard'
@@ -1340,6 +1341,8 @@ export default function Settings() {
       </div>
 
       <AlphaVantageSettingsCard />
+
+      <AnthropicSettingsCard />
 
       {ETRADE_DATA && <ETradeSettingsCard />}
 

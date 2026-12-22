@@ -12,8 +12,8 @@ import { Overview, ActionCenterHelp, DashboardHelp } from './help/GeneralTopics'
 import { NavErosionHelp, NavScreenerHelp, DripScoreHelp, IncomeSimHelp, IncomeGrowthHelp } from './help/IncomeRiskTopics'
 import { FinancialNewsHelp, MacroHistoryHelp, CommoditiesHelp, MarketSnapshotHelp } from './help/MarketsTopics'
 import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, GeneralOptionScannerHelpEntry, OptionProbabilityCalculatorHelp } from './help/OptionsTopics'
-import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp, ReplacementAnalyzerHelp } from './help/PlanningTopics'
-import { HoldingsHelp, MonthlyReportHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
+import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp, ReplacementAnalyzerHelp, TradePreviewHelp } from './help/PlanningTopics'
+import { HoldingsHelp, MonthlyReportHelp, AskPortfolioHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
 import { DecisionJournalHelp } from './help/PortfolioTopics'
 import { SecurityResearchHelp, ETFScreenHelp, DistCompareHelp, ETFComparerHelp, EtfOverlapHelp, StockComparerHelp, StockValuationHelp } from './help/ResearchTopics'
 import { GeneralScannerHelp, BuySellHelp, SingleStrategyHelp } from './help/ScreenerTopics'
@@ -90,6 +90,7 @@ const GROUPS = [
     sections: [
       { id: 'holdings', label: 'Holdings' },
       { id: 'monthly-report', label: 'Monthly Portfolio Report' },
+      { id: 'ask-portfolio', label: 'Ask Your Portfolio' },
       { id: 'decision-journal', label: 'Investment Decision Journal' },
       { id: 'reinvestment-impact', label: 'Reinvestment Impact' },
       { id: 'categories', label: 'Categories' },
@@ -167,6 +168,7 @@ const GROUPS = [
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
       { id: 'portfolio-builder', label: 'Portfolio Builder' },
       { id: 'replacement-analyzer', label: 'Portfolio Replacement Analyzer' },
+      { id: 'trade-preview', label: 'What If I Buy This?' },
       { id: 'portfolio-tester', label: 'Portfolio Tester' },
       { id: 'rebalance-wizard', label: 'Rebalance Wizard' },
     ],
@@ -204,6 +206,7 @@ const CONTENT_MAP = {
   dashboard: DashboardHelp,
   holdings: HoldingsHelp,
   'monthly-report': MonthlyReportHelp,
+  'ask-portfolio': AskPortfolioHelp,
   'decision-journal': DecisionJournalHelp,
   'reinvestment-impact': ReinvestmentImpactHelp,
   categories: CategoriesHelp,
@@ -244,6 +247,7 @@ const CONTENT_MAP = {
   analytics: AnalyticsHelp,
   'portfolio-builder': PortfolioBuilderHelp,
   'replacement-analyzer': ReplacementAnalyzerHelp,
+  'trade-preview': TradePreviewHelp,
   'portfolio-tester': PortfolioTesterHelp,
   'cash-flow': CashFlowHelp,
   'cash-flow-calendar': CashFlowCalendarHelp,

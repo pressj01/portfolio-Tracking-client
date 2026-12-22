@@ -58,6 +58,9 @@ $hiddenImports = @(
   "portfolio_tester",
   "options_pricing",
   "options_api",
+  # Loaded only when a question is asked (portfolio_assistant.py), so name it.
+  "anthropic",
+  "portfolio_assistant",
   "diversification",
   "account_performance",
   "refresh_sessions"

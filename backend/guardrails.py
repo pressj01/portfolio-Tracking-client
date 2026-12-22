@@ -95,7 +95,14 @@ def _display(metric, value):
     return f"${value:,.2f}" if unit == "USD" else f"{value:,.2f}%"
 
 
-def evaluate(conn, scope, holdings, assets, discounts, today, load_market, load_nav, logger):
+def evaluate(conn, scope, holdings, assets, discounts, today, load_market, load_nav, logger,
+             include_snoozed=False):
+    """Check the scope's saved rules against holdings.
+
+    include_snoozed checks snoozed rules as if active (Trade Preview asks
+    whether a purchase would break a rule, snoozed or not). Paused rules stay
+    paused: the user turned them off.
+    """
     rules = [dict(r) for r in conn.execute(
         "SELECT * FROM portfolio_guardrails WHERE scope_key=? ORDER BY id DESC", (scope,))]
     if not rules:
@@ -123,7 +130,7 @@ def evaluate(conn, scope, holdings, assets, discounts, today, load_market, load_
         rule["notify"] = bool(rule["notify"])
         if not rule["enabled"]:
             rule["status"] = "paused"
-        elif (rule["snooze_until"] or "") > today.isoformat():
+        elif not include_snoozed and (rule["snooze_until"] or "") > today.isoformat():
             rule["status"] = "snoozed"
         else:
             rule["snooze_until"] = None

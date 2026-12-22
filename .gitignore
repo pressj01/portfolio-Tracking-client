@@ -72,3 +72,7 @@ marketing_video/**/*.mp4
 marketing_video/**/*.png
 marketing_video/**/*.jpg
 marketing_video/chrome-profile/
+
+# Page smoke tests (Playwright)
+/test-results/
+/playwright-report/
