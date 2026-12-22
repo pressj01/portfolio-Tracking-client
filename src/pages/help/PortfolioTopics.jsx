@@ -5,6 +5,11 @@ export function DecisionJournalHelp() {
   return <div>
     <h2>Investment Decision Journal</h2>
     <p>Choose Portfolio → Investment Decision Journal and select New decision. Enter the capital involved in USD, your reasoning, expectations and a review date. Entries leave holdings and trades unchanged.</p>
+    <HelpScreenshot
+      src="./help-screenshots/decision-journal/decision-journal.png"
+      alt="Investment Decision Journal with a sale moved to uninvested cash and a trade group marked Successful, each with Trade details, Rationale, Expectations and a review date"
+      caption="Two decisions: a sale to cash and a group of trades in one ticker. Amounts and notes are hidden with Privacy Mode."
+    />
     <p>Owner shows decisions for included accounts. Trade and position drafts use their source account. For manual decisions or older Owner entries, choose Save in account when creating or editing a decision. Changes and deletions apply in both views. Aggregate journals stay separate.</p>
     <p>To review a ticker across multiple dates, choose From portfolio records, search for the ticker and select Group trades on a row for the desired account. Uncheck any trades outside the decision. The first selected trade sets the decision date. Edit / review → Reload all trades brings in later imports for review before saving. Group results include imported reinvestment purchases, recorded fees and estimated distributions.</p>
     <p>Compare outcomes models a purchase against holding cash, a sale against keeping the security, or a replacement against the original ticker. Both paths start with the same amount. The comparison uses closing prices on or before each calendar milestone, with fractional shares. Cash earns no interest. Prices must be in USD.</p>
@@ -21,6 +26,11 @@ export function MonthlyReportHelp() {
   return <div>
     <h2>Monthly Portfolio Report</h2>
     <p>Open the report from Portfolio. It starts with the last complete month. Use the arrows or month picker to review earlier periods. This month compares results to date with the full prior month.</p>
+    <HelpScreenshot
+      src="./help-screenshots/monthly-report/monthly-report.png"
+      alt="Monthly Portfolio Report for November 2026: headline figures, the Month in review table against October, Forecast vs. receipts, Options results, and the top contributors and detractors"
+      caption="The top of a monthly report. Below these sections come the payout changes and next month's priorities. Amounts are hidden with Privacy Mode."
+    />
     <p>Opening value is the prior trading month’s last close. A missing boundary value or gaps in imported activity can prevent performance calculations. Worst drawdown uses the available flow-adjusted valuations.</p>
     <p>Recorded income excludes estimates. A forecast saved partway through a month is compared only with payments after it was saved. The projected monthly rate uses the regular payout frequency and shares held at each date. It can change even when no cash arrived that month.</p>
     <p>Save report keeps one snapshot per month and portfolio in local device storage. Replace saved copy overwrites it. Print / PDF opens the print dialog. Choose a PDF destination to keep a separate file.</p>
@@ -697,7 +707,7 @@ export function HoldingsHelp() {
         <li><strong>Shares</strong> — base quantity plus all simulated DRIP shares earned since import.</li>
         <li><strong>Shares Bought From Dividend</strong> — total DRIP shares earned in the simulation window.</li>
         <li><strong>Total Cash Reinvested</strong> — dollar value of dividends converted into shares.</li>
-        <li><strong>YTD Divs / Current Month Income</strong> — computed from actual per-share dividend events × running share count, so they compound correctly with DRIP shares.</li>
+        <li><strong>YTD Divs / Current Month Income</strong> — computed from actual per-share dividend events × running share count, so they compound correctly with DRIP shares. Once an account&apos;s payments have been imported, <strong>YTD Divs</strong> instead adds up the payments recorded this year, under every ticker the fund has had, plus the refresh&apos;s estimates of payments made since the last import. An estimate of a payment that is already recorded is not counted twice.</li>
         <li><strong>Estimated Annual Income</strong> — recalculated from the DRIP-adjusted share count, so income projections grow as shares accumulate.</li>
       </ul>
 
@@ -2489,9 +2499,19 @@ export function CashFlowCalendarHelp() {
   return (
     <div>
       <h2>Cash Flow Calendar</h2>
+      <HelpScreenshot
+        src="./help-screenshots/cash-flow/cash-flow-calendar.png"
+        alt="Cash Flow Calendar: starting cash and minimum balance, the four summary cards, the December calendar with each day's opening cash, money in, bills and closing cash, and the selected-day panel"
+        caption="The calendar with an example starting balance of 10,000. Amounts are hidden with Privacy Mode, and the selected day has no bills."
+      />
       <h3 style={heading}>Income Stress Test &amp; Cash Runway</h3>
       <p>Choose Test cash runway on the calendar or open it from Portfolio. Adjust a payout for one ticker or all distributions, suspend payments, pause reinvestment, add expenses or model a market decline. To use historical assumptions, run a scenario in Diversification → Stress Test and choose Send last run to Cash Flow Calendar.</p>
       <p>Runway counts complete days before the first negative closing balance. 90+ means cash stayed nonnegative throughout the forecast. Your minimum can be higher than zero. Extra cash needed is the amount that would keep every closing balance, including today’s, at or above that minimum. Monthly totals cover only dates inside the forecast. Reset scenario clears temporary changes.</p>
+      <HelpScreenshot
+        src="./help-screenshots/cash-flow/income-stress-test.png"
+        alt="Income Stress Test with a 25% payout cut on all distributions: the Test a change panel, the Cash runway, First below minimum, Extra cash needed and Change in closing cash cards, the monthly surplus or deficit table, and the calendar"
+        caption="A 25% cut to every distribution, tested against an example starting balance of 10,000. Amounts are hidden with Privacy Mode."
+      />
       <p style={{ marginBottom: '1rem' }}>
         <strong>Will I have cash available when a bill is due?</strong> The calendar starts from today&apos;s
         closing cash and plays the next 90 days forward, one day at a time, adding every deposit and subtracting

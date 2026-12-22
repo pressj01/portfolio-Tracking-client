@@ -620,6 +620,17 @@ export function OptionAssignmentCalendarHelp() {
         changes your recorded trades, holdings or cash.
       </p>
 
+      <HelpScreenshot
+        src="./help-screenshots/assignment-calendar/assignment-calendar.png"
+        alt="Options Assignment Calendar for one account: summary cards, assumed prices, the warnings, shares pledged to calls, the January and February expirations with each leg's moneyness and ex-dividend date, the account after the assumed assignments, and two expired legs"
+        caption="Sample positions: a covered call and two cash-secured puts, plus an expired put spread still open in the ledger. Amounts, strikes and contract counts are hidden with Privacy Mode."
+      />
+
+      <p style={{ marginBottom: '0.5rem' }}>
+        The same warnings appear in the <strong>Action Center</strong> as Options items, so you see them without
+        opening the calendar.
+      </p>
+
       <h3 style={H3}>The summary cards</h3>
       <ul style={LIST}>
         <li><strong>Open option legs</strong> &mdash; legs with contracts still open that have not expired.</li>
