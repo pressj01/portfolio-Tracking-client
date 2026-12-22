@@ -184,7 +184,9 @@ def _renamed_ticker_duplicates(conn):
     fund's tickers (app._fund_spellings), so this does not recur.
 
     Pairs one to one: two identical fills under the old ticker and one under
-    the new lose only one.
+    the new lose only one. A payment pair where one row is the refresh's
+    estimate and the other came from the broker keeps the broker's, whichever
+    ticker it is under: the estimate is the copy.
     """
     from market_symbols import _ACCOUNTING_SYMBOL_ALIASES
 
@@ -192,7 +194,10 @@ def _renamed_ticker_duplicates(conn):
         if old == new:
             continue
         twins = conn.execute(
-            """SELECT o.id, n.id FROM dividend_payments o
+            """SELECT o.id, n.id,
+                      LOWER(COALESCE(o.source, '')) = 'refresh_estimate',
+                      LOWER(COALESCE(n.source, '')) = 'refresh_estimate'
+                 FROM dividend_payments o
                  JOIN dividend_payments n
                    ON n.profile_id = o.profile_id AND n.payment_date = o.payment_date
                   AND UPPER(TRIM(n.ticker)) = ? AND ABS(n.amount - o.amount) < 0.015
@@ -200,7 +205,11 @@ def _renamed_ticker_duplicates(conn):
                 ORDER BY o.id, n.id""",
             (new, old),
         ).fetchall()
-        _delete_paired(conn, "dividend_payments", twins)
+        _delete_paired(
+            conn, "dividend_payments",
+            [(o_id, n_id, n_id if n_estimate and not o_estimate else o_id)
+             for o_id, n_id, o_estimate, n_estimate in twins],
+        )
         twins = conn.execute(
             """SELECT o.id, n.id FROM transactions o
                  JOIN transactions n
@@ -214,18 +223,19 @@ def _renamed_ticker_duplicates(conn):
                 ORDER BY o.id, n.id""",
             (new, old),
         ).fetchall()
-        _delete_paired(conn, "transactions", twins)
+        _delete_paired(conn, "transactions", [(o_id, n_id, o_id) for o_id, n_id in twins])
 
 
 def _delete_paired(conn, table, twins):
-    """Delete each old row matched to a new row neither has been paired with."""
+    """For each (old id, new id, id to delete) whose rows are both still
+    unpaired, delete the chosen row."""
     used_old, used_new = set(), set()
-    for old_id, new_id in twins:
+    for old_id, new_id, doomed in twins:
         if old_id in used_old or new_id in used_new:
             continue
         used_old.add(old_id)
         used_new.add(new_id)
-        conn.execute(f"DELETE FROM {table} WHERE id = ?", (old_id,))
+        conn.execute(f"DELETE FROM {table} WHERE id = ?", (doomed,))
 
 
 MIGRATIONS = [

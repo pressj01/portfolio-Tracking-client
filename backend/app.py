@@ -7022,6 +7022,11 @@ def _recorded_ytd_dividends(conn, pairs, year=None):
     last import (as Distributions counts them), under every ticker the fund
     has had. A holding with no recorded payment is left out: its figure can
     only come from market data.
+
+    An estimate within a distribution period (_distribution_window_days for
+    the holding's frequency) of a recorded payment is that payment projected
+    and is not counted again: a TUGN payment on June 26 and a SEPQ estimate
+    on June 27 are one distribution.
     """
     from collections import defaultdict
 
@@ -7031,7 +7036,14 @@ def _recorded_ytd_dividends(conn, pairs, year=None):
     year = str(year or datetime.date.today().year)
     profile_ids = sorted({pid for pid, _ in pairs})
     marks = ",".join("?" * len(profile_ids))
-    recorded, this_year = set(), defaultdict(float)
+    frequency = {}
+    for row in conn.execute(
+        f"SELECT profile_id, ticker, div_frequency FROM all_account_info "
+        f"WHERE profile_id IN ({marks}) AND div_frequency IS NOT NULL",
+        profile_ids,
+    ):
+        frequency[(int(row[0]), _accounting_symbol_for_ticker(str(row[1] or "").strip().upper()))] = row[2]
+    recorded, actual_dates, estimates, this_year = set(), defaultdict(list), [], defaultdict(float)
     for row in conn.execute(
         f"""SELECT profile_id, UPPER(TRIM(ticker)) AS ticker, payment_date, amount,
                    LOWER(COALESCE(source, '')) = 'refresh_estimate' AS estimate
@@ -7039,10 +7051,21 @@ def _recorded_ytd_dividends(conn, pairs, year=None):
         profile_ids,
     ):
         key = (int(row[0]), _accounting_symbol_for_ticker(row[1]))
-        if not row[4]:
-            recorded.add(key)
+        day = _date_from_value(row[2])
+        if row[4]:
+            if str(row[2] or "").startswith(year):
+                estimates.append((key, day, float(row[3] or 0)))
+            continue
+        recorded.add(key)
+        if day is not None:
+            actual_dates[key].append(day)
         if str(row[2] or "").startswith(year):
             this_year[key] += float(row[3] or 0)
+    for key, day, amount in estimates:
+        window = _distribution_window_days(frequency.get(key))
+        covered = day is not None and any(abs((day - paid).days) <= window for paid in actual_dates[key])
+        if not covered:
+            this_year[key] += amount
     out = {}
     for pid, ticker in pairs:
         key = (pid, _accounting_symbol_for_ticker(ticker))

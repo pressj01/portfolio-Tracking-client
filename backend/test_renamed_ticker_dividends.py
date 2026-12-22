@@ -70,6 +70,18 @@ class MigrationTest(unittest.TestCase):
             [(6, "SEPQ"), (9, "SEPQ"), (9, "TUGN")],
         )
 
+    def test_a_broker_payment_is_kept_over_an_estimate_under_either_ticker(self):
+        conn = _db()
+        _pay(conn, "TUGN", 9, "2026-06-26", 34.37)                         # broker, old ticker
+        _pay(conn, "SEPQ", 9, "2026-06-26", 34.37, "refresh_estimate")     # estimate, new ticker
+        _pay(conn, "TUGN", 6, "2026-07-24", 61.44, "refresh_estimate")     # estimate, old ticker
+        _pay(conn, "SEPQ", 6, "2026-07-24", 61.44)                         # broker, new ticker
+        schema_migrations._renamed_ticker_duplicates(conn)
+        self.assertEqual(
+            [tuple(r) for r in conn.execute("SELECT profile_id, ticker, source FROM dividend_payments ORDER BY profile_id")],
+            [(6, "SEPQ", "schwab_transactions"), (9, "TUGN", "schwab_transactions")],
+        )
+
     def test_it_is_registered(self):
         self.assertIn(13, {m.version for m in schema_migrations.MIGRATIONS})
 
@@ -84,6 +96,15 @@ class RecordedYtdTest(unittest.TestCase):
         _pay(conn, "SCHD", 9, f"{YEAR}-12-02", 9.00, "refresh_estimate")  # estimates only
         ytd = app_module._recorded_ytd_dividends(conn, [(9, "SEPQ"), (9, "SCHD"), (9, "JEPI")])
         self.assertEqual(ytd, {(9, "SEPQ"): 76.87})
+
+    def test_an_estimate_of_a_recorded_payment_is_not_counted_again(self):
+        conn = _db()
+        conn.execute("INSERT INTO all_account_info (ticker, profile_id, quantity, div_frequency) VALUES ('SEPQ', 9, 50, 'M')")
+        _pay(conn, "TUGN", 9, f"{YEAR}-06-26", 34.37)
+        _pay(conn, "SEPQ", 9, f"{YEAR}-06-27", 35.00, "refresh_estimate")  # the same distribution
+        _pay(conn, "SEPQ", 9, f"{YEAR}-07-28", 35.00, "refresh_estimate")  # the next one, not yet imported
+        ytd = app_module._recorded_ytd_dividends(conn, [(9, "SEPQ")])
+        self.assertEqual(ytd, {(9, "SEPQ"): 69.37})
 
 
 class ImportTest(unittest.TestCase):
