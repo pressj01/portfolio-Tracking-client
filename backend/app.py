@@ -179,6 +179,7 @@ from market_symbols import (
     accounting_aliases_for_ticker as _accounting_aliases_for_ticker,
     accounting_symbol_for_ticker as _accounting_symbol_for_ticker,
     broker_cusip_symbols as _broker_cusip_symbols,
+    load_broker_cusip_symbols as _replace_broker_cusip_symbols,
     register_broker_cusip_symbols as _register_broker_cusip_symbols,
     stored_symbol_for_ticker as _stored_symbol_for_ticker,
     yahoo_symbol_for_ticker as _yahoo_symbol_for_ticker,
@@ -6916,13 +6917,15 @@ def _owner_is_rollup(conn):
 
 
 def _load_broker_cusip_symbols(conn):
-    """Register the CUSIP tickers chosen on Health of Data (broker_cusip_symbols)
-    with market_symbols, beside the built-in ones. Returns how many."""
+    """Make market_symbols use exactly the CUSIP tickers this database saved on
+    Health of Data (broker_cusip_symbols), beside the built-in ones. Pairs from
+    a database no longer in use, such as one replaced by a restored backup,
+    are dropped. Returns how many were loaded."""
     try:
         rows = conn.execute("SELECT cusip, ticker FROM broker_cusip_symbols").fetchall()
     except sqlite3.OperationalError:
-        return 0  # before migration 14
-    _register_broker_cusip_symbols({row[0]: row[1] for row in rows})
+        rows = []  # before migration 14: built-in pairs only
+    _replace_broker_cusip_symbols({row[0]: row[1] for row in rows})
     return len(rows)
 
 

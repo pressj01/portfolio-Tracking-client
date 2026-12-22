@@ -86,6 +86,26 @@ class CusipHoldingsTest(_DatabaseTest):
             conn.close()
         self.assertEqual(market_symbols.stored_symbol_for_ticker(CUSIP), "EXMP")
 
+    def test_restoring_a_backup_from_before_a_pair_drops_it(self):
+        with patch.object(app_module, "_symbol_prices_on_yahoo", return_value=True):
+            self.client.post("/api/cusip-holdings?profile_id=2", json={"cusip": CUSIP, "ticker": "EXMP"})
+        self.assertEqual(market_symbols.stored_symbol_for_ticker(CUSIP), "EXMP")
+        # The restored database has no such pair, and holds the position by CUSIP.
+        conn = self._get_connection()
+        try:
+            conn.execute("DELETE FROM broker_cusip_symbols")
+            conn.execute("UPDATE all_account_info SET ticker = ? WHERE ticker = 'EXMP'", (CUSIP,))
+            conn.commit()
+            self.assertEqual(app_module._load_broker_cusip_symbols(conn), 0)
+        finally:
+            conn.close()
+        self.assertEqual(market_symbols.stored_symbol_for_ticker(CUSIP), CUSIP)
+        self.assertEqual(market_symbols.accounting_symbol_for_ticker(CUSIP), CUSIP)
+        # The built-in pair is untouched.
+        self.assertEqual(market_symbols.stored_symbol_for_ticker("53656F169"), "SEPQ")
+        rows = {r["cusip"]: r for r in self.client.get("/api/cusip-holdings?profile_id=2").get_json()["holdings"]}
+        self.assertIsNone(rows[CUSIP]["filed_under"])
+
     def test_rejects_bad_input(self):
         with patch.object(app_module, "_symbol_prices_on_yahoo", return_value=False):
             cases = [
