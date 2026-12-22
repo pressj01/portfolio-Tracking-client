@@ -54,10 +54,31 @@ export default function OpenLotsView({ transactions, holding, profiles }) {
     : `${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
   const shares = value => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 6 })
 
+  const shortfallDetails = metrics.shortfalls.map(item => {
+    const { transaction } = item
+    const account = transaction.source_account_name || accountNames.get(Number(transaction.profile_id))
+    const event = item.is_transfer ? 'transfer out' : 'sale'
+    return (
+      <div key={transaction.id} style={{ marginTop: '0.35rem' }}>
+        <strong>Where to look:</strong> the {formatMDY(transaction.transaction_date) || 'undated'} {event} of {shares(item.sold_shares)} shares
+        {account ? ` in ${account}` : ''} is {shares(item.missing_shares)} shares more than the history recorded before it.
+        A buy or dividend reinvestment on or before that date is probably missing.
+      </div>
+    )
+  })
+  const shortfallSummary = metrics.shortfalls.length > 0 && (
+    <div style={{ marginTop: '0.35rem' }}>
+      {metrics.shortfall_explains_gap ? 'This accounts for the whole difference. ' : 'This may account for only part of the difference. '}
+      Until it is fixed, the missing shares are taken out of later buys, so a later lot can show fewer shares than you bought.
+    </div>
+  )
+
   if (metrics.rows.length === 0) {
     return (
       <div className="mh-open-lot-empty">
         No current lots are available from the recorded transactions. The Transaction history view still shows every imported event.
+        {shortfallDetails}
+        {shortfallSummary}
       </div>
     )
   }
@@ -73,6 +94,8 @@ export default function OpenLotsView({ transactions, holding, profiles }) {
       {!metrics.shares_match_holding && (
         <div className="mh-open-lot-warning" role="alert">
           Recorded open lots total {shares(metrics.totals.shares)} shares, but Holdings reports {shares(holding.quantity)}. Lot totals below use the recorded lots and will not be forced to the holding total.
+          {shortfallDetails}
+          {shortfallSummary}
         </div>
       )}
       <div className="mh-lot-scroll" role="region" aria-label={`${holding.ticker} current open lots`} tabIndex={0}>
