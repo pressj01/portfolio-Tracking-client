@@ -9620,6 +9620,62 @@ def _manual_dividend_override_active(until_value, today=None):
     return until >= (today or datetime.date.today())
 
 
+def _share_latest_dividend_dates(conn, today=None):
+    """Give every account holding a fund the fund's latest dividend dates.
+
+    The ex-date and pay date describe the fund, not the account, but each
+    holding row stores its own copy and a price refresh only rewrites the
+    accounts it refreshes. Accounts refreshed less often kept old dates: MLPI
+    read Jan 20 in one account, Dec 16 in two others and Sep 16 in a fourth,
+    and 57 of 124 funds held in more than one account disagreed.
+
+    The row with the latest ex-date is the source; rows with an earlier or no
+    ex-date take its ex-date and pay date. Rows with hand-entered dates still
+    in force are neither source nor target. The frequency is not copied: the
+    holding's income estimates are worked out from it, and they are
+    recomputed only when that account is refreshed.
+
+    Each replaced schedule is saved to dividend_schedule_history first, as a
+    refresh does, so a broker payment for it imported later still finds its
+    ex-date. Returns the ids of the accounts updated.
+    """
+    today = today or datetime.date.today()
+    rows = conn.execute(
+        """SELECT rowid, profile_id, ticker AS stored_ticker, UPPER(TRIM(ticker)) AS ticker,
+                  ex_div_date, div_pay_date, div_frequency, div_dates_manual_until
+             FROM all_account_info
+            WHERE quantity > 0 AND ticker IS NOT NULL"""
+    ).fetchall()
+    by_ticker = {}
+    for row in rows:
+        if _manual_dividend_override_active(row["div_dates_manual_until"], today):
+            continue
+        by_ticker.setdefault(row["ticker"], []).append((_date_from_value(row["ex_div_date"]), row))
+    updated = set()
+    for entries in by_ticker.values():
+        dated = [(day, row) for day, row in entries if day is not None]
+        if len(entries) < 2 or not dated:
+            continue
+        latest, source = max(dated, key=lambda item: item[0])
+        for day, row in entries:
+            if day is not None and day >= latest:
+                continue
+            if row["ex_div_date"] and row["div_pay_date"]:
+                conn.execute(
+                    """INSERT OR IGNORE INTO dividend_schedule_history
+                       (ticker, profile_id, ex_div_date, pay_date, frequency, source)
+                       VALUES (?, ?, ?, ?, ?, 'shared')""",
+                    (row["stored_ticker"], row["profile_id"], row["ex_div_date"],
+                     row["div_pay_date"], row["div_frequency"]),
+                )
+            conn.execute(
+                "UPDATE all_account_info SET ex_div_date = ?, div_pay_date = ? WHERE rowid = ?",
+                (source["ex_div_date"], source["div_pay_date"], row["rowid"]),
+            )
+            updated.add(int(row["profile_id"]))
+    return updated
+
+
 def _manual_dividend_value_changed(old_value, new_value):
     """True when a submitted Div/Share differs from what is already stored.
 
