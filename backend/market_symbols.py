@@ -9,9 +9,15 @@ _ACCOUNTING_SYMBOL_ALIASES = {
     "NYCB": "FLG",    # renamed Flagstar Financial
     "WPAY": "TOPW",   # renamed Roundhill Top WeeklyPay ETF
     "TUGN": "SEPQ",   # STF Tactical Growth & Income ETF, renamed Aug 2026
-    # Schwab exports some holdings by CUSIP; the CUSIP and the ticker are one lot.
+}
+
+# Funds a broker exports by CUSIP instead of their ticker (Schwab does this
+# for some ETFs). Unlike a rename above, the CUSIP is only another way of
+# writing today's ticker, so imports store the ticker: one position, one row.
+_BROKER_CUSIP_SYMBOLS = {
     "53656F169": "SEPQ",  # STF Tactical Growth & Income ETF
 }
+_ACCOUNTING_SYMBOL_ALIASES.update(_BROKER_CUSIP_SYMBOLS)
 
 # Share classes stored the way Fidelity writes them (no separator), with the
 # Yahoo spelling each is priced under.
@@ -45,14 +51,25 @@ def stored_symbol_for_ticker(ticker):
     included). Those already work, and databases hold them: a transaction's
     duplicate-check key includes its ticker, so respelling them would make a
     re-import of an earlier file add every such trade a second time.
+
+    A fund exported by CUSIP (_BROKER_CUSIP_SYMBOLS) is stored under its
+    ticker. _merge_broker_cusip_tickers in app.py moves the rows saved before
+    this and refreshed their duplicate-check keys, so a re-import still matches.
     """
     symbol = str(ticker or "").strip().upper()
+    if symbol in _BROKER_CUSIP_SYMBOLS:
+        return _BROKER_CUSIP_SYMBOLS[symbol]
     if "/" not in symbol:
         return symbol
     compact = _SHARE_CLASS_SEPARATORS.sub("", symbol)
     if compact in _SHARE_CLASS_SYMBOLS:
         return compact
     return symbol.replace("/", "-")
+
+
+def broker_cusip_symbols():
+    """{CUSIP: ticker} for funds a broker exports by CUSIP."""
+    return dict(_BROKER_CUSIP_SYMBOLS)
 
 
 def accounting_aliases_for_ticker(ticker):

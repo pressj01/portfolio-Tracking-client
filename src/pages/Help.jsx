@@ -11,7 +11,7 @@ import { DividendsHelp, DivCalendarHelp, EarningsCalendarHelp, DivCompareHelp, D
 import { Overview, ActionCenterHelp, DashboardHelp } from './help/GeneralTopics'
 import { NavErosionHelp, NavScreenerHelp, DripScoreHelp, IncomeSimHelp, IncomeGrowthHelp } from './help/IncomeRiskTopics'
 import { FinancialNewsHelp, MacroHistoryHelp, CommoditiesHelp, MarketSnapshotHelp } from './help/MarketsTopics'
-import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, GeneralOptionScannerHelpEntry, OptionProbabilityCalculatorHelp } from './help/OptionsTopics'
+import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, OptionAssignmentCalendarHelp, GeneralOptionScannerHelpEntry, OptionProbabilityCalculatorHelp } from './help/OptionsTopics'
 import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp, ReplacementAnalyzerHelp, TradePreviewHelp } from './help/PlanningTopics'
 import { HoldingsHelp, MonthlyReportHelp, AskPortfolioHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
 import { DecisionJournalHelp } from './help/PortfolioTopics'
@@ -65,6 +65,7 @@ const GROUPS = [
       { id: 'options-positioning', label: 'Options Positioning' },
       { id: 'options', label: 'Options' },
       { id: 'option-trades', label: 'Option Trades' },
+      { id: 'option-assignment-calendar', label: 'Assignment Calendar' },
       { id: 'general-option-scanner', label: 'Option Scanner' },
       { id: 'option-probability-calculator', label: 'Probability Calculator' },
     ],
@@ -190,6 +191,7 @@ const CONTENT_MAP = {
   options: OptionsHelp,
   'option-dashboard': OptionDashboardHelp,
   'option-trades': OptionTradesHelp,
+  'option-assignment-calendar': OptionAssignmentCalendarHelp,
   'general-option-scanner': GeneralOptionScannerHelpEntry,
   'option-probability-calculator': OptionProbabilityCalculatorHelp,
   import: ImportHelp,

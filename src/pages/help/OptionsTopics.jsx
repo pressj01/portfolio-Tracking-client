@@ -603,3 +603,69 @@ export function OptionProbabilityCalculatorHelp() {
     </div>
   )
 }
+
+
+const H3 = { color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }
+const LIST = { paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }
+
+export function OptionAssignmentCalendarHelp() {
+  return (
+    <div>
+      <h2>Options Assignment Calendar</h2>
+      <p style={{ marginBottom: '1rem' }}>
+        <strong>What would change if my open options were assigned?</strong> The calendar reads the open trades
+        in <strong>Option Trades</strong>, groups them by account and expiration, and shows the cash short puts
+        could take, the shares short calls pledge, ex-dividend dates that can bring an early assignment, and the
+        account after the assignments you assume. It is a what-if: changing a price or ticking a box never
+        changes your recorded trades, holdings or cash.
+      </p>
+
+      <h3 style={H3}>The summary cards</h3>
+      <ul style={LIST}>
+        <li><strong>Open option legs</strong> &mdash; legs with contracts still open that have not expired.</li>
+        <li><strong>Short put commitments</strong> &mdash; the cash every short put could take if assigned: strike &times; 100 &times; contracts. A long put below a short put in the same account and expiration (a put spread) offsets it, so a spread counts only its width.</li>
+        <li><strong>Accounts short of cash</strong> &mdash; accounts whose short put commitments are larger than their cash plus money-market funds.</li>
+        <li><strong>Accounts with uncovered calls</strong> &mdash; accounts whose short calls pledge more shares than they hold.</li>
+      </ul>
+
+      <h3 style={H3}>Assumed prices</h3>
+      <p style={{ marginBottom: '0.5rem' }}>
+        Each underlying starts at the price saved with the holding, or the latest quote when you do not hold it.
+        Type another price to see which options would be in the money and what assignment would do.
+        <strong> Reset prices</strong> goes back to the market.
+      </p>
+
+      <h3 style={H3}>Reading an account</h3>
+      <ul style={LIST}>
+        <li><strong>Available cash</strong> is the cash recorded for the account plus its money-market funds.</li>
+        <li><strong>Shares pledged to calls</strong> compares the shares each stock&apos;s short calls must deliver with the shares held. A long call above a short call (a call spread) covers it, so it pledges no shares.</li>
+        <li><strong>By expiration</strong> lists each date with its legs. The bar adds up every short put through that date, because a put assigned earlier has already used its cash when the next one comes due, and compares the total with the account&apos;s cash.</li>
+        <li><strong>In / at / out of the money</strong> is judged at the assumed price; hover for how far the price is from the strike.</li>
+        <li><strong>Ex-div</strong> marks an ex-dividend date before the option expires. On an in-the-money short call it is shown in red: such calls are often assigned the trading day before the ex-date, so the buyer collects the dividend. Dates marked <em>est.</em> are projected from the last ex-date and the payment frequency.</li>
+        <li>Several separate positions with short options expiring on one date are flagged, because they settle together. The legs of one spread or condor count as one position.</li>
+      </ul>
+
+      <h3 style={H3}>The what-if and the account afterwards</h3>
+      <ul style={LIST}>
+        <li>At expiration an option in the money settles: a short option is assigned and a long one is exercised. The <strong>Assigned</strong> / <strong>Exercised</strong> boxes start that way at the assumed price; tick or untick one to test an early assignment or a leg you expect to close first.</li>
+        <li><strong>After the assumed assignments</strong> shows the account&apos;s cash, value and estimated yearly income, and each holding whose share count changes, with its share of the account before and after. Values use the assumed prices.</li>
+        <li>Income uses each holding&apos;s current yearly income per share. A stock you would receive but no account holds has no rate, so it is listed as not counted.</li>
+        <li>Cash below zero or calls that would leave you short stock are called out.</li>
+      </ul>
+
+      <h3 style={H3}>Index options</h3>
+      <p style={{ marginBottom: '0.5rem' }}>
+        SPX, SPXW, XSP, NDX, RUT, VIX and the other index options settle in cash for their value in the money
+        instead of delivering shares. Their commitment is the spread&apos;s width, or the strike for an uncovered put,
+        and the what-if moves cash only.
+      </p>
+
+      <h3 style={H3}>Past expiration</h3>
+      <p style={{ marginBottom: '0.5rem' }}>
+        A leg that has expired but has no expiration, assignment or exercise recorded stays open in the ledger.
+        The calendar lists those apart and leaves them out of every total. Settle them on Option Trades, or import
+        the broker&apos;s assignment records.
+      </p>
+    </div>
+  )
+}
