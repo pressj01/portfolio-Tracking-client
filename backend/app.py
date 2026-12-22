@@ -6991,6 +6991,89 @@ def _merge_broker_cusip_tickers(conn):
     return merged, skipped
 
 
+def _fund_spellings(ticker):
+    """Every stored ticker of one fund: today's and any it was renamed from
+    (TUGN for SEPQ). Its trades and payments belong to one position."""
+    symbol = str(ticker or "").strip().upper()
+    return tuple(dict.fromkeys((symbol, *_accounting_aliases_for_ticker(symbol))))
+
+
+def _renamed_dividend_twin(conn, ticker, profile_id, payment_date, amount):
+    """A payment already recorded for this fund under another of its tickers
+    on the same date for the same amount: the same payment, which a broker
+    reported again under the fund's new ticker after a rename."""
+    others = [s for s in _fund_spellings(ticker) if s != str(ticker or "").strip().upper()]
+    if not others or amount is None:
+        return None
+    marks = ",".join("?" * len(others))
+    return conn.execute(
+        f"SELECT id FROM dividend_payments WHERE profile_id = ? AND payment_date = ? "
+        f"AND UPPER(TRIM(ticker)) IN ({marks}) AND ABS(amount - ?) < 0.015 "
+        "AND LOWER(COALESCE(source, '')) != 'refresh_estimate' LIMIT 1",
+        (profile_id, payment_date, *others, round(float(amount), 2)),
+    ).fetchone()
+
+
+def _recorded_ytd_dividends(conn, pairs, year=None):
+    """{(profile_id, ticker): this year's dividends} from the payment ledger,
+    for the holdings in `pairs` that have recorded payments.
+
+    Recorded payments plus the refresh's estimates of payments made since the
+    last import (as Distributions counts them), under every ticker the fund
+    has had. A holding with no recorded payment is left out: its figure can
+    only come from market data.
+
+    An estimate within a distribution period (_distribution_window_days for
+    the holding's frequency) of a recorded payment is that payment projected
+    and is not counted again: a TUGN payment on June 26 and a SEPQ estimate
+    on June 27 are one distribution.
+    """
+    from collections import defaultdict
+
+    pairs = [(int(pid), str(t or "").strip().upper()) for pid, t in pairs]
+    if not pairs:
+        return {}
+    year = str(year or datetime.date.today().year)
+    profile_ids = sorted({pid for pid, _ in pairs})
+    marks = ",".join("?" * len(profile_ids))
+    frequency = {}
+    for row in conn.execute(
+        f"SELECT profile_id, ticker, div_frequency FROM all_account_info "
+        f"WHERE profile_id IN ({marks}) AND div_frequency IS NOT NULL",
+        profile_ids,
+    ):
+        frequency[(int(row[0]), _accounting_symbol_for_ticker(str(row[1] or "").strip().upper()))] = row[2]
+    recorded, actual_dates, estimates, this_year = set(), defaultdict(list), [], defaultdict(float)
+    for row in conn.execute(
+        f"""SELECT profile_id, UPPER(TRIM(ticker)) AS ticker, payment_date, amount,
+                   LOWER(COALESCE(source, '')) = 'refresh_estimate' AS estimate
+              FROM dividend_payments WHERE profile_id IN ({marks})""",
+        profile_ids,
+    ):
+        key = (int(row[0]), _accounting_symbol_for_ticker(row[1]))
+        day = _date_from_value(row[2])
+        if row[4]:
+            if str(row[2] or "").startswith(year):
+                estimates.append((key, day, float(row[3] or 0)))
+            continue
+        recorded.add(key)
+        if day is not None:
+            actual_dates[key].append(day)
+        if str(row[2] or "").startswith(year):
+            this_year[key] += float(row[3] or 0)
+    for key, day, amount in estimates:
+        window = _distribution_window_days(frequency.get(key))
+        covered = day is not None and any(abs((day - paid).days) <= window for paid in actual_dates[key])
+        if not covered:
+            this_year[key] += amount
+    out = {}
+    for pid, ticker in pairs:
+        key = (pid, _accounting_symbol_for_ticker(ticker))
+        if key in recorded:
+            out[(pid, ticker)] = round(this_year.get(key, 0.0), 2)
+    return out
+
+
 def _store_imported_dividend_totals(conn, ticker, profile_id, source):
     """Recount a holding's received and year-to-date dividends after an import.
 
@@ -7005,19 +7088,18 @@ def _store_imported_dividend_totals(conn, ticker, profile_id, source):
     if not existing:
         return
 
+    # Payments under a ticker the fund was renamed from are this position's too.
+    spellings = _fund_spellings(ticker)
+    marks = ",".join("?" * len(spellings))
     total = conn.execute(
-        "SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
-        "WHERE ticker = ? AND profile_id = ? "
+        f"SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
+        f"WHERE UPPER(TRIM(ticker)) IN ({marks}) AND profile_id = ? "
         "AND LOWER(COALESCE(source, '')) != 'refresh_estimate'",
-        (ticker, profile_id),
+        (*spellings, profile_id),
     ).fetchone()[0]
-
-    ytd = conn.execute(
-        "SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
-        "WHERE ticker = ? AND profile_id = ? AND payment_date LIKE ? "
-        "AND LOWER(COALESCE(source, '')) != 'refresh_estimate'",
-        (ticker, profile_id, f"{datetime.date.today().year}%"),
-    ).fetchone()[0]
+    ytd = _recorded_ytd_dividends(conn, [(profile_id, ticker)]).get(
+        (int(profile_id), str(ticker).strip().upper()), 0.0,
+    )
 
     conn.execute(
         "UPDATE all_account_info SET total_divs_received = ?, ytd_divs = ?, "
@@ -7512,6 +7594,9 @@ def _import_portfolio_export_workbook(
                     conn, ticker, profile_id, date_str, div_freq
                 )
                 continue
+            if _renamed_dividend_twin(conn, ticker, profile_id, date_str, amount):
+                duplicates_skipped += 1
+                continue
             payment_id = conn.execute(
                 "INSERT INTO dividend_payments (ticker, profile_id, payment_date, amount, source, notes) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
@@ -7548,18 +7633,21 @@ def _import_portfolio_export_workbook(
 
             # Same-fill rounding across feeds; see _TXN_PRICE_MATCH_TOLERANCE.
             price_tolerance = _txn_price_match_tolerance(shares)
+            # Under any ticker the fund has had: after a rename a broker can
+            # report the old trades again under the new ticker.
+            spellings = _fund_spellings(ticker)
             existing_count = conn.execute(
-                "SELECT COUNT(*) FROM transactions WHERE ticker = ? AND profile_id = ? "
-                "AND transaction_type = ? AND transaction_date = ? "
+                f"SELECT COUNT(*) FROM transactions WHERE UPPER(TRIM(ticker)) IN ({','.join('?' * len(spellings))}) "
+                "AND profile_id = ? AND transaction_type = ? AND transaction_date = ? "
                 "AND ABS(shares - ?) < 0.0001 AND ABS(COALESCE(price_per_share, 0) - ?) < ?",
-                (ticker, profile_id, txn_type, txn_date, shares, price,
+                (*spellings, profile_id, txn_type, txn_date, shares, price,
                  price_tolerance),
             ).fetchone()[0]
             import_count = sum(
                 1
                 for t in non_div_txns
                 if t.get("type") == txn_type
-                and t.get("ticker") == ticker
+                and str(t.get("ticker") or "").strip().upper() in spellings
                 and (t.get("date") or None) == txn_date
                 and _normalize_transaction_shares(t.get("shares")) is not None
                 and abs(_normalize_transaction_shares(t.get("shares")) - shares) < 0.0001
@@ -7607,26 +7695,9 @@ def _import_portfolio_export_workbook(
                 _sync_preserved_position_purchase_date(ticker, profile_id, conn)
                 _refresh_drip_tracking_from_transactions(ticker, profile_id, conn)
 
-        current_year = str(datetime.date.today().year)
         for profile_id, tickers in dividend_tickers_by_profile.items():
             for ticker in tickers:
-                total = conn.execute(
-                    "SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
-                    "WHERE ticker = ? AND profile_id = ?",
-                    (ticker, profile_id),
-                ).fetchone()[0]
-                ytd = conn.execute(
-                    "SELECT COALESCE(SUM(amount), 0) FROM dividend_payments "
-                    "WHERE ticker = ? AND profile_id = ? AND payment_date LIKE ?",
-                    (ticker, profile_id, f"{current_year}%"),
-                ).fetchone()[0]
-                conn.execute(
-                    "UPDATE all_account_info SET total_divs_received = ?, ytd_divs = ?, "
-                    "paid_for_itself = CASE WHEN purchase_value > 0 THEN ? / purchase_value ELSE 0 END, "
-                    "dividend_actuals_source = ? "
-                    "WHERE ticker = ? AND profile_id = ?",
-                    (total, ytd, total, "portfolio_export", ticker, profile_id),
-                )
+                _store_imported_dividend_totals(conn, ticker, profile_id, "portfolio_export")
 
         # Deposits, withdrawals and completed periods ride with the ledger, and
         # route to portfolios exactly the way Transactions rows do.

@@ -173,6 +173,71 @@ def _broker_accounts(conn):
     """)
 
 
+def _renamed_ticker_duplicates(conn):
+    """Version 13: drop trades and payments recorded twice across a rename.
+
+    After TUGN became SEPQ, a Schwab export reported the June-July history
+    again under SEPQ, and the importer, matching on the exact ticker, stored
+    each trade and payment a second time. A row under a fund's old ticker
+    with a twin under its current ticker (same account, date and amounts) is
+    that copy; the current ticker's row is kept. Imports now match across a
+    fund's tickers (app._fund_spellings), so this does not recur.
+
+    Pairs one to one: two identical fills under the old ticker and one under
+    the new lose only one. A payment pair where one row is the refresh's
+    estimate and the other came from the broker keeps the broker's, whichever
+    ticker it is under: the estimate is the copy.
+    """
+    from market_symbols import _ACCOUNTING_SYMBOL_ALIASES
+
+    for old, new in _ACCOUNTING_SYMBOL_ALIASES.items():
+        if old == new:
+            continue
+        twins = conn.execute(
+            """SELECT o.id, n.id,
+                      LOWER(COALESCE(o.source, '')) = 'refresh_estimate',
+                      LOWER(COALESCE(n.source, '')) = 'refresh_estimate'
+                 FROM dividend_payments o
+                 JOIN dividend_payments n
+                   ON n.profile_id = o.profile_id AND n.payment_date = o.payment_date
+                  AND UPPER(TRIM(n.ticker)) = ? AND ABS(n.amount - o.amount) < 0.015
+                WHERE UPPER(TRIM(o.ticker)) = ?
+                ORDER BY o.id, n.id""",
+            (new, old),
+        ).fetchall()
+        _delete_paired(
+            conn, "dividend_payments",
+            [(o_id, n_id, n_id if n_estimate and not o_estimate else o_id)
+             for o_id, n_id, o_estimate, n_estimate in twins],
+        )
+        twins = conn.execute(
+            """SELECT o.id, n.id FROM transactions o
+                 JOIN transactions n
+                   ON n.profile_id = o.profile_id
+                  AND SUBSTR(n.transaction_date, 1, 10) = SUBSTR(o.transaction_date, 1, 10)
+                  AND UPPER(COALESCE(n.transaction_type, 'BUY')) = UPPER(COALESCE(o.transaction_type, 'BUY'))
+                  AND UPPER(TRIM(n.ticker)) = ?
+                  AND ABS(COALESCE(n.shares, 0) - COALESCE(o.shares, 0)) < 0.0001
+                  AND ABS(COALESCE(n.price_per_share, 0) - COALESCE(o.price_per_share, 0)) < 0.01
+                WHERE UPPER(TRIM(o.ticker)) = ?
+                ORDER BY o.id, n.id""",
+            (new, old),
+        ).fetchall()
+        _delete_paired(conn, "transactions", [(o_id, n_id, o_id) for o_id, n_id in twins])
+
+
+def _delete_paired(conn, table, twins):
+    """For each (old id, new id, id to delete) whose rows are both still
+    unpaired, delete the chosen row."""
+    used_old, used_new = set(), set()
+    for old_id, new_id, doomed in twins:
+        if old_id in used_old or new_id in used_new:
+            continue
+        used_old.add(old_id)
+        used_new.add(new_id)
+        conn.execute(f"DELETE FROM {table} WHERE id = ?", (doomed,))
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -186,6 +251,7 @@ MIGRATIONS = [
     Migration(10, "journal_trade_details", _journal_trade_details),
     Migration(11, "valuation_snapshots", _valuation_snapshots),
     Migration(12, "broker_accounts", _broker_accounts),
+    Migration(13, "renamed_ticker_duplicates", _renamed_ticker_duplicates),
 ]
 
 
