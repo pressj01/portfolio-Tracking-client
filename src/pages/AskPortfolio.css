@@ -25,3 +25,13 @@
 .ap-actions span { color: var(--text-dim); font-size: .8rem; }
 .ap-actions .btn-primary { margin-left: auto; }
 .ap-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ap-tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--border); margin: .4rem 0 .9rem; }
+.ap-tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-dim); font: inherit; font-weight: 600; padding: .5rem .9rem; margin-bottom: -1px; cursor: pointer; }
+.ap-tab:hover { color: var(--text); }
+.ap-tab-active { color: var(--accent); border-bottom-color: var(--accent); }
+.ap-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ap-meta { margin-left: .5rem; font-weight: 400; color: var(--text-dim); text-transform: none; letter-spacing: 0; }
+.ap-choice { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .55rem; font-size: .85rem; }
+.ap-choice label { color: var(--text-dim); }
+.ap-choice select { color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 6px; padding: .3rem .4rem; font: inherit; }
+.ap-choice span { color: var(--text-dim); font-size: .78rem; }

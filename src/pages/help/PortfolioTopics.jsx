@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import GradePeriodHelp from '../../components/GradePeriodHelp'
 import { HelpScreenshot } from './shared'
 
@@ -25,17 +26,89 @@ export function DecisionJournalHelp() {
 export function AskPortfolioHelp() {
   return <div>
     <h2>Ask Your Portfolio</h2>
-    <p>Under Portfolio → Ask Your Portfolio, type a question in plain English, such as which holdings pay the most income, how concentrated a category is, or which positions are below cost. Claude answers from a summary of the portfolio selected at the top of the app.</p>
-    <p><strong>Setting up.</strong> It needs your own Anthropic API key. The Settings card links straight to the Claude Console&apos;s API keys page: sign in (a Console account is separate from claude.ai), add credits under Billing, click Create key (choose Somewhere else if asked where your code runs), link it to yourself and scope it to one workspace, not the whole organization. Copy the key, then paste it under Settings → Ask Your Portfolio (Claude) and click Save. The key is checked with Anthropic, stored only in this app&apos;s database on this computer, and sent only to Anthropic. Questions are billed to your Anthropic account.</p>
-    <p><strong>What it costs.</strong> Ask Your Portfolio uses Claude Opus 5.5, priced at $4 per million input tokens and $20 per million output tokens (Anthropic&apos;s prices in December 2026; the Pricing page in Anthropic&apos;s documentation has the current ones). Each question sends the instructions and the portfolio summary, a few thousand tokens for a large portfolio, plus the conversation so far. The first question writes that to Anthropic&apos;s cache for about three cents ($5 per million tokens); questions in the next five minutes read it back for about a tenth of a cent ($0.20 per million). Most of the cost is the answer, including the thinking Claude does before answering: typically 1,000 to 3,000 tokens, or $0.02 to $0.06.</p>
+    <p>Under Portfolio → Ask Your Portfolio, type a question in plain English, such as which holdings pay the most income, how concentrated a category is, or which positions are below cost. The answer comes from a summary of the portfolio selected at the top of the app.</p>
+    <p><strong>Claude, ChatGPT and Grok.</strong> The page has a tab for each: Claude (Anthropic), ChatGPT (OpenAI) and Grok (xAI). Each tab needs that company&apos;s own API key and keeps its own conversation, so you can ask the same question on two tabs and compare. Above the question box, choose the <strong>Model</strong> and the <strong>Effort</strong>. Higher effort lets the model think longer before answering: slower and more expensive, and worth it for harder questions. The Effort list shows only the levels the chosen model accepts; <em>None</em> (offered by some ChatGPT and Grok models) answers without reasoning. Each tab remembers your last choice, and every answer is labeled with the model and effort that produced it.</p>
+    <p><strong>Setting up.</strong> Add a key for each tab you want to use under Settings → Ask Your Portfolio (Claude), (ChatGPT) or (Grok). Each card links to its company&apos;s API keys page and lists the steps: sign in to the developer console (separate from a claude.ai, ChatGPT or Grok subscription), add credits under Billing, create a key and paste it in. <Link to="/help?topic=ask-portfolio-keys">Ask Your Portfolio: API Keys</Link> walks through each company step by step and explains the error messages. Keys are checked with their company, stored only in this app&apos;s database on this computer, and each is sent only to its own company. Questions are billed to that company&apos;s account.</p>
+    <p><strong>What it costs.</strong> Each question sends the instructions and the portfolio summary, a few thousand tokens for a large portfolio, plus that tab&apos;s conversation so far. Most of the cost is the answer, including the thinking done before answering, so the model and effort you choose matter most. List prices per million input / output tokens in December 2026 (each company&apos;s pricing page has the current ones):</p>
     <ul>
-      <li>Allow about <strong>$0.03 to $0.08 a question</strong>, so <strong>$5 of credit covers roughly 60 to 150 questions</strong>, about 100 for typical questions about a whole portfolio.</li>
-      <li>Short questions and new conversations cost less. Long, detailed answers cost more, and so do long conversations, because each follow-up sends every earlier question and answer again. New conversation starts fresh.</li>
-      <li>A single account&apos;s summary is smaller than an Owner or combined view&apos;s, so its questions cost a little less.</li>
-      <li>The Usage page in the Claude Console shows the exact charge for each request.</li>
+      <li><strong>Claude:</strong> Haiku 5.5 from $0.10 / $0.50, Sonnet 5.6 $2 / $10, Opus 5.6 $4 / $20, Fable 5.2 $8 / $40.</li>
+      <li><strong>ChatGPT:</strong> GPT-6 Luna $0.10 / $0.50, GPT-6.1 Terra $1 / $5, GPT-6.2 Sol $2 / $10, GPT-6.3 Astra $8 / $40.</li>
+      <li><strong>Grok:</strong> Grok 4.3 $1.25 / $2.50, Grok 4.7 $2 / $6.</li>
+      <li>As a guide, a typical answer at Medium effort is 1,000 to 3,000 output tokens: about $0.01 to $0.03 on Sonnet 5.6 or GPT-6.2 Sol, and two to four times that on Fable 5.2 or GPT-6.3 Astra. High, Extra high and Max can use many times more.</li>
+      <li>Short questions and new conversations cost less. Long conversations cost more, because each follow-up sends every earlier question and answer again. New conversation starts fresh.</li>
+      <li>Each company&apos;s console shows the exact charge for each request.</li>
     </ul>
-    <p><strong>What is sent.</strong> Nothing is sent until you ask. Each question sends Anthropic the summary (portfolio name, totals, and for each holding its ticker, name, category, shares, value, cost, estimated income, yield, payment frequency, dividend dates and DRIP setting) and the conversation so far. Account numbers, transactions and notes are not included. Switching portfolios starts a new conversation; New conversation clears it.</p>
-    <p><strong>Limits.</strong> Claude sees only that summary: no price or payout history, news or tax lots. It says when a question needs data it does not have and names the screen that has it. Answers are educational, not advice, and can be wrong, so check important figures on the app&apos;s own screens. Privacy Mode masks amounts in answers like everywhere else.</p>
+    <p><strong>What is sent.</strong> Nothing is sent until you ask. Each question sends the chosen tab&apos;s company the summary (portfolio name, totals, and for each holding its ticker, name, category, shares, value, cost, estimated income, yield, payment frequency, dividend dates and DRIP setting) and the conversation so far. Account numbers, transactions and notes are not included. Switching portfolios starts a new conversation; New conversation clears it.</p>
+    <p><strong>Limits.</strong> The model sees only that summary: no price or payout history, news or tax lots. It says when a question needs data it does not have and names the screen that has it. Answers are educational, not advice, and can be wrong, so check important figures on the app&apos;s own screens. Privacy Mode masks amounts in answers like everywhere else.</p>
+  </div>
+}
+
+const keyHeading = { color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }
+const keyList = { paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }
+const external = (href, text) => <a href={href} target="_blank" rel="noreferrer">{text}</a>
+
+export function AskPortfolioKeysHelp() {
+  return <div>
+    <h2>Ask Your Portfolio: API Keys</h2>
+    <p>Each tab of Ask Your Portfolio uses your own API key from that company: an Anthropic key for Claude, an OpenAI key for ChatGPT and an xAI key for Grok. You only need a key for the tabs you want to use. Questions are billed to your account with that company, usually from credits you buy in advance.</p>
+    <p><strong>A chat subscription is not an API key.</strong> A claude.ai, ChatGPT or Grok/X subscription does not include API access. Each company has a separate developer console with its own sign-in and billing, and the key comes from there.</p>
+
+    <h3 style={keyHeading}>Claude (Anthropic)</h3>
+    <p style={{ marginBottom: '0.5rem' }}><strong>Get a key</strong></p>
+    <ol style={keyList}>
+      <li>Open the {external('https://platform.claude.com/keys/api-keys', 'Claude Console API keys page')}. The link is also on the Settings card. Anthropic&apos;s {external('https://platform.claude.com/docs/en/get-api-key', 'step-by-step guide')} has screenshots.</li>
+      <li>Sign in, or create a Console account. It is separate from claude.ai.</li>
+      <li>Add credits under <strong>Billing</strong>. $5 is enough to try it.</li>
+      <li>On the API keys page, choose <strong>Create key</strong>. If it asks where your code runs, choose <strong>Somewhere else</strong>.</li>
+      <li>Link the key to <strong>yourself</strong> and scope it to <strong>one workspace</strong>, not the whole organization. Use a regular API key, not an Admin key.</li>
+      <li>Copy the key. It starts with <code>sk-ant-</code> and is shown only once.</li>
+    </ol>
+
+    <h3 style={keyHeading}>ChatGPT (OpenAI)</h3>
+    <p style={{ marginBottom: '0.5rem' }}><strong>Get a key</strong></p>
+    <ol style={keyList}>
+      <li>Open the {external('https://platform.openai.com/api-keys', 'OpenAI Platform API keys page')}. The link is also on the Settings card.</li>
+      <li>Sign in, or create a Platform account. It is separate from a ChatGPT Plus or Pro subscription.</li>
+      <li>Add credits under <strong>Billing</strong>. $5 is enough to try it.</li>
+      <li>Choose <strong>Create new secret key</strong>, give it a name such as Portfolio Tracker, and keep the default project and permissions.</li>
+      <li>Copy the key. It starts with <code>sk-</code> (often <code>sk-proj-</code>) and is shown only once.</li>
+    </ol>
+
+    <h3 style={keyHeading}>Grok (xAI)</h3>
+    <p style={{ marginBottom: '0.5rem' }}><strong>Get a key</strong></p>
+    <ol style={keyList}>
+      <li>Open the {external('https://console.x.ai', 'xAI Console')}. The link is also on the Settings card.</li>
+      <li>Sign in, or create a Console account. It is separate from a Grok or X Premium subscription.</li>
+      <li>Add credits under <strong>Billing</strong>. $5 is enough to try it.</li>
+      <li>Open <strong>API Keys</strong> and choose <strong>Create API key</strong>. If the form lets you limit which models the key can use, allow Grok 4.3 and Grok 4.7, or leave it unrestricted.</li>
+      <li>Copy the key. It starts with <code>xai-</code> and is shown only once.</li>
+    </ol>
+
+    <h3 style={keyHeading}>Add the key to the app</h3>
+    <ol style={keyList}>
+      <li>Open <strong>Settings</strong> and scroll to <strong>Ask Your Portfolio (Claude)</strong>, <strong>(ChatGPT)</strong> or <strong>(Grok)</strong>.</li>
+      <li>Paste the key into the key box on that card.</li>
+      <li>Optionally choose <strong>Test key</strong>. The app makes one free request to that company to check the key; a green message means it was accepted. Testing does not save it.</li>
+      <li>Choose <strong>Save</strong> (for example <strong>Save OpenAI key</strong>). The key is checked again and saved. The box then shows only the start and end of the key.</li>
+      <li>Open <strong>Portfolio → Ask Your Portfolio</strong>, pick that tab, then choose a <strong>Model</strong> and an <strong>Effort</strong> and ask a question.</li>
+    </ol>
+    <ul style={keyList}>
+      <li><strong>Replace a key</strong>: paste the new one and save. <strong>Remove</strong> deletes the saved copy and turns that tab off.</li>
+      <li><strong>Where keys are kept</strong>: only in this app&apos;s database on this computer. Each key is sent only to its own company, and the app never shows it in full again.</li>
+      <li><strong>Keep it private</strong>: treat a key like a password and never paste it into email or chat. If one leaks, delete it in that company&apos;s console and create a new one.</li>
+      <li><strong>Control spending</strong>: buying credits in advance caps what you can spend. Turn off automatic reloading in the console&apos;s billing settings if you want a hard limit.</li>
+    </ul>
+
+    <h3 style={keyHeading}>If a key does not work</h3>
+    <ul style={keyList}>
+      <li><strong>&ldquo;That does not look like an … API key&rdquo;</strong>: the text pasted is not a key, or it belongs to another company. Check the start: <code>sk-ant-</code> for Claude, <code>sk-</code> for ChatGPT, <code>xai-</code> for Grok.</li>
+      <li><strong>&ldquo;… did not accept this key&rdquo;</strong>: part of the key was cut off when copying, or it was deleted or expired. Create a new key. For Claude, make sure it is not an Admin key.</li>
+      <li><strong>&ldquo;… is scoped to the whole organization&rdquo;</strong> (Claude): create a new key scoped to one workspace.</li>
+      <li><strong>&ldquo;… has no credits left&rdquo;</strong>: add credits under Billing in that company&apos;s console.</li>
+      <li><strong>&ldquo;… not allowed to use the chosen model&rdquo; or &ldquo;does not offer the chosen model&rdquo;</strong>: pick another model on the tab, or check the key&apos;s project, workspace or model limits in the console.</li>
+      <li><strong>&ldquo;… is limiting requests&rdquo;</strong>: wait a minute and ask again. New accounts have low limits that rise with use.</li>
+      <li><strong>&ldquo;Could not reach …&rdquo;</strong>: check the internet connection, and any firewall or VPN that blocks the app.</li>
+    </ul>
   </div>
 }
 
