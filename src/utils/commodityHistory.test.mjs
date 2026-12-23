@@ -5,6 +5,7 @@ import {
   formatAsOf,
   formatCommodityChange,
   formatCommodityPrice,
+  formatDailyChange,
   formatVsBase,
 } from './commodityHistory.js'
 
@@ -22,6 +23,13 @@ test('changes read whole, with a decimal under one percent', () => {
   assert.equal(formatCommodityChange(0), '0.0%')
   assert.equal(formatCommodityChange(1234), '+1,234%')
   assert.equal(formatCommodityChange(undefined), '—')
+})
+
+test('daily changes keep two decimals', () => {
+  assert.equal(formatDailyChange(1.1364), '+1.14%')
+  assert.equal(formatDailyChange(-0.05), '−0.05%')
+  assert.equal(formatDailyChange(0), '0.00%')
+  assert.equal(formatDailyChange(null), '—')
 })
 
 test('premiums show one decimal and the base row reads "base"', () => {

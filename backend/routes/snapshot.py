@@ -66,7 +66,7 @@ def _market_snapshot_intraday_lines(symbols, force=False):
 
 @_route("/api/market-snapshot")
 def market_snapshot():
-    """Today's indexes, volatility, rates, dollar, metals, energy, Bitcoin and sectors."""
+    """Today's indexes, overseas markets, volatility, yields, dollar, credit, metals, energy, crypto and sectors."""
     import live_quote
     import market_snapshot as ms
 

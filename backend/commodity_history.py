@@ -13,7 +13,9 @@ Each row's changes come from its own history, so a futures row is never
 compared with a World Bank price for a different market (CBOT corn and US
 Gulf corn differ by a dollar a bushel). Charts show the World Bank monthly
 series; where a futures contract tracks that same benchmark (oil, gas and
-precious metals) today's futures price is its last point.
+precious metals) today's futures price is its last point. A commodity the
+World Bank doesn't price (palladium, gasoline, cattle, hogs) charts its
+futures' own monthly closes instead, about ten years of them.
 
 The parsing and assembly functions are pure so they can be tested without
 the network.
@@ -59,6 +61,17 @@ SECTIONS = [
             dict(label="Europe", wb="Natural gas, Europe"),
             dict(label="LNG (Japan)", wb="Liquefied natural gas, Japan"),
         ]),
+        # Refined products: the crack spread over crude is refiners' margin.
+        dict(id="gasoline", name="Gasoline", unit="$/gal", rows=[
+            dict(label="NYMEX RBOB futures (New York Harbor)", live="RB=F"),
+        ]),
+        dict(id="heatingoil", name="Heating oil / diesel", unit="$/gal", rows=[
+            dict(label="NYMEX ULSD futures (New York Harbor)", live="HO=F"),
+        ]),
+        dict(id="coal", name="Coal", unit="$/t", rows=[
+            dict(label="Australia (Newcastle, World Bank)", wb="Coal, Australian"),
+            dict(label="South Africa (Richards Bay, World Bank)", wb="Coal, South African"),
+        ]),
     ]),
     ("precious", "Precious metals", [
         dict(id="gold", name="Gold", unit="$/oz", chart_live=True, rows=[
@@ -72,6 +85,10 @@ SECTIONS = [
         dict(id="platinum", name="Platinum", unit="$/oz", chart_live=True, rows=[
             dict(label="CME futures (NYMEX)", live="PL=F"),
             dict(label="World Bank", wb="Platinum"),
+        ]),
+        # The World Bank doesn't price palladium, so its chart is the futures' monthly closes.
+        dict(id="palladium", name="Palladium", unit="$/oz", rows=[
+            dict(label="CME futures (NYMEX)", live="PA=F"),
         ]),
     ]),
     ("industrial", "Industrial metals", [
@@ -89,6 +106,16 @@ SECTIONS = [
         dict(id="zinc", name="Zinc", unit="$/t", rows=[
             dict(label="London (LME, World Bank)", wb="Zinc"),
         ]),
+        dict(id="lead", name="Lead", unit="$/t", rows=[
+            dict(label="London (LME, World Bank)", wb="Lead"),
+        ]),
+        dict(id="tin", name="Tin", unit="$/t", rows=[
+            dict(label="London (LME, World Bank)", wb="Tin"),
+        ]),
+        # Steel's main input, priced per dry metric ton delivered to China: a read on Chinese construction.
+        dict(id="ironore", name="Iron ore", unit="$/dmt", rows=[
+            dict(label="62% fines delivered to China (World Bank)", wb="Iron ore, cfr spot"),
+        ]),
     ]),
     ("grains", "Grains", [
         dict(id="corn", name="Corn", unit="$/bu", rows=[
@@ -104,6 +131,21 @@ SECTIONS = [
         dict(id="soybeans", name="Soybeans", unit="$/bu", rows=[
             dict(label="CBOT futures", live="ZS=F", live_scale=0.01),
             dict(label="US (World Bank)", wb="Soybeans", wb_scale=MT_PER_BU_WHEAT),
+        ]),
+    ]),
+    # Fertilizer costs feed into crop prices a season or two later.
+    ("fertilizers", "Fertilizers", [
+        dict(id="urea", name="Urea (nitrogen)", unit="$/t", rows=[
+            dict(label="Middle East (World Bank)", wb="Urea"),
+        ]),
+        dict(id="dap", name="DAP (phosphate)", unit="$/t", rows=[
+            dict(label="US Gulf (World Bank)", wb="DAP"),
+        ]),
+        dict(id="potash", name="Potash", unit="$/t", rows=[
+            dict(label="Brazil (World Bank; Vancouver before 2020)", wb="Potassium chloride"),
+        ]),
+        dict(id="phosphaterock", name="Phosphate rock", unit="$/t", rows=[
+            dict(label="North Africa (World Bank)", wb="Phosphate rock"),
         ]),
     ]),
     ("softs", "Softs", [
@@ -130,6 +172,19 @@ SECTIONS = [
     ("livestock", "Livestock", [
         dict(id="beef", name="Beef", unit="¢/lb", rows=[
             dict(label="Australia/NZ (World Bank)", wb="Beef", wb_scale=PER_KG_TO_CENTS_PER_LB),
+        ]),
+        # CME livestock futures are quoted in cents a pound, live weight.
+        dict(id="livecattle", name="Live cattle", unit="¢/lb", rows=[
+            dict(label="CME futures", live="LE=F"),
+        ]),
+        dict(id="feedercattle", name="Feeder cattle", unit="¢/lb", rows=[
+            dict(label="CME futures", live="GF=F"),
+        ]),
+        dict(id="leanhogs", name="Lean hogs", unit="¢/lb", rows=[
+            dict(label="CME futures", live="HE=F"),
+        ]),
+        dict(id="chicken", name="Chicken", unit="¢/lb", rows=[
+            dict(label="Brazil wholesale (World Bank; US before Sep 2021)", wb="Chicken", wb_scale=PER_KG_TO_CENTS_PER_LB),
         ]),
     ]),
 ]
@@ -246,16 +301,20 @@ def build_commodity(meta, wb_series, quotes, futures_history, today: date):
         if live_price is not None:
             price = live_price * live_scale
             history = {k: v * live_scale for k, v in (futures_history.get(row["live"]) or {}).items()}
-            out.update(price=round(price, 4), as_of=(quote.get("session") or today.isoformat()),
-                       changes=_changes(price, _month_key(today), history))
+            # Today's move against the contract's previous settle; the scale cancels out.
+            changes = {"1d": _pct(live_price, _num(quote.get("previous_close"))),
+                       **_changes(price, _month_key(today), history)}
+            out.update(price=round(price, 4), as_of=(quote.get("session") or today.isoformat()), changes=changes)
         elif wb_points:
             last_month, last_value = wb_points[-1]
             history = {_month_key(d): v for d, v in wb_points}
+            # A monthly average has no daily move.
             out.update(price=round(last_value, 4), as_of=last_month.strftime("%Y-%m"),
-                       changes=_changes(last_value, _month_key(last_month), history))
+                       changes={"1d": None, **_changes(last_value, _month_key(last_month), history)})
         else:
-            out.update(price=None, as_of=None, changes={key: None for key, _ in CHANGE_MONTHS})
+            out.update(price=None, as_of=None, changes={"1d": None, **{key: None for key, _ in CHANGE_MONTHS}})
         out["_wb"] = row.get("wb")
+        out["_history"] = history if live_price is not None else None
         rows.append(out)
         if chart_row is None and wb_points:
             chart_row, chart_points = row, wb_points
@@ -270,8 +329,19 @@ def build_commodity(meta, wb_series, quotes, futures_history, today: date):
         pick = own or (live_rows[0] if live_rows else None)
         if pick:
             chart_live_point = (today, pick["price"])
+    # No World Bank series (palladium, gasoline, cattle): chart the first
+    # futures row's own monthly closes, ending at today's price.
+    futures_chart = None
+    if chart_row is None:
+        futures_chart = next((r for r in rows if r["_history"]), None)
+        if futures_chart:
+            this_month = _month_key(today)
+            chart_points = [(date(y, m, 1), v) for (y, m), v in sorted(futures_chart["_history"].items())
+                            if (y, m) < this_month and _num(v) is not None]
+            chart_live_point = (today, futures_chart["price"])
     for r in rows:
         r.pop("_wb")
+        r.pop("_history")
 
     base = next((r for r in rows if r.get("price")), None)
     for r in rows:
@@ -279,7 +349,10 @@ def build_commodity(meta, wb_series, quotes, futures_history, today: date):
 
     points = [(d, v) for d, v in chart_points]
     caption = None
-    if chart_row:
+    if futures_chart and points:
+        points.append(chart_live_point)
+        caption = f"Chart: {futures_chart['label']}, monthly closes, with today's price as the last point."
+    elif chart_row:
         caption = f"Chart: {chart_row['label']}, World Bank monthly average"
         if chart_live_point and points and chart_live_point[0] > points[-1][0]:
             points.append(chart_live_point)

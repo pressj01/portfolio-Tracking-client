@@ -17,6 +17,7 @@ import {
   formatAsOf,
   formatCommodityChange,
   formatCommodityPrice,
+  formatDailyChange,
   formatVsBase,
 } from '../utils/commodityHistory'
 import './MacroHistory.css'
@@ -51,6 +52,7 @@ function CommodityCard({ commodity, frameId, cardRef }) {
             <tr>
               <th>Market</th>
               <th className="n">Price (US$)</th>
+              <th className="n" title="Change since the previous close. Futures only: World Bank prices are monthly averages.">1 day</th>
               {CHANGE_COLUMNS.map(([key, label]) => <th key={key} className="n">{label}</th>)}
               {rows.length > 1 && <th className="n">vs {shortLabel(commodity.base_label)}</th>}
             </tr>
@@ -65,6 +67,8 @@ function CommodityCard({ commodity, frameId, cardRef }) {
                   </span>
                 </td>
                 <td className="n"><b>{formatCommodityPrice(row.price)}</b> <span className="mh-dim ch-unit">{unit}</span></td>
+                <td className={`n ${changeClass(row.changes?.['1d'])}`}
+                  title={row.source === 'futures' ? undefined : 'Monthly average: no daily change'}>{formatDailyChange(row.changes?.['1d'])}</td>
                 {CHANGE_COLUMNS.map(([key]) => (
                   <td key={key} className={`n ${changeClass(row.changes?.[key])}`}>{formatCommodityChange(row.changes?.[key])}</td>
                 ))}
@@ -234,9 +238,14 @@ export default function CommodityHistory() {
             Futures prices from Yahoo: CME (COMEX, NYMEX, CBOT, Kansas City) and ICE contracts, delayed. Each row&apos;s
             changes use its own history: futures their monthly closes, World Bank prices their monthly averages. Charts
             show the World Bank series; for oil, natural gas and precious metals, whose futures track the same
-            benchmark, today&apos;s futures price is the last point. Grains are converted from dollars a metric ton to
-            dollars a bushel, and sugar, coffee, cotton and beef from dollars a kilogram to cents a pound. &quot;vs&quot;
-            compares each price with the card&apos;s first.
+            benchmark, today&apos;s futures price is the last point. Palladium, gasoline, heating oil, cattle and hogs have
+            no World Bank price, so their charts show about ten years of the futures&apos; own monthly closes, which is why
+            their 20 and 50-year averages are blank. Grains are converted from dollars a metric ton to dollars a bushel,
+            and sugar, coffee, cotton, beef and chicken from dollars a kilogram to cents a pound; cattle and hog futures
+            are quoted in cents a pound of live or lean weight. Fertilizers, coal, lead and tin are in dollars a metric
+            ton, and iron ore in dollars a dry metric ton. &quot;vs&quot; compares each price with the card&apos;s first.
+            &quot;1 day&quot; is the change since the previous close and appears only for futures rows; a World Bank
+            monthly average has no daily move.
           </p>
         </>
       )}
