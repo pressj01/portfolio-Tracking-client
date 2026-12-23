@@ -27,7 +27,7 @@ export function Overview() {
         <li><strong>Analysis</strong> — Organized into Research &amp; Compare, Screeners &amp; Signals, Income &amp; NAV Risk, Portfolio Diagnostics, and Planning &amp; Optimization. These groups cover security research, comparison tools, scanners, NAV erosion checks, income simulations, portfolio analytics, consolidation, macro regime context, portfolio testing, and rebalancing.</li>
         <li><strong>Taxes</strong> — Annual Tax Report with realized gains/losses and dividend income summaries.</li>
         <li><strong>Privacy</strong> — Click the gear next to Privacy in the header, check what to hide and click Save. Use the eye button to switch Privacy Mode on or off. Your choices stay on this device. Select both Ticker symbols and Company and fund names to hide both identifiers. Include plain numbers to cover amounts without a currency symbol. Check free-form notes before sharing. Exports, native dialogs and saved files can still contain private data.</li>
-        <li><strong>Command palette</strong> — Press Ctrl+K (⌘K on a Mac) or use Search in the top bar to jump to a page, ticker, or action, including pages you hid from the menu.</li>
+        <li><strong>Command palette</strong> — Press Ctrl+K (⌘K on a Mac) or use Search in the top bar to jump to a page, help topic, ticker, or action, including pages you hid from the menu.</li>
         <li><strong>Multi-Portfolio</strong> — Create multiple portfolios and view them individually or as an aggregate.</li>
         <li><strong>Market Data</strong> — Yahoo Finance is the default. You can optionally use your own Tiingo key for supported non-option prices, history, dividends, and splits, with Yahoo filling any gaps.</li>
       </ul>

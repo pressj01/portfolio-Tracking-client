@@ -8,6 +8,7 @@ import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import {
   PALETTE_EVENT,
   actionCatalogItems,
+  helpCatalogItems,
   isPaletteToggle,
   pageCatalogItems,
   paletteShortcutLabel,
@@ -90,14 +91,15 @@ export default function CommandPalette() {
   }, [open, pf])
 
   const pages = useMemo(() => pageCatalogItems(hiddenIds), [hiddenIds])
+  const help = useMemo(() => helpCatalogItems(), [])
   const actions = useMemo(
     () => actionCatalogItems({ isRefreshing, basisMode, profiles, aggregates }),
     [aggregates, basisMode, isRefreshing, profiles],
   )
   const tickerItems = useMemo(() => tickerCatalogItems(tickers), [tickers])
   const results = useMemo(
-    () => searchCatalog(query, { pages, actions, tickers: tickerItems }),
-    [actions, pages, query, tickerItems],
+    () => searchCatalog(query, { pages, actions, tickers: tickerItems, help }),
+    [actions, help, pages, query, tickerItems],
   )
 
   useEffect(() => {
@@ -148,8 +150,8 @@ export default function CommandPalette() {
             value={query}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={onInputKeyDown}
-            placeholder="Search pages, tickers, or actions…"
-            aria-label="Search pages, tickers, or actions"
+            placeholder="Search pages, help, tickers, or actions…"
+            aria-label="Search pages, help, tickers, or actions"
             aria-controls="command-palette-results"
           />
           <kbd>{paletteShortcutLabel()}</kbd>

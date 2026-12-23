@@ -851,11 +851,12 @@ export function CommandPaletteHelp() {
     <div>
       <h2>Command Palette</h2>
       <p style={{ marginBottom: '1rem' }}>
-        The command palette jumps to a page, ticker, or action without walking the menus.
+        The command palette jumps to a page, help topic, ticker, or action without walking the menus.
         Press <strong>Ctrl+K</strong> (⌘K on a Mac) from anywhere, or click <strong>Search</strong> in the top bar.
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '1rem' }}>
         <li><strong>Pages</strong> — every screen in the app, including ones you hid from the menu. Hidden pages are labeled Hidden.</li>
+        <li><strong>Help</strong> — every Help topic. Choosing one opens that topic. The Help page search also looks through the topic text.</li>
         <li><strong>Tickers</strong> — holdings and watchlist symbols. Choosing one opens the research sheet for that ticker over the page you are on, the same sheet as clicking a ticker on Holdings or the Dashboard: your position, NAV trend, distribution coverage and frequency, checklist score, closure risk and, for a closed-end fund, its discount, with links to the full research tools. Close it to carry on where you were.</li>
         <li><strong>Actions</strong> — refresh prices, open Import or Help, switch portfolio, or switch cost basis.</li>
       </ul>

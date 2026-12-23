@@ -1749,6 +1749,47 @@ html[data-privacy~="charts"] .js-plotly-plot :is(.hoverlayer, .modebar) {
 .help-tabs .tab-heading:first-child {
   padding-top: 0;
 }
+.help-search {
+  margin: 0 0 1rem;
+}
+.help-search input {
+  width: min(36rem, 100%);
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface, var(--white));
+  color: var(--text);
+  font-size: 0.95rem;
+}
+.help-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+}
+.help-search-results p {
+  margin: 0;
+  color: var(--text-dim-2);
+}
+.help-search-results button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--border);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.help-search-results button span,
+.help-search-results button small {
+  color: var(--text-dim-2);
+  font-size: 0.82rem;
+}
 
 /* File upload */
 .file-drop {

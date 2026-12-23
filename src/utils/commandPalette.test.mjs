@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   actionCatalogItems,
+  helpCatalogItems,
   isPaletteToggle,
   matchQuery,
   pageCatalogItems,
@@ -41,6 +42,18 @@ test('searchCatalog finds hidden pages and tickers', () => {
   assert.equal(tickerHits.filter(item => item.type === 'ticker').length, 1)
   assert.equal(tickerHits.find(item => item.type === 'ticker').action, 'research')
   assert.equal(tickerHits.find(item => item.type === 'ticker').ticker, 'SCHD')
+})
+
+test('searchCatalog finds help topics by name', () => {
+  const help = helpCatalogItems()
+  assert.ok(help.some(item => item.id === 'help:time-machine'))
+  const hits = searchCatalog('time machine', {
+    pages: pageCatalogItems([]),
+    actions: actionCatalogItems({}),
+    tickers: [],
+    help,
+  })
+  assert.ok(hits.some(item => item.id === 'help:time-machine' && item.path === '/help?topic=time-machine'))
 })
 
 test('empty query shows a short list of actions and home pages', () => {

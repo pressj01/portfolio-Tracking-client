@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { MemoryRouter, useLocation, useSearchParams } from 'react-router-dom'
+import { renderToStaticMarkup } from 'react-dom/server'
 import OrcaHelp from './OrcaHelp'
 import OptionsPositioningHelp from './OptionsPositioningHelp'
 import { NOT_FINANCIAL_ADVICE, PRIVACY_NOTE } from '../content/notFinancialAdvice'
@@ -18,6 +19,8 @@ import { DecisionJournalHelp } from './help/PortfolioTopics'
 import { SecurityResearchHelp, ETFScreenHelp, DistCompareHelp, ETFComparerHelp, EtfOverlapHelp, StockComparerHelp, StockValuationHelp } from './help/ResearchTopics'
 import { GeneralScannerHelp, BuySellHelp, SingleStrategyHelp } from './help/ScreenerTopics'
 import { AnnualTaxReportHelp, TaxLossHarvestHelp, BlendedYieldHelp } from './help/TaxesTopics'
+import { HELP_GROUPS, TOPIC_ALIASES, listHelpTopics } from './help/helpCatalog'
+import { plainTextFromHtml, searchHelpTopics } from '../utils/helpSearch'
 
 
 // Keep the in-app label tied to the same package metadata electron-builder
@@ -25,168 +28,7 @@ import { AnnualTaxReportHelp, TaxLossHarvestHelp, BlendedYieldHelp } from './hel
 // correctly versioned installer while the Help page shows an older version.
 const APP_VERSION = appPackage.version
 
-const GROUPS = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    sections: [
-      { id: 'overview', label: 'Overview' },
-      { id: 'privacy-mode', label: 'Privacy Mode' },
-    ],
-  },
-  {
-    id: 'action-center-group',
-    label: 'Action Center',
-    sections: [
-      { id: 'action-center', label: 'Action Center' },
-    ],
-  },
-  {
-    id: 'dashboard',
-    label: 'Dashboard',
-    sections: [
-      { id: 'dashboard', label: 'Dashboard' },
-    ],
-  },
-  {
-    id: 'markets',
-    label: 'Markets',
-    sections: [
-      { id: 'financial-news', label: 'Your Financial News' },
-      { id: 'market-snapshot', label: 'Market Snapshot' },
-      { id: 'macro-history', label: 'Macro History' },
-      { id: 'commodities', label: 'Commodities' },
-    ],
-  },
-  {
-    id: 'options-group',
-    label: 'Options',
-    sections: [
-      { id: 'option-dashboard', label: 'Options Dashboard' },
-      { id: 'options-positioning', label: 'Options Positioning' },
-      { id: 'options', label: 'Options' },
-      { id: 'option-trades', label: 'Option Trades' },
-      { id: 'option-assignment-calendar', label: 'Assignment Calendar' },
-      { id: 'general-option-scanner', label: 'Option Scanner' },
-      { id: 'option-probability-calculator', label: 'Probability Calculator' },
-    ],
-  },
-  {
-    id: 'admin',
-    label: 'Admin',
-    sections: [
-      { id: 'import', label: 'Import' },
-      { id: 'realized-gain-repair', label: 'Realized Gain Repair' },
-      { id: 'export', label: 'Export' },
-      { id: 'etf-provider-update', label: 'ETF Provider Update' },
-      { id: 'portfolios', label: 'Portfolios' },
-      { id: 'health-of-data', label: 'Health of Data' },
-      { id: 'menu-control', label: 'Menu Control' },
-      { id: 'command-palette', label: 'Command Palette' },
-      { id: 'settings', label: 'Settings' },
-    ],
-  },
-  {
-    id: 'portfolio',
-    label: 'Portfolio',
-    sections: [
-      { id: 'holdings', label: 'Holdings' },
-      { id: 'monthly-report', label: 'Monthly Portfolio Report' },
-      { id: 'time-machine', label: 'Portfolio Time Machine' },
-      { id: 'ask-portfolio', label: 'Ask Your Portfolio' },
-      { id: 'decision-journal', label: 'Investment Decision Journal' },
-      { id: 'reinvestment-impact', label: 'Reinvestment Impact' },
-      { id: 'categories', label: 'Categories' },
-      { id: 'holding-targets', label: 'Holding Targets' },
-      { id: 'growth', label: 'Growth' },
-      { id: 'retirement-readiness', label: 'Retirement Readiness' },
-      { id: 'cash-flow', label: 'Cash Flow & Sustainability' },
-      { id: 'cash-flow-calendar', label: 'Cash Flow Calendar' },
-      { id: 'income-stress', label: 'Income Stress Test & Cash Runway' },
-      { id: 'dividends', label: 'Dividends' },
-      { id: 'div-calendar', label: 'Div Calendar' },
-      { id: 'earnings-calendar', label: 'Earnings Calendar' },
-      { id: 'div-compare', label: 'Div Compare' },
-      { id: 'distributions', label: 'Distributions' },
-      { id: 'dividend-history', label: 'Dividend History' },
-      { id: 'dividend-ledger', label: 'Daily, Weekly & Monthly Payments' },
-      { id: 'total-return', label: 'Total Return' },
-      { id: 'gains-losses', label: 'Gains & Losses' },
-      { id: 'safe-withdrawal', label: 'Safe Withdrawal' },
-      { id: 'dividend-calculator', label: 'Dividend Calculator' },
-      { id: 'watchlist', label: 'Watchlist' },
-    ],
-  },
-  {
-    id: 'etfs',
-    label: 'Checklists',
-    sections: [
-      { id: 'stock-buying-checklist', label: 'Stock Checklist' },
-      { id: 'etf-buying-checklist-evaluator', label: 'Non Income ETF Checklist Evaluator' },
-      { id: 'option-income-etf-evaluator', label: 'Option-Income ETF Evaluator' },
-    ],
-  },
-  {
-    id: 'cefs',
-    label: "CEF's",
-    sections: [
-      { id: 'cef-buying-checklist-evaluator', label: 'CEF Checklist Evaluator' },
-    ],
-  },
-  {
-    id: 'analysis',
-    label: 'Analysis',
-    sections: [
-      { type: 'heading', label: 'Research & Compare' },
-      { id: 'security-research', label: 'Security Research' },
-      { id: 'etf-screen', label: 'Stock & ETF Analysis' },
-      { id: 'etf-comparer', label: 'ETF Comparer' },
-      { id: 'etf-overlap', label: 'ETF Overlap' },
-      { id: 'stock-comparer', label: 'Stock Comparer' },
-      { id: 'stock-valuation', label: 'Stock Valuation (DCF)' },
-      { id: 'dist-compare', label: 'Distribution Compare' },
-      { type: 'heading', label: 'Screeners & Signals' },
-      { id: 'general-scanner', label: 'General Scanner' },
-      { id: 'single-strategy', label: 'Single Strategy Scanner' },
-      { id: 'buy-sell', label: 'Technical Readings' },
-      { type: 'heading', label: 'Income & NAV Risk' },
-      { id: 'nav-erosion', label: 'NAV Erosion' },
-      { id: 'nav-screener', label: 'NAV Erosion Screener' },
-      { id: 'drip-score', label: 'DRIP vs. Cash Analyzer' },
-      { id: 'income-sim', label: 'Income Simulator' },
-      { id: 'income-growth', label: 'Income Growth' },
-      { type: 'heading', label: 'Portfolio Diagnostics' },
-      { id: 'analytics', label: 'Portfolio Analytics' },
-      { id: 'diversification', label: 'Diversification' },
-      { id: 'fund-definitions', label: 'Fund Definitions' },
-      { id: 'correlation', label: 'Correlation Matrix' },
-      { id: 'consolidation', label: 'Consolidation Analysis' },
-      { id: 'macro-dashboard', label: 'Macro Regime Dashboard' },
-      { id: 'risk-consensus', label: 'Risk Consensus' },
-      { id: 'macro-pulse', label: 'Macro Pulse' },
-      { id: 'trend-overlay', label: 'Trend Overlay' },
-      { id: 'orca', label: 'Orca' },
-      { id: 'fear-greed', label: 'Fear & Greed' },
-      { type: 'heading', label: 'Planning & Optimization' },
-      { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
-      { id: 'portfolio-builder', label: 'Portfolio Builder' },
-      { id: 'replacement-analyzer', label: 'Portfolio Replacement Analyzer' },
-      { id: 'trade-preview', label: 'How does my account change if I buy this?' },
-      { id: 'portfolio-tester', label: 'Portfolio Tester' },
-      { id: 'rebalance-wizard', label: 'Rebalance Wizard' },
-    ],
-  },
-  {
-    id: 'taxes',
-    label: 'Taxes',
-    sections: [
-      { id: 'tax-report', label: 'Annual Tax Report' },
-      { id: 'tax-loss', label: 'Tax-Loss Harvest' },
-      { id: 'blended-yield', label: 'Blended Yield Calculator' },
-    ],
-  },
-]
-
+const GROUPS = HELP_GROUPS
 const CONTENT_MAP = {
   overview: Overview,
   'privacy-mode': PrivacyModeHelp,
@@ -278,18 +120,27 @@ const CONTENT_MAP = {
   'rebalance-wizard': RebalanceWizardHelp,
 }
 
-// Retired topic ids, kept so an older /help?topic= link still opens the page
-// that replaced it instead of falling back to the Overview.
-const TOPIC_ALIASES = {
-  // Growth 2 was folded into Growth as its Dollars tab.
-  'growth-2': 'growth',
-  // The standalone option scanners were merged into the General Option Scanner.
-  ...Object.fromEntries([
-    'put-selling-scanner', 'bull-put-spread-scanner', 'covered-call-scanner', 'bear-put-spread-scanner',
-    'bear-call-spread-scanner', 'iron-condor-scanner', 'unbalanced-put-condor-scanner',
-    'unbalanced-butterfly-scanner', 'double-hedge-put-butterfly-scanner', 'road-trip-butterfly-scanner',
-    'sixty-forty-twenty-fly-scanner', 'fourteen-day-aic-scanner', 'monthly-aic-scanner',
-  ].map(id => [id, 'general-option-scanner'])),
+function topicBody(Component) {
+  if (!Component) return ''
+  try {
+    return plainTextFromHtml(renderToStaticMarkup(
+      <MemoryRouter>
+        <Component />
+      </MemoryRouter>,
+    ))
+  } catch {
+    return ''
+  }
+}
+
+let cachedHelpIndex = null
+function helpSearchIndex() {
+  if (cachedHelpIndex) return cachedHelpIndex
+  cachedHelpIndex = listHelpTopics().map(topic => ({
+    ...topic,
+    text: topicBody(CONTENT_MAP[topic.id]),
+  }))
+  return cachedHelpIndex
 }
 
 export default function Help() {
@@ -303,13 +154,30 @@ export default function Help() {
 }
 
 function HelpContents({ topic }) {
+  const [, setParams] = useSearchParams()
   const linkedGroup = GROUPS.find(group => group.sections.some(section => section.id === topic))
   const [activeGroup, setActiveGroup] = useState(linkedGroup?.id ?? 'overview')
   const [activeSection, setActiveSection] = useState(linkedGroup ? topic : 'overview')
+  const [query, setQuery] = useState('')
+  const searching = query.trim().length > 0
+  const results = useMemo(
+    () => searching ? searchHelpTopics(query, helpSearchIndex()) : [],
+    [query, searching],
+  )
 
   const firstContentSection = (group) => group.sections.find(section => section.type !== 'heading')
 
+  const openTopic = (id) => {
+    const group = GROUPS.find(item => item.sections.some(section => section.id === id))
+    if (!group) return
+    setActiveGroup(group.id)
+    setActiveSection(id)
+    setQuery('')
+    setParams({ topic: id })
+  }
+
   const handleGroupClick = (group) => {
+    setQuery('')
     setActiveGroup(group.id)
     setActiveSection(firstContentSection(group)?.id)
   }
@@ -326,6 +194,33 @@ function HelpContents({ topic }) {
       <div className="nfa-page" role="note">
         <p style={{ margin: '0 0 0.45rem' }}>{NOT_FINANCIAL_ADVICE}</p>
         <p style={{ margin: 0 }}>{PRIVACY_NOTE}</p>
+      </div>
+
+      <div className="help-search">
+        <input
+          type="search"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          placeholder="Search all help topics"
+          aria-label="Search all help topics"
+        />
+        {searching && (
+          <div className="help-search-results" role="listbox" aria-label="Help search results">
+            {results.length === 0 && <p>No help topics match that search.</p>}
+            {results.map(result => (
+              <button
+                key={result.id}
+                type="button"
+                role="option"
+                onClick={() => openTopic(result.id)}
+              >
+                <strong>{result.label}</strong>
+                <span>{result.group}</span>
+                {result.snippet && <small>{result.snippet}</small>}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Group selector */}
