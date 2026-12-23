@@ -656,6 +656,12 @@ _PROFILE_DELETE_INDIRECT_TARGETS = (
     ("aggregate_config", "member_profile_id = ?"),
     ("action_center_completions", "scope_key = 'profile:' || CAST(? AS TEXT)"),
     ("portfolio_guardrails", "scope_key = 'profile:' || CAST(? AS TEXT)"),
+    (
+        "assistant_messages",
+        "conversation_id IN (SELECT id FROM assistant_conversations "
+        "WHERE scope_key = 'profile:' || CAST(? AS TEXT))",
+    ),
+    ("assistant_conversations", "scope_key = 'profile:' || CAST(? AS TEXT)"),
     ("income_forecasts", "instr(',' || account_ids || ',', ',' || CAST(? AS TEXT) || ',') > 0"),
 )
 
@@ -1039,6 +1045,9 @@ def delete_aggregate(agg_id):
         conn.execute("DELETE FROM investment_decisions WHERE scope_type='aggregate' AND scope_id=?", (agg_id,))
         conn.execute("DELETE FROM aggregates WHERE id = ?", (agg_id,))
         conn.execute("DELETE FROM portfolio_guardrails WHERE scope_key = ?", (f"aggregate:{agg_id}",))
+        conn.execute("DELETE FROM assistant_messages WHERE conversation_id IN "
+                     "(SELECT id FROM assistant_conversations WHERE scope_key = ?)", (f"aggregate:{agg_id}",))
+        conn.execute("DELETE FROM assistant_conversations WHERE scope_key = ?", (f"aggregate:{agg_id}",))
         # ON DELETE CASCADE removes aggregate_config rows; ensure FKs enforced
         conn.execute("DELETE FROM aggregate_config WHERE aggregate_id = ?", (agg_id,))
         conn.commit()

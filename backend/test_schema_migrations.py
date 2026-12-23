@@ -103,6 +103,24 @@ class ShippedMigrationTests(_DbCase):
         self.assertEqual(_cols(self.conn, "distribution_health_log"),
                          {"ticker", "observed_on", "status", "reasons"})
 
+    def test_assistant_conversations_survive_restart(self):
+        database.ensure_tables_exist(self.conn)
+        self.assertEqual(_cols(self.conn, "assistant_conversations"),
+                         {"id", "scope_key", "provider", "title", "created_at", "updated_at"})
+        self.assertEqual(_cols(self.conn, "assistant_messages"),
+                         {"id", "conversation_id", "role", "content", "model", "effort", "created_at"})
+        self.conn.execute("""INSERT INTO assistant_conversations (scope_key, provider, title, created_at, updated_at)
+                             VALUES ('profile:1', 'anthropic', 'Q?', 't', 't')""")
+        self.conn.execute("""INSERT INTO assistant_messages (conversation_id, role, content, created_at)
+                             VALUES (1, 'user', 'Q?', 't')""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("""INSERT INTO assistant_messages (conversation_id, role, content, created_at)
+                                 VALUES (1, 'system', 'x', 't')""")
+        self.conn.commit()
+        database.ensure_tables_exist(self.conn)
+        self.assertEqual(self.conn.execute("SELECT title FROM assistant_conversations").fetchall(), [("Q?",)])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM assistant_messages").fetchone()[0], 1)
+
     def test_regime_predictions_default_to_live(self):
         database.ensure_tables_exist(self.conn)
         self.conn.execute(

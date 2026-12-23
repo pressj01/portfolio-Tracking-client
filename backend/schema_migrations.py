@@ -252,6 +252,37 @@ def _broker_cusip_symbols(conn):
     """)
 
 
+def _assistant_conversations(conn):
+    """Version 15: Ask Your Portfolio conversations, saved per profile or
+    aggregate (scope_key 'profile:N' / 'aggregate:N', as the Action Center
+    uses) so past ones can be reopened, continued and deleted
+    (assistant_history). Only the questions and answers are kept: never an
+    API key."""
+    conn.execute("""
+        CREATE TABLE assistant_conversations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope_key TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            title TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("CREATE INDEX assistant_conversation_scope ON assistant_conversations(scope_key, updated_at)")
+    conn.execute("""
+        CREATE TABLE assistant_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id INTEGER NOT NULL REFERENCES assistant_conversations(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+            content TEXT NOT NULL,
+            model TEXT,
+            effort TEXT,
+            created_at TEXT NOT NULL
+        )
+    """)
+    conn.execute("CREATE INDEX assistant_message_conversation ON assistant_messages(conversation_id, id)")
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -267,6 +298,7 @@ MIGRATIONS = [
     Migration(12, "broker_accounts", _broker_accounts),
     Migration(13, "renamed_ticker_duplicates", _renamed_ticker_duplicates),
     Migration(14, "broker_cusip_symbols", _broker_cusip_symbols),
+    Migration(15, "assistant_conversations", _assistant_conversations),
 ]
 
 
