@@ -25,6 +25,14 @@ export function formatCommodityChange(value) {
   return `${sign}${abs < 1 ? abs.toFixed(1) : Math.round(abs).toLocaleString('en-US')}%`
 }
 
+// Today's move keeps two decimals, like Market Snapshot ("+1.14%", "−0.05%").
+export function formatDailyChange(value) {
+  if (value == null || !Number.isFinite(Number(value))) return '—'
+  const v = Number(value)
+  const sign = v > 0 ? '+' : v < 0 ? '−' : ''
+  return `${sign}${Math.abs(v).toFixed(2)}%`
+}
+
 // Premium or discount to the card's first price ("+21.6%", "−0.6%"); the base itself reads "base".
 export function formatVsBase(value, isBase) {
   if (isBase) return 'base'

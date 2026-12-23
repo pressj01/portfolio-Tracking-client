@@ -27,7 +27,7 @@ export function CommoditiesHelp() {
   return (
     <div>
       <h2>Commodities</h2>
-      <p>Open <Link to="/commodities">Markets → Commodities</Link> and expand a category or use the commodity shortcuts to jump to a chart. Each card shows prices by market with dates, changes over several periods, and a long-term chart.</p>
+      <p>Open <Link to="/commodities">Markets → Commodities</Link> and expand a category or use the commodity shortcuts to jump to a chart. Each card shows prices by market with dates, today&apos;s change for futures, changes over 6 months to 10 years, and a long-term chart.</p>
       <HelpScreenshot src="./help-screenshots/markets/commodities.png" alt="Crude oil card comparing WTI, Brent, and Dubai prices above the history chart" caption="Sample oil prices across futures markets and the World Bank monthly series." />
       <p>The sections are Energy (oil, natural gas, gasoline, heating oil and coal), Precious metals, Industrial metals (including iron ore), Grains, Fertilizers (urea, DAP, potash and phosphate rock), Softs and Livestock (beef, cattle, hogs and chicken).</p>
       <p>Futures prices are delayed. World Bank Pink Sheet prices are monthly averages. Palladium, gasoline, heating oil, cattle and hogs have no World Bank price, so their charts show about ten years of monthly futures closes. Read the date beside each market to see what the row represents. The <strong>vs</strong> column compares prices with the first priced market on the card. Choose a chart time frame to change the view.</p>

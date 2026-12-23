@@ -79,13 +79,15 @@ def test_world_bank_rows_convert_units_and_use_their_own_history():
 def test_futures_rows_use_their_own_monthly_closes_and_scale_cents():
     corn = next(c for _, _, items in ch.SECTIONS for c in items if c["id"] == "corn")
     maize = _monthly(2020, (2026, 11), lambda y, m: 200.0)
-    quotes = {"ZC=F": {"price": 445.0, "session": "2026-12-12"}}
+    quotes = {"ZC=F": {"price": 445.0, "previous_close": 440.0, "session": "2026-12-12"}}
     history = {"ZC=F": {(2025, 12): 400.0, (2026, 6): 445.0, (2021, 12): 500.0}}
     card = ch.build_commodity(corn, {"Maize": maize}, quotes, history, today=date(2026, 12, 14))
 
     futures, gulf = card["rows"]
     assert futures["price"] == 4.45 and futures["as_of"] == "2026-12-12"
-    assert futures["changes"] == {"6m": 0.0, "1y": 11.25, "5y": -11.0, "10y": None}
+    assert futures["changes"] == {"1d": 1.14, "6m": 0.0, "1y": 11.25, "5y": -11.0, "10y": None}
+    # The World Bank row is a monthly average, so it has no daily move.
+    assert gulf["changes"]["1d"] is None
     # Futures are the base; the Gulf price is compared with them.
     assert card["base_label"] == "CBOT futures"
     assert gulf["vs_base"] == round((200 * ch.MT_PER_BU_CORN / 4.45 - 1) * 100, 2)

@@ -301,15 +301,18 @@ def build_commodity(meta, wb_series, quotes, futures_history, today: date):
         if live_price is not None:
             price = live_price * live_scale
             history = {k: v * live_scale for k, v in (futures_history.get(row["live"]) or {}).items()}
-            out.update(price=round(price, 4), as_of=(quote.get("session") or today.isoformat()),
-                       changes=_changes(price, _month_key(today), history))
+            # Today's move against the contract's previous settle; the scale cancels out.
+            changes = {"1d": _pct(live_price, _num(quote.get("previous_close"))),
+                       **_changes(price, _month_key(today), history)}
+            out.update(price=round(price, 4), as_of=(quote.get("session") or today.isoformat()), changes=changes)
         elif wb_points:
             last_month, last_value = wb_points[-1]
             history = {_month_key(d): v for d, v in wb_points}
+            # A monthly average has no daily move.
             out.update(price=round(last_value, 4), as_of=last_month.strftime("%Y-%m"),
-                       changes=_changes(last_value, _month_key(last_month), history))
+                       changes={"1d": None, **_changes(last_value, _month_key(last_month), history)})
         else:
-            out.update(price=None, as_of=None, changes={key: None for key, _ in CHANGE_MONTHS})
+            out.update(price=None, as_of=None, changes={"1d": None, **{key: None for key, _ in CHANGE_MONTHS}})
         out["_wb"] = row.get("wb")
         out["_history"] = history if live_price is not None else None
         rows.append(out)
