@@ -1,4 +1,5 @@
 import { MENU_LINKS } from '../navigation/menuConfig.js'
+import { listHelpTopics } from '../pages/help/helpCatalog.js'
 
 export const PALETTE_EVENT = 'open-command-palette'
 
@@ -58,6 +59,17 @@ export function matchQuery(query, texts) {
     if (idx === 0 || hay[idx - 1] === '\n') score += 10
   }
   return { matched: true, score }
+}
+
+export function helpCatalogItems() {
+  return listHelpTopics().map(topic => ({
+    id: `help:${topic.id}`,
+    type: 'help',
+    label: topic.label,
+    hint: `Help · ${topic.group}`,
+    path: `/help?topic=${encodeURIComponent(topic.id)}`,
+    keywords: [topic.group, topic.id.replace(/-/g, ' '), 'help', 'docs'],
+  }))
 }
 
 export function pageCatalogItems(hiddenIds = []) {
@@ -198,7 +210,7 @@ const EMPTY_PAGE_IDS = new Set([
   'page:menu-control',
 ])
 
-export function searchCatalog(query, { pages = [], actions = [], tickers = [] } = {}) {
+export function searchCatalog(query, { pages = [], actions = [], tickers = [], help = [] } = {}) {
   const q = String(query || '').trim()
   const scored = []
   const consider = (item, boost) => {
@@ -215,6 +227,7 @@ export function searchCatalog(query, { pages = [], actions = [], tickers = [] } 
 
   actions.forEach(item => consider(item, 6))
   pages.forEach(item => consider(item, item.hidden ? 2 : 8))
+  help.forEach(item => consider(item, 5))
   tickers.forEach(item => consider(item, /^[A-Z0-9.-]{1,8}$/i.test(q) ? 14 : 4))
 
   scored.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label))
