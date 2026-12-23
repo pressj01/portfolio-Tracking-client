@@ -1,8 +1,9 @@
 """Market Snapshot: today's market at a glance.
 
 One payload for the page opened from the Dashboard: the major indexes, the
-S&P 500, Nasdaq 100 and Russell 2000 futures, volatility, rates, the dollar, metals, energy, Bitcoin and the 11 S&P sector
-funds, each with its live price, today's change against the previous close,
+S&P 500, Nasdaq 100 and Russell 2000 futures, five overseas indexes,
+volatility, four Treasury yields, the dollar, bond and credit funds, metals,
+oil, natural gas, Bitcoin, Ethereum and the 11 S&P sector funds, each with its live price, today's change against the previous close,
 the day's range and a 5-minute intraday line.
 
 Quotes come from the batched Yahoo live-quote call (``live_quote``); the
@@ -30,17 +31,40 @@ GROUPS = [
         ("NQ=F", "Nasdaq 100 futures", "future"),
         ("RTY=F", "Russell 2000 futures", "future"),
     ]),
+    # Overseas markets trade while New York sleeps: Asia closes before the US
+    # open, Europe overlaps the US morning.
+    ("global", "Global markets", [
+        ("^N225", "Japan (Nikkei 225)", "index"),
+        ("^HSI", "Hong Kong (Hang Seng)", "index"),
+        ("^STOXX50E", "Europe (Euro Stoxx 50)", "index"),
+        ("^GDAXI", "Germany (DAX)", "index"),
+        ("^FTSE", "UK (FTSE 100)", "index"),
+    ]),
+    # Four points on the Treasury curve, short to long.
     ("volatility_rates", "Volatility, rates & dollar", [
         ("^VIX", "VIX (volatility)", "index"),
+        ("^IRX", "13-week Treasury yield", "yield"),
+        ("^FVX", "5-year Treasury yield", "yield"),
         ("^TNX", "10-year Treasury yield", "yield"),
+        ("^TYX", "30-year Treasury yield", "yield"),
         ("DX-Y.NYB", "US dollar index", "index"),
+    ]),
+    # Same-day read on risk appetite: long Treasuries, then investment-grade
+    # and high-yield corporate bonds.
+    ("bonds_credit", "Bonds & credit", [
+        ("TLT", "Long Treasuries (TLT)", "etf"),
+        ("LQD", "Investment-grade bonds (LQD)", "etf"),
+        ("HYG", "High-yield bonds (HYG)", "etf"),
     ]),
     ("commodities", "Metals, energy & crypto", [
         ("GC=F", "Gold (futures)", "future"),
         ("SI=F", "Silver (futures)", "future"),
         ("HG=F", "Copper (futures)", "future"),
-        ("CL=F", "Crude oil (futures)", "future"),
+        ("CL=F", "Crude oil, WTI", "future"),
+        ("BZ=F", "Crude oil, Brent", "future"),
+        ("NG=F", "Natural gas", "future"),
         ("BTC-USD", "Bitcoin", "crypto"),
+        ("ETH-USD", "Ethereum", "crypto"),
     ]),
     ("sectors", "S&P 500 sectors", [
         ("XLK", "Technology", "etf"),
