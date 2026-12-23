@@ -931,6 +931,7 @@ export default function Categories() {
   const [constraintsSeeded, setConstraintsSeeded] = useState(false)
   const [incomeFloorTouched, setIncomeFloorTouched] = useState(false)
   const [showCopyModal, setShowCopyModal] = useState(false)
+  const [syncingFromAccounts, setSyncingFromAccounts] = useState(false)
   // A new category sorts to the bottom, well below the fold on this page, so
   // creating one changed nothing on screen and read as "nothing happened yet".
   const [pendingFocusName, setPendingFocusName] = useState(null)
@@ -1290,6 +1291,54 @@ export default function Categories() {
     setShowCopyModal(false)
     setError(null)
     await dialog.alert(message)
+  }
+
+  // Owner only: bring Owner's categories, sub-categories, targets and holding
+  // assignments in line with its included accounts. A dry run first, so the
+  // confirmation says exactly what will change.
+  const handleSyncFromAccounts = async () => {
+    const sync = async (dryRun) => (await mutate('/api/categories/sync-from-accounts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dry_run: dryRun }),
+    })).json()
+    setError(null)
+    setSyncingFromAccounts(true)
+    try {
+      const preview = await sync(true)
+      const changes = preview.categories_created + preview.subcategories_created
+        + preview.targets_updated + preview.assignments_changed
+      if (!changes) {
+        await dialog.alert(preview.message)
+        return
+      }
+      const lines = [
+        preview.message,
+        '',
+        `Accounts: ${preview.accounts.join(', ')}.`,
+        'Targets become the value-weighted average of the accounts\' targets. Each holding goes where the account holding the most of it put it.',
+        'Nothing in Owner is deleted, and Owner categories no account uses keep their own targets.',
+      ]
+      const conflicts = preview.conflicts || []
+      if (conflicts.length) {
+        lines.push('', `Accounts disagree on ${conflicts.length} holding${conflicts.length === 1 ? '' : 's'}:`)
+        conflicts.slice(0, 8).forEach(c => {
+          lines.push(`• ${c.ticker} → ${c.chosen} (from ${c.from_account}); also ${c.others.join(', ')}`)
+        })
+        if (conflicts.length > 8) lines.push(`• …and ${conflicts.length - 8} more`)
+      }
+      const go = await dialog.choose(lines.join('\n'), [
+        { label: 'Cancel', value: false },
+        { label: 'Sync Owner', value: true, primary: true },
+      ])
+      if (!go) return
+      const result = await sync(false)
+      await reload({ refreshMarketData: false })
+      await dialog.alert(result.message)
+    } catch (e) {
+      setError(e.message || 'Could not sync categories from the accounts.')
+    } finally {
+      setSyncingFromAccounts(false)
+    }
   }
 
   const handleDeleteSub = async (cat, node) => {
@@ -1880,6 +1929,16 @@ export default function Categories() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <h1>Categories</h1>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
+          {isOwnerProfile && data.owner_target_reference?.profiles?.length > 0 && (
+            <button
+              className="btn btn-secondary"
+              onClick={handleSyncFromAccounts}
+              disabled={syncingFromAccounts}
+              title="Add the categories and sub-categories your included accounts use, set Owner's targets from theirs, and assign holdings the way they do. Shows what will change first."
+            >
+              {syncingFromAccounts ? 'Syncing…' : 'Sync from Accounts…'}
+            </button>
+          )}
           {hasOtherAccounts && data.categories.length > 0 && (
             <button className="btn btn-secondary" onClick={() => setShowCopyModal(true)} title="Copy these categories into other accounts. Holdings are not assigned.">
               Copy to Accounts…

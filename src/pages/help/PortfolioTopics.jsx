@@ -1183,6 +1183,23 @@ export function CategoriesHelp() {
         <li><strong>Unclassified holdings</strong> — if a category has sub-categories, any ticker that belongs to the parent but not to a sub-category appears under <strong>Not in a sub-category</strong>. Likewise, a sub-category with sub-categories inside it lists the holdings sitting in it directly under <strong>Directly in …</strong>. Use the dropdown beside the ticker to place it at any level.</li>
       </ul>
 
+      {/* ── Sync from Accounts (Owner) ────────────────────────── */}
+      <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Sync from Accounts (Owner only)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Each account keeps its own categories. On the Owner portfolio, <strong>Sync from Accounts…</strong> brings
+        Owner&apos;s categories in line with the accounts included in Owner. It first shows what will change, including
+        any holdings the accounts disagree on, and saves nothing until you click <strong>Sync Owner</strong>.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
+        <li><strong>Categories and sub-categories</strong> — any the accounts use that Owner lacks are added, nested the same way. Names match without regard to capitals, so <em>Metals</em> and <em>metals</em> are one category.</li>
+        <li><strong>Targets</strong> — a category&apos;s Owner target becomes the value-weighted average of the accounts&apos; targets, the same figure as the <strong>Weighted Owner Guide</strong> column in Subaccount Target Reference. An account without that category counts as 0%. A sub-category&apos;s target is the share of the accounts&apos; money aimed at its parent that they aim at it.</li>
+        <li><strong>Holdings</strong> — each holding goes into the category and sub-category used by the account that holds the most of it.</li>
+        <li><strong>Nothing is deleted.</strong> Owner categories no account uses keep their own targets and holdings, and holdings no account has assigned stay where they are.</li>
+      </ul>
+      <p style={{ marginBottom: '1rem' }}>
+        Run it again after you change categories in an account. When nothing differs, it says Owner already matches.
+      </p>
+
       {/* ── Ordering ──────────────────────────────────────────── */}
       <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Ordering Categories and Sub-categories</h3>
       <p style={{ marginBottom: '0.75rem' }}>
