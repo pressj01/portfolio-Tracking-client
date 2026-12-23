@@ -7,7 +7,9 @@ import pytest
 
 import assistant_history as history
 from routes import profiles
-from test_portfolio_assistant import KEY, FakeClient, client, save_key, sent_request  # noqa: F401
+import portfolio_assistant as pa
+from test_portfolio_assistant import (  # noqa: F401
+    KEY, OPENAI_KEY, XAI_KEY, FakeClient, client, http, save_key, sent_request)
 
 
 @pytest.fixture(autouse=True)
@@ -174,3 +176,81 @@ def test_deleting_a_portfolio_deletes_its_conversations(client):
         assert [r[0] for r in conn.execute("SELECT id FROM assistant_conversations")] == [kept]
     finally:
         conn.close()
+
+
+def test_reopened_conversation_continues_with_follow_ups(client):
+    """Bring a saved conversation back up and keep asking about the same topic."""
+    save_key(client)
+    topic = ask(client, "Which holdings pay me the most income?").get_json()["conversation_id"]
+    ask(client, "Something unrelated?")
+    opened = client.get(f"/api/assistant/conversations/{topic}?profile_id=2").get_json()
+    # The page sends no history of its own: the saved turns are the context.
+    for n in range(1, 3):
+        data = ask(client, f"Follow-up {n}?", conversation_id=topic, model=opened["conversation"]["model"],
+                   effort=opened["conversation"]["effort"]).get_json()
+        assert data["conversation_id"] == topic and data["saved"] is True
+    _kind, sent = sent_request()
+    assert [m["content"] for m in sent["messages"]] == [
+        "Which holdings pay me the most income?", "TEST is your largest holding.",
+        "Follow-up 1?", "TEST is your largest holding.", "Follow-up 2?"]
+    assert sent["model"] == "claude-sonnet-5-6" and sent["output_config"] == {"effort": "medium"}
+    after = client.get(f"/api/assistant/conversations/{topic}?profile_id=2").get_json()
+    assert [m["content"] for m in after["messages"] if m["role"] == "user"] == [
+        "Which holdings pay me the most income?", "Follow-up 1?", "Follow-up 2?"]
+    assert listed(client)[0]["id"] == topic and listed(client)[0]["message_count"] == 6
+
+
+def test_a_long_conversation_sends_only_its_latest_turns(client):
+    save_key(client)
+    conn = client.connect()
+    try:
+        cid = None
+        for n in range(15):  # 30 saved messages, more than the 20 sent
+            cid = history.save_exchange(conn, "profile:2", "anthropic", cid, f"Q{n}?", f"A{n}.",
+                                        "claude-sonnet-5-6", "medium")
+    finally:
+        conn.close()
+    ask(client, "Latest?", conversation_id=cid)
+    _kind, sent = sent_request()
+    contents = [m["content"] for m in sent["messages"]]
+    assert len(contents) == pa.MAX_HISTORY_MESSAGES + 1
+    assert contents[0] == "Q5?" and sent["messages"][0]["role"] == "user"
+    assert contents[-3:] == ["Q14?", "A14.", "Latest?"]
+    assert listed(client)[0]["message_count"] == 32  # everything stays saved
+
+
+def test_continuing_after_the_key_is_removed_needs_the_key_again(client):
+    save_key(client)
+    cid = ask(client, "Saved before the key was removed?").get_json()["conversation_id"]
+    client.post("/api/assistant/provider", json={"clear_key": True})
+    refused = ask(client, "One more?", conversation_id=cid)
+    assert refused.status_code == 400 and refused.get_json()["needs_key"] is True
+    # Still readable, and nothing was added to it.
+    opened = client.get(f"/api/assistant/conversations/{cid}?profile_id=2").get_json()
+    assert len(opened["messages"]) == 2
+    save_key(client)
+    assert ask(client, "One more?", conversation_id=cid).get_json()["conversation_id"] == cid
+    assert listed(client)[0]["message_count"] == 4
+
+
+@pytest.mark.parametrize("provider_id, key, model", [
+    ("openai", OPENAI_KEY, "gpt-6.2-sol"),
+    ("xai", XAI_KEY, "grok-4.7"),
+])
+def test_chatgpt_and_grok_conversations_continue_too(client, http, provider_id, key, model):
+    client.post("/api/assistant/provider", json={"provider": provider_id, "api_key": key})
+    first = ask(client, "Which pays most?", provider=provider_id, model=model, effort="low").get_json()
+    cid = first["conversation_id"]
+    item = listed(client)[0]
+    assert item["provider"] == provider_id and item["model"] == model and item["effort"] == "low"
+    ask(client, "And after that?", provider=provider_id, model=model, effort="low", conversation_id=cid)
+    _, _url, _headers, sent = http.calls[-1]
+    assert sent["input"][1:] == [
+        {"role": "user", "content": "Which pays most?"},
+        {"role": "assistant", "content": "TEST pays the most."},
+        {"role": "user", "content": "And after that?"},
+    ]
+    assert listed(client)[0]["message_count"] == 4
+    # Another tab can't pick it up: asking Claude with this id starts a new conversation.
+    save_key(client)
+    assert ask(client, "On Claude?", conversation_id=cid).get_json()["conversation_id"] != cid

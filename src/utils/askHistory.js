@@ -76,3 +76,11 @@ export function messagesFromSaved(saved) {
     ...(m.role === 'assistant' ? { model: m.model || '', effort: m.effort || '' } : {}),
   }))
 }
+
+/** The model and effort that last answered a saved conversation, to continue with by
+ * default; null when no answer names one. The page falls back to the tab's own
+ * default when that model or level is no longer offered. */
+export function choiceFromSaved(saved) {
+  const last = [...(saved || [])].reverse().find(m => m.role === 'assistant' && m.model)
+  return last ? { model: last.model, effort: last.effort || '' } : null
+}

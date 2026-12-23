@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useDialog } from '../components/DialogProvider'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import {
-  conversationMeta, deleteConfirmMessage, filterConversations, formatWhen, messagesFromSaved,
+  choiceFromSaved, conversationMeta, deleteConfirmMessage, filterConversations, formatWhen, messagesFromSaved,
   pruneSelection, sortConversations, toggleSelection,
 } from '../utils/askHistory'
 import { parseBlocks, parseInline } from '../utils/simpleMarkdown'
@@ -126,7 +126,10 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
     setQuestion('')
     setMessages([])
     onChange(id ?? null)
-    if (id == null) return
+    if (id == null) {
+      setChoice(readJSON(choiceStorage(tab.id), {}))  // a new conversation uses the tab's own default
+      return
+    }
     setOpening(true)
     pf(`/api/assistant/conversations/${id}`)
       .then(async r => {
@@ -134,7 +137,15 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
         if (!r.ok) throw new Error(data.error || 'The conversation could not be opened.')
         return data
       })
-      .then(data => { if (token === openToken.current) setMessages(messagesFromSaved(data.messages)) })
+      .then(data => {
+        if (token !== openToken.current) return
+        const saved = messagesFromSaved(data.messages)
+        setMessages(saved)
+        // Continue on the model and effort that last answered it (not saved as
+        // this tab's default); one no longer offered falls back to the default.
+        const used = choiceFromSaved(saved)
+        if (used) setChoice(used)
+      })
       .catch(e => { if (token === openToken.current) { onChange(null); setError(e.message) } })
       .finally(() => { if (token === openToken.current) setOpening(false) })
   }
@@ -227,6 +238,7 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
     return <>
       {messages.length > 0 && thread}
       {error && <p role="alert" className="ap-error">{error}</p>}
+      {messages.length > 0 && <p role="note" className="ap-note">This conversation is saved. To ask follow-up questions in it, add a {tab.company} API key under <Link to="/settings">Settings → Ask Your Portfolio ({tab.name})</Link>; it then continues here, on {tab.name}.</p>}
       {setup}
     </>
   }
@@ -414,7 +426,18 @@ function AskPortfolioPage() {
     .catch(() => setLoadError('Could not load your saved conversations. If the app was just restarted, try again in a moment.')),
   [pf])
 
-  useEffect(() => { refresh() }, [refresh])
+  // Loaded on opening and again when the window regains focus, so a
+  // conversation saved in another window (Split View) shows up too.
+  useEffect(() => {
+    refresh()
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [refresh])
 
   // Short model names for the list ("Sonnet 5.6"), from each provider's model list.
   useEffect(() => {

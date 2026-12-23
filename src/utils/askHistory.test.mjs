@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  conversationMeta, deleteConfirmMessage, filterConversations, formatWhen, messagesFromSaved,
+  choiceFromSaved, conversationMeta, deleteConfirmMessage, filterConversations, formatWhen, messagesFromSaved,
   pruneSelection, sortConversations, toggleSelection,
 } from './askHistory.js'
 
@@ -74,4 +74,17 @@ test('saved messages keep the model and effort of each answer', () => {
     { role: 'assistant', content: 'B.', model: '', effort: '' },
   ])
   assert.deepEqual(messagesFromSaved(undefined), [])
+})
+
+test('a reopened conversation continues on the model and effort that last answered it', () => {
+  assert.deepEqual(choiceFromSaved([
+    { role: 'user', content: 'Q?' },
+    { role: 'assistant', content: 'A.', model: 'claude-opus-5-6', effort: 'high' },
+    { role: 'user', content: 'Follow-up?' },
+    { role: 'assistant', content: 'B.', model: 'claude-sonnet-5-6', effort: 'low' },
+  ]), { model: 'claude-sonnet-5-6', effort: 'low' })
+  assert.deepEqual(choiceFromSaved([{ role: 'assistant', content: 'A.', model: 'grok-4.7' }]),
+    { model: 'grok-4.7', effort: '' })
+  assert.equal(choiceFromSaved([{ role: 'user', content: 'Q?' }, { role: 'assistant', content: 'A.', model: '' }]), null)
+  assert.equal(choiceFromSaved(undefined), null)
 })
