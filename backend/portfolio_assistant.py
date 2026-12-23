@@ -1,22 +1,91 @@
-"""Ask Your Portfolio: plain-English questions answered by Claude.
+"""Ask Your Portfolio: plain-English questions answered by Claude, ChatGPT or Grok.
 
-The user enters their own Anthropic API key in Settings; it is stored only in
-this installation's settings table and sent only to Anthropic. Each question is
-one Messages API call carrying a compact summary of the selected portfolio
-(holdings, values, income, yields, categories) and the conversation so far.
-Nothing is sent until the user asks a question.
+The user enters their own API key for each provider in Settings (Anthropic,
+OpenAI, xAI); each key is stored only in this installation's settings table and
+sent only to its own provider. Each question is one request, on the model and
+effort level the user picked from that provider's list in PROVIDERS, carrying a
+compact summary of the selected portfolio (holdings, values, income, yields,
+categories) and the conversation so far. Nothing is sent until the user asks.
 
-The anthropic package is imported when a question is asked, so an install
-without it still runs; the page then says what is missing.
+Claude is called with the anthropic package (a streamed Messages API call),
+imported when a question is asked, so an install without it still runs; the
+page then says what is missing. OpenAI and xAI are called through their
+Responses API with requests, which the backend already depends on.
 """
 
 import hashlib
 from datetime import date
 
+import requests
+
 KEY_SETTING = "anthropic_api_key"
 KEY_URL = "https://platform.claude.com/keys/api-keys"
 TERMS_URL = "https://www.anthropic.com/legal/commercial-terms"
-MODEL = "claude-opus-5-5"
+# The models and effort levels the page offers, in the order it lists them.
+# Only these are sent: an edited request cannot run another model on the key.
+# All four accept all five effort levels (platform.claude.com, Effort).
+MODELS = {
+    "claude-haiku-5-5": "Haiku 5.5 (fastest)",
+    "claude-sonnet-5-6": "Sonnet 5.6 (balanced)",
+    "claude-opus-5-6": "Opus 5.6 (deeper analysis)",
+    "claude-fable-5-2": "Fable 5.2 (hardest questions)",
+}
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+DEFAULT_MODEL = "claude-sonnet-5-6"
+DEFAULT_EFFORT = "medium"
+# Server-side fallback (retry a policy decline on another model) is offered
+# for these models only; Haiku 5.5 is not among its supported models.
+FALLBACK_MODELS = {"claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2"}
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Thinking counts toward max_tokens, so leave room for it at high effort. It is
+# a ceiling, not a target; a limit this large needs a streamed request.
+MAX_TOKENS = 64000
+
+# Every provider the page offers, keyed by the id the page sends. Each model
+# lists the effort levels its provider documents for it (checked December
+# 2026); only these are ever sent, so an edited request cannot run another
+# model or an unsupported level on the user's key.
+OPENAI_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+GROK_EFFORTS = ["low", "medium", "high", "xhigh"]
+PROVIDERS = {
+    "anthropic": {
+        "name": "Claude", "company": "Anthropic", "key_setting": KEY_SETTING,
+        "key_prefix": "sk-ant-", "key_url": KEY_URL, "terms_url": TERMS_URL,
+        "default_model": DEFAULT_MODEL,
+        "models": {m: {"label": label, "efforts": EFFORTS, "default_effort": DEFAULT_EFFORT}
+                   for m, label in MODELS.items()},
+    },
+    "openai": {
+        "name": "ChatGPT", "company": "OpenAI", "key_setting": "openai_api_key",
+        "key_prefix": "sk-", "base_url": "https://api.openai.com/v1",
+        "key_url": "https://platform.openai.com/api-keys",
+        "terms_url": "https://openai.com/policies/services-agreement",
+        "default_model": "gpt-6.2-sol",
+        # developers.openai.com/api/docs/models: Astra and Sol take low to max;
+        # Terra and Luna also take none (no reasoning).
+        "models": {
+            "gpt-6-luna": {"label": "GPT-6 Luna (fastest)", "efforts": ["none"] + OPENAI_EFFORTS, "default_effort": "medium"},
+            "gpt-6.1-terra": {"label": "GPT-6.1 Terra (fast)", "efforts": ["none"] + OPENAI_EFFORTS, "default_effort": "medium"},
+            "gpt-6.2-sol": {"label": "GPT-6.2 Sol (balanced)", "efforts": OPENAI_EFFORTS, "default_effort": "medium"},
+            "gpt-6.3-astra": {"label": "GPT-6.3 Astra (hardest questions)", "efforts": OPENAI_EFFORTS, "default_effort": "medium"},
+        },
+    },
+    "xai": {
+        "name": "Grok", "company": "xAI", "key_setting": "xai_api_key",
+        "key_prefix": "xai-", "base_url": "https://api.grok.com/v1",
+        "key_url": "https://console.x.ai",
+        "terms_url": "https://x.ai/legal/terms-of-service-enterprise",
+        "default_model": "grok-4.7",
+        # docs.grok.com reasoning guide: Grok 4.7 takes low to xhigh and cannot
+        # turn reasoning off; Grok 4.3 takes none, low and medium.
+        "models": {
+            "grok-4.3": {"label": "Grok 4.3 (fastest)", "efforts": ["none", "low", "medium"], "default_effort": "low"},
+            "grok-4.7": {"label": "Grok 4.7 (most capable)", "efforts": GROK_EFFORTS, "default_effort": "medium"},
+        },
+    },
+}
+# Ceiling on output for OpenAI and xAI, reasoning included; not a target.
+RESPONSES_MAX_OUTPUT_TOKENS = 64000
 
 MAX_QUESTION_CHARS = 2000
 MAX_TURN_CHARS = 12000
@@ -41,8 +110,17 @@ class AssistantError(Exception):
 
 # ── Key ──────────────────────────────────────────────────────────────────────
 
-def load_key(conn):
-    row = conn.execute("SELECT value FROM settings WHERE key = ?", (KEY_SETTING,)).fetchone()
+def provider(provider_id):
+    """The PROVIDERS entry for an id from the page; Claude when none is given."""
+    info = PROVIDERS.get(provider_id or "anthropic")
+    if info is None:
+        raise AssistantError("Choose Claude, ChatGPT or Grok.")
+    return info
+
+
+def load_key(conn, provider_id="anthropic"):
+    setting = provider(provider_id)["key_setting"]
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (setting,)).fetchone()
     return str(row[0] or "").strip() if row else ""
 
 
@@ -76,7 +154,8 @@ def _translate(anthropic, exc):
             "Anthropic did not accept this key. Use a Developer API key from the Console's API keys page "
             "(not an Admin key), and check that it has not expired.", 400)
     if isinstance(exc, anthropic.PermissionDeniedError):
-        return AssistantError("This API key is not allowed to use the model. Check its workspace in the Claude Console.", 400)
+        return AssistantError("This API key is not allowed to use the chosen model. Pick another model, "
+                              "or check the key's workspace in the Claude Console.", 400)
     if isinstance(exc, anthropic.RateLimitError):
         return AssistantError("Anthropic is limiting requests for this key right now. Try again in a minute.", 429)
     if isinstance(exc, anthropic.BadRequestError):
@@ -93,8 +172,10 @@ def _translate(anthropic, exc):
     return AssistantError("The question could not be sent to Anthropic.", 502)
 
 
-def validate_key(key):
+def validate_key(key, provider_id="anthropic"):
     """Check the key with a free request (listing models)."""
+    if provider_id not in (None, "", "anthropic"):
+        return _validate_responses_key(provider(provider_id), key)
     if not key.startswith("sk-ant-"):
         raise AssistantError("That does not look like an Anthropic API key (they start with sk-ant-).")
     # Anthropic documents no other prefix rules, so the test request decides.
@@ -256,26 +337,46 @@ def parse_request(body):
     return messages
 
 
-def ask(key, context, messages):
-    """Send one question; returns {answer, model, usage, stop_reason}."""
+def parse_choice(body, provider_id="anthropic"):
+    """The model and effort level asked for; the provider's defaults when not given."""
+    info = provider(provider_id)
+    body = body if isinstance(body, dict) else {}
+    model = body.get("model") or info["default_model"]
+    if model not in info["models"]:
+        raise AssistantError(f"Choose one of the listed {info['name']} models.")
+    spec = info["models"][model]
+    effort = body.get("effort") or spec["default_effort"]
+    if effort not in spec["efforts"]:
+        raise AssistantError("Choose one of the listed effort levels for this model.")
+    return model, effort
+
+
+def ask(key, context, messages, model=DEFAULT_MODEL, effort=DEFAULT_EFFORT, provider_id="anthropic"):
+    """Send one question; returns {answer, model, effort, usage, stop_reason}."""
+    if provider_id not in (None, "", "anthropic"):
+        return _ask_responses(provider(provider_id), key, context, messages, model, effort)
     anthropic, client = _client(key)
+    request = dict(
+        model=model,
+        max_tokens=MAX_TOKENS,
+        output_config={"effort": effort},
+        system=[
+            {"type": "text", "text": SYSTEM_PROMPT},
+            # The summary is the same for every question until holdings
+            # change, so cache it with the instructions in front of it.
+            {"type": "text", "text": "Portfolio summary:\n\n" + context,
+             "cache_control": {"type": "ephemeral"}},
+        ],
+        messages=messages,
+    )
     try:
-        response = client.beta.messages.create(
-            model=MODEL,
-            max_tokens=16000,
-            output_config={"effort": "medium"},
+        if model in FALLBACK_MODELS:
             # On a policy decline, Anthropic retries on a fallback model it picks.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            system=[
-                {"type": "text", "text": SYSTEM_PROMPT},
-                # The summary is the same for every question until holdings
-                # change, so cache it with the instructions in front of it.
-                {"type": "text", "text": "Portfolio summary:\n\n" + context,
-                 "cache_control": {"type": "ephemeral"}},
-            ],
-            messages=messages,
-        )
+            stream = client.beta.messages.stream(betas=[FALLBACK_BETA], fallbacks="default", **request)
+        else:
+            stream = client.messages.stream(**request)
+        with stream as s:
+            response = s.get_final_message()
     except anthropic.APIError as exc:
         raise _translate(anthropic, exc) from None
 
@@ -290,10 +391,118 @@ def ask(key, context, messages):
     return {
         "answer": text,
         "model": response.model,
+        "effort": effort,
         "stop_reason": response.stop_reason,
         "usage": {
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
             "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
+        },
+    }
+
+
+# ── ChatGPT (OpenAI) and Grok (xAI) ──────────────────────────────────────────
+# Both offer the same Responses API, so one request shape serves both.
+
+def _headers(key):
+    return {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+
+def _responses_error(info, response):
+    """Turn an error response into a message for the page. Never includes the key."""
+    company = info["company"]
+    try:
+        error = (response.json() or {}).get("error") or {}
+    except ValueError:
+        error = {}
+    if not isinstance(error, dict):
+        error = {"message": str(error)}
+    text = f"{error.get('code') or ''} {error.get('type') or ''} {error.get('message') or ''}".lower()
+    status = response.status_code
+    if status == 401:
+        return AssistantError(f"{company} did not accept this key. Check that it was copied whole "
+                              "and has not expired or been revoked.", 400)
+    if "quota" in text or "credit" in text or "billing" in text:
+        return AssistantError(f"The {company} account for this key has no credits left. "
+                              "Add credits in its billing settings.", 400)
+    if status == 403:
+        return AssistantError("This API key is not allowed to use the chosen model. Pick another model, "
+                              f"or check the key's project in the {company} console.", 400)
+    if status == 404:
+        return AssistantError(f"{company} does not offer the chosen model to this key. Pick another model.", 400)
+    if status == 429:
+        return AssistantError(f"{company} is limiting requests for this key right now. Try again in a minute.", 429)
+    if 400 <= status < 500:
+        return AssistantError(f"{company} could not process this question. Try rewording it, "
+                              "or choose another effort level.", 400)
+    return AssistantError(f"{company} answered with an error ({status}). Try again shortly.", 502)
+
+
+def _validate_responses_key(info, key):
+    prefix = info["key_prefix"]
+    if not key.startswith(prefix):
+        raise AssistantError(f"That does not look like an {info['company']} API key (they start with {prefix}).")
+    try:
+        response = requests.get(f"{info['base_url']}/models", headers=_headers(key), timeout=30)
+    except requests.RequestException:
+        raise AssistantError(f"Could not reach {info['company']}. Check the internet connection.", 502) from None
+    if not response.ok:
+        raise _responses_error(info, response)
+
+
+def _ask_responses(info, key, context, messages, model, effort):
+    company = info["company"]
+    body = {
+        "model": model,
+        "input": [{"role": "system", "content": SYSTEM_PROMPT + "\n\nPortfolio summary:\n\n" + context},
+                  *messages],
+        "reasoning": {"effort": effort},
+        "max_output_tokens": RESPONSES_MAX_OUTPUT_TOKENS,
+        # Answer only; do not keep the conversation on the provider's servers.
+        "store": False,
+    }
+    try:
+        # Reasoning at high effort can take minutes before the answer arrives.
+        response = requests.post(f"{info['base_url']}/responses", headers=_headers(key), json=body,
+                                 timeout=(15, 600))
+    except requests.RequestException:
+        raise AssistantError(f"Could not reach {company}. Check the internet connection.", 502) from None
+    if not response.ok:
+        raise _responses_error(info, response)
+    try:
+        data = response.json()
+    except ValueError:
+        raise AssistantError(f"{company} sent an answer that could not be read. Try again.", 502) from None
+
+    texts, refused = [], False
+    for item in data.get("output") or []:
+        if item.get("type") != "message":
+            continue  # reasoning summaries and the like
+        for part in item.get("content") or []:
+            if part.get("type") == "output_text" and part.get("text"):
+                texts.append(part["text"])
+            elif part.get("type") == "refusal":
+                refused = True
+    text = "\n\n".join(texts).strip()
+    stop_reason = "end_turn"
+    if refused and not text:
+        stop_reason = "refusal"
+        text = f"{info['name']} declined to answer this question. Try asking it another way."
+    elif data.get("status") == "incomplete":
+        stop_reason = "max_tokens"
+        text += "\n\n(The answer was cut off because it ran long. Ask a narrower question for the rest.)"
+    if not text.strip():
+        text = f"{info['name']} returned no answer. Try asking again."
+    usage = data.get("usage") or {}
+    cached = (usage.get("input_tokens_details") or {}).get("cached_tokens") or 0
+    return {
+        "answer": text.strip(),
+        "model": data.get("model") or model,
+        "effort": effort,
+        "stop_reason": stop_reason,
+        "usage": {
+            "input_tokens": usage.get("input_tokens") or 0,
+            "output_tokens": usage.get("output_tokens") or 0,
+            "cache_read_input_tokens": cached,
         },
     }
