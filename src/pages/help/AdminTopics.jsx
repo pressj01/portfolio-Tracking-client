@@ -1,4 +1,3 @@
-import { ETRADE_DATA } from '../../features'
 import { Link } from 'react-router-dom'
 import { HelpScreenshot } from './shared'
 
@@ -875,7 +874,7 @@ export function SettingsHelp() {
       <h2>Settings</h2>
       <p style={{ marginBottom: '1rem' }}>
         The Settings page controls appearance and educational notices, connects your own data-provider
-        keys (Tiingo for market data, Alpha Vantage for backup analyst estimates{ETRADE_DATA && ', E*TRADE for backup options data'} and FRED for economic data), sets how long recent prices are reused,
+        keys (Tiingo for market data, Alpha Vantage for backup analyst estimates and FRED for economic data), sets how long recent prices are reused,
         lets you adjust the grading and signal formulas and the display currency, shows a data overview
         for the active portfolio, manages the Single-Stock ETF list used by the Portfolio Builder
         optimizer, and offers a nuclear "Clear All Data" option.
@@ -911,7 +910,7 @@ export function SettingsHelp() {
         <li><strong>Activation safeguard</strong> — Tiingo is used only when the checkbox is saved and the stored key has passed validation. A saved key by itself does not turn Tiingo on.</li>
         <li><strong>Hybrid fallback</strong> — If Tiingo cannot supply a symbol or field, the account reaches a plan limit, or a request fails, the app asks Yahoo for that specific data instead of leaving the screen blank. The active-provider card shows session fallback count and the latest reason.</li>
         <li><strong>Turning it off</strong> — Clear <strong>Use Tiingo when available</strong> and save. Non-option market-data requests return directly to Yahoo; you may keep the masked key for later or remove it completely with <strong>Remove Tiingo key</strong>.</li>
-        <li><strong>Options are not switched</strong> — Tiingo does not provide the option chains used by this app. They come from Yahoo{ETRADE_DATA && ', with E*TRADE as an optional backup'}.</li>
+        <li><strong>Options are not switched</strong> — Tiingo does not provide the option chains used by this app. They come from Yahoo.</li>
         <li><strong>CEF and specialist sources</strong> — CEF Connect, SEC filings, issuer holdings, and other specialist sources do not change. Tiingo can provide the market history for supported CEFs; Yahoo fills any unsupported market-data gap.</li>
         <li><strong>Paid-plan expectations</strong> — A paid Tiingo plan should reduce quota- and entitlement-driven fallbacks for ordinary supported price-history requests. Yahoo can still be needed for unsupported symbols, indices, richer metadata, or non-entitled fundamental fields.</li>
       </ul>
@@ -936,26 +935,6 @@ export function SettingsHelp() {
         <li><strong>US-listed companies</strong> — Funds, indexes and foreign listings are not looked up.</li>
         <li><strong>Your key</strong> — It is stored only in the local application database, masked in Settings and sent only to Alpha Vantage. <strong>Remove Alpha Vantage key</strong> deletes it.</li>
       </ul>
-
-      {ETRADE_DATA && <>
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>E*TRADE Options Data (API Key and Daily Sign-in)</h3>
-      <p style={{ marginBottom: '0.75rem' }}>
-        Optional, for people with an E*TRADE account. Yahoo supplies options data; when it cannot, the app can ask E*TRADE
-        for expirations and option chains instead. The options page says so whenever it shows E*TRADE&apos;s numbers.
-      </p>
-      <ol style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
-        <li>Request an <strong>Individual</strong> key on <a href="https://developer.etrade.com/getting-started" target="_blank" rel="noreferrer">E*TRADE&apos;s developer page</a>. Each person needs their own.</li>
-        <li>In <strong>Settings → E*TRADE Options Data</strong>, choose the key type, paste the key and secret, and save.</li>
-        <li>Select <strong>Sign in to E*TRADE</strong>, log in on E*TRADE&apos;s own page, and enter the code it shows.</li>
-      </ol>
-      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '0.75rem' }}>
-        <li><strong>Daily sign-in</strong> — E*TRADE ends access at midnight Eastern. Closing the app also signs you out, because the sign-in is never saved.</li>
-        <li><strong>Live or sandbox</strong> — A live key works after E*TRADE approves it. A sandbox key can test the sign-in, but its data is made up and is never shown.</li>
-        <li><strong>Delayed prices</strong> — E*TRADE delays prices unless you sign its market data agreement.</li>
-        <li><strong>Where it is used</strong> — Strategy Lab, the Probability Calculator and the value of your open option trades. The scanners check many tickers at once and stay on Yahoo.</li>
-        <li><strong>Read-only</strong> — The app never looks at your E*TRADE accounts and cannot place orders. Treat the key and secret like a password.</li>
-      </ul>
-      </>}
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>FRED Economic Data (API Key)</h3>
       <p style={{ marginBottom: '0.75rem' }}>
