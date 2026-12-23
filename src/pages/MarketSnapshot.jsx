@@ -8,7 +8,7 @@ import FullChartModal from '../components/FullChartModal'
 // Everything comes from /api/market-snapshot (backend/market_snapshot.py).
 
 const OPEN_REFRESH_MS = 60 * 1000
-// Index futures, metals, oil and Bitcoin keep trading after the stock market
+// Index futures, metals, oil and crypto keep trading after the stock market
 // closes, so keep a short refresh then too.
 const CLOSED_REFRESH_MS = 2 * 60 * 1000
 const STATE_LABEL = {
@@ -237,7 +237,7 @@ export default function MarketSnapshot() {
           (0.01 percentage point each); reading them short to long shows the shape of the yield curve. The bond funds move opposite to yields: TLT
           holds long Treasuries, LQD investment-grade corporate bonds and HYG high-yield bonds, and HYG falling while stocks fall is a sign of
           investors pulling back from risk. Gold, silver, copper, WTI and Brent crude oil and natural gas are front-month futures; they, the dollar
-          index and Bitcoin trade almost around the clock, so their lines start before the stock market&apos;s 9:30 ET open (Bitcoin&apos;s day starts at 7 pm ET). Prices come from Yahoo Finance and some may be delayed up to 15 minutes. The page
+          index, Bitcoin and Ethereum trade almost around the clock, so their lines start before the stock market&apos;s 9:30 ET open (the crypto day starts at 7 pm ET). Prices come from Yahoo Finance and some may be delayed up to 15 minutes. The page
           refreshes every minute while the stock market is open and every 2 minutes outside its hours{updated ? ` (last at ${updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : ''}.
           {data.missing?.length > 0 && ` No price was returned for ${data.missing.join(', ')}.`}
         </p>

@@ -46,7 +46,7 @@ export function MarketSnapshotHelp() {
         A quick look at how the market is doing today. Open <Link to="/market-snapshot">Markets → Market Snapshot</Link>,
         or use the Markets panel on the Dashboard. It covers the major indexes, the S&amp;P 500, Nasdaq 100 and Russell 2000
         futures, five overseas markets, volatility, Treasury yields from 13 weeks to 30 years, the dollar, bond and credit funds,
-        gold, silver, copper, oil, natural gas, Bitcoin and the 11 S&amp;P 500 sectors.
+        gold, silver, copper, oil, natural gas, Bitcoin, Ethereum and the 11 S&amp;P 500 sectors.
       </p>
       <img src="./help-screenshots/dashboard/market-snapshot.png" alt="Market Snapshot page with the market status and refresh button, a Today summary line, and tiles for the major indexes, VIX, 10-year yield, dollar index, gold, silver, copper, crude oil, Bitcoin and the 11 sector funds, each with its price, change, intraday line and day range" style={img} />
       <p style={cap}>The top of the page: the summary line, then a tile for each market.</p>
@@ -71,7 +71,7 @@ export function MarketSnapshotHelp() {
         <li><strong>Bonds &amp; credit</strong> - long Treasuries (TLT), investment-grade corporate bonds (LQD) and high-yield bonds (HYG).
           Bond prices move opposite to yields; high-yield bonds falling along with stocks is a sign investors are pulling back from risk.</li>
         <li><strong>Metals, energy &amp; crypto</strong> - gold, silver, copper, WTI and Brent crude oil and natural gas (front-month
-          futures) and Bitcoin.</li>
+          futures), Bitcoin and Ethereum.</li>
         <li><strong>S&amp;P 500 sectors</strong> - the 11 Select Sector SPDR funds, from Technology (XLK) to Real estate (XLRE).</li>
       </ul>
 
@@ -82,8 +82,8 @@ export function MarketSnapshotHelp() {
           is in basis points (1 bp = 0.01 percentage point) with yesterday&apos;s yield beside it.</li>
         <li><strong>Today&apos;s line</strong> - the price every 5 minutes today. The dashed line is yesterday&apos;s close, so the line
           sitting above it means higher than yesterday. Point at the line to see the price at that time (Eastern time). Futures, the
-          dollar index and Bitcoin trade almost around the clock, so their lines start before the 9:30 ET stock market open;
-          Bitcoin&apos;s day starts at 7 pm ET.</li>
+          dollar index, Bitcoin and Ethereum trade almost around the clock, so their lines start before the 9:30 ET stock market open;
+          the crypto day starts at 7 pm ET.</li>
         <li><strong>Day range</strong> - a bar from today&apos;s low (left) to its high (right); the dot is the latest price.</li>
         <li><strong>Click a tile</strong> to open its full Stock and ETF Analysis chart.</li>
       </ul>

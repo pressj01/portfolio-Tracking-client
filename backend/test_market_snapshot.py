@@ -44,6 +44,7 @@ def test_global_yields_credit_and_energy_groups():
     assert by_key["volatility_rates"] == ["^VIX", "^IRX", "^FVX", "^TNX", "^TYX", "DX-Y.NYB"]
     assert by_key["bonds_credit"] == ["TLT", "LQD", "HYG"]
     assert {"BZ=F", "NG=F"} <= set(by_key["commodities"])
+    assert by_key["commodities"][-2:] == ["BTC-USD", "ETH-USD"]
     irx = next(r for g in snap["groups"] for r in g["items"] if r["symbol"] == "^IRX")
     assert irx["kind"] == "yield" and irx["change_bp"] == 0.5
     ng = next(r for g in snap["groups"] for r in g["items"] if r["symbol"] == "NG=F")

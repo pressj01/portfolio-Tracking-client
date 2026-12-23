@@ -3,7 +3,7 @@
 One payload for the page opened from the Dashboard: the major indexes, the
 S&P 500, Nasdaq 100 and Russell 2000 futures, five overseas indexes,
 volatility, four Treasury yields, the dollar, bond and credit funds, metals,
-oil, natural gas, Bitcoin and the 11 S&P sector funds, each with its live price, today's change against the previous close,
+oil, natural gas, Bitcoin, Ethereum and the 11 S&P sector funds, each with its live price, today's change against the previous close,
 the day's range and a 5-minute intraday line.
 
 Quotes come from the batched Yahoo live-quote call (``live_quote``); the
@@ -64,6 +64,7 @@ GROUPS = [
         ("BZ=F", "Crude oil, Brent (futures)", "future"),
         ("NG=F", "Natural gas (futures)", "future"),
         ("BTC-USD", "Bitcoin", "crypto"),
+        ("ETH-USD", "Ethereum", "crypto"),
     ]),
     ("sectors", "S&P 500 sectors", [
         ("XLK", "Technology", "etf"),
