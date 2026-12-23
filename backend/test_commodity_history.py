@@ -27,7 +27,7 @@ def _workbook(months, columns):
 
 def test_every_section_and_commodity_is_unique_and_energy_comes_first():
     ids = [c["id"] for _, _, items in ch.SECTIONS for c in items]
-    assert len(ids) == len(set(ids)) == 17
+    assert len(ids) == len(set(ids)) == 32
     assert ch.SECTION_IDS[0] == ch.DEFAULT_SECTION == "energy"
     assert "GC=F" in ch.LIVE_SYMBOLS and "ZC=F" in ch.LIVE_SYMBOLS
 
@@ -118,3 +118,24 @@ def test_build_payload_keeps_section_order_and_reports_the_latest_month():
     assert payload["world_bank_latest_month"] == "2026-11"
     beef = payload["sections"][-1]["commodities"][0]
     assert beef["rows"][0]["price"] == round(7.0 * ch.PER_KG_TO_CENTS_PER_LB, 4)
+
+
+def test_futures_only_card_charts_its_own_monthly_closes():
+    hogs = next(c for _, _, items in ch.SECTIONS for c in items if c["id"] == "leanhogs")
+    history = {"HE=F": {(2016, 1): 60.0, (2026, 11): 58.0, (2026, 12): 59.5}}
+    card = ch.build_commodity(hogs, {}, {"HE=F": {"price": 60.05}}, history, today=date(2026, 12, 23))
+    assert card["points"] == [["2016-01-01", 60.0], ["2026-11-01", 58.0], ["2026-12-23", 60.05]]
+    assert card["history_since"] == 2016 and card["latest"] == 60.05
+    assert card["caption"].startswith("Chart: CME futures, monthly closes")
+    assert "_history" not in card["rows"][0]
+
+
+def test_new_world_bank_series_are_wired_to_real_column_names():
+    sheet_names = {"Coal, Australian", "Coal, South African", "Lead", "Tin", "Iron ore, cfr spot",
+                   "Urea", "DAP", "Potassium chloride", "Phosphate rock", "Chicken"}
+    used = {row["wb"] for _, _, items in ch.SECTIONS for c in items for row in c["rows"] if row.get("wb")}
+    assert sheet_names <= used
+    fert = next(items for key, _, items in ch.SECTIONS if key == "fertilizers")
+    assert [c["id"] for c in fert] == ["urea", "dap", "potash", "phosphaterock"]
+    assert ch.SECTION_IDS.index("fertilizers") == ch.SECTION_IDS.index("grains") + 1
+    assert {"RB=F", "HO=F", "PA=F", "LE=F", "GF=F", "HE=F"} <= set(ch.LIVE_SYMBOLS)

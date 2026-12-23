@@ -234,9 +234,12 @@ export default function CommodityHistory() {
             Futures prices from Yahoo: CME (COMEX, NYMEX, CBOT, Kansas City) and ICE contracts, delayed. Each row&apos;s
             changes use its own history: futures their monthly closes, World Bank prices their monthly averages. Charts
             show the World Bank series; for oil, natural gas and precious metals, whose futures track the same
-            benchmark, today&apos;s futures price is the last point. Grains are converted from dollars a metric ton to
-            dollars a bushel, and sugar, coffee, cotton and beef from dollars a kilogram to cents a pound. &quot;vs&quot;
-            compares each price with the card&apos;s first.
+            benchmark, today&apos;s futures price is the last point. Palladium, gasoline, heating oil, cattle and hogs have
+            no World Bank price, so their charts show about ten years of the futures&apos; own monthly closes, which is why
+            their 20 and 50-year averages are blank. Grains are converted from dollars a metric ton to dollars a bushel,
+            and sugar, coffee, cotton, beef and chicken from dollars a kilogram to cents a pound; cattle and hog futures
+            are quoted in cents a pound of live or lean weight. Fertilizers, coal, lead and tin are in dollars a metric
+            ton, and iron ore in dollars a dry metric ton. &quot;vs&quot; compares each price with the card&apos;s first.
           </p>
         </>
       )}

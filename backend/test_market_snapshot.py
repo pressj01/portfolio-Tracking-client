@@ -35,6 +35,22 @@ def test_index_futures_group_follows_the_indexes():
     assert "NQ=F" in snap["missing"] and "ES=F" not in snap["missing"]
 
 
+def test_global_yields_credit_and_energy_groups():
+    snap = ms.build_snapshot({"^IRX": quote(4.335, 4.33), "NG=F": quote(3.3, 3.0)}, {})
+    by_key = {g["key"]: [r["symbol"] for r in g["items"]] for g in snap["groups"]}
+    keys = list(by_key)
+    assert keys.index("global") == keys.index("index_futures") + 1
+    assert by_key["global"] == ["^N225", "^HSI", "^STOXX50E", "^GDAXI", "^FTSE"]
+    assert by_key["volatility_rates"] == ["^VIX", "^IRX", "^FVX", "^TNX", "^TYX", "DX-Y.NYB"]
+    assert by_key["bonds_credit"] == ["TLT", "LQD", "HYG"]
+    assert {"BZ=F", "NG=F"} <= set(by_key["commodities"])
+    irx = next(r for g in snap["groups"] for r in g["items"] if r["symbol"] == "^IRX")
+    assert irx["kind"] == "yield" and irx["change_bp"] == 0.5
+    ng = next(r for g in snap["groups"] for r in g["items"] if r["symbol"] == "NG=F")
+    assert ng["change_pct"] == 10.0
+    assert len(ms.SYMBOLS) == len(set(ms.SYMBOLS))
+
+
 def test_sector_summary_counts_and_ranks():
     quotes = {"XLK": quote(97.0, 100.0), "XLE": quote(101.0, 100.0), "XLU": quote(100.0, 100.0)}
     snap = ms.build_snapshot(quotes, {})

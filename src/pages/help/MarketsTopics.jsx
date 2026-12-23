@@ -29,7 +29,8 @@ export function CommoditiesHelp() {
       <h2>Commodities</h2>
       <p>Open <Link to="/commodities">Markets → Commodities</Link> and expand a category or use the commodity shortcuts to jump to a chart. Each card shows prices by market with dates, changes over several periods, and a long-term chart.</p>
       <HelpScreenshot src="./help-screenshots/markets/commodities.png" alt="Crude oil card comparing WTI, Brent, and Dubai prices above the history chart" caption="Sample oil prices across futures markets and the World Bank monthly series." />
-      <p>Futures prices are delayed. World Bank Pink Sheet prices are monthly averages. Read the date beside each market to see what the row represents. The <strong>vs</strong> column compares prices with the first priced market on the card. Choose a chart time frame to change the view.</p>
+      <p>The sections are Energy (oil, natural gas, gasoline, heating oil and coal), Precious metals, Industrial metals (including iron ore), Grains, Fertilizers (urea, DAP, potash and phosphate rock), Softs and Livestock (beef, cattle, hogs and chicken).</p>
+      <p>Futures prices are delayed. World Bank Pink Sheet prices are monthly averages. Palladium, gasoline, heating oil, cattle and hogs have no World Bank price, so their charts show about ten years of monthly futures closes. Read the date beside each market to see what the row represents. The <strong>vs</strong> column compares prices with the first priced market on the card. Choose a chart time frame to change the view.</p>
     </div>
   )
 }
@@ -44,8 +45,8 @@ export function MarketSnapshotHelp() {
       <p style={{ marginBottom: '1rem' }}>
         A quick look at how the market is doing today. Open <Link to="/market-snapshot">Markets → Market Snapshot</Link>,
         or use the Markets panel on the Dashboard. It covers the major indexes, the S&amp;P 500, Nasdaq 100 and Russell 2000
-        futures, volatility, interest
-        rates, the dollar, gold, silver, copper, oil, Bitcoin and the 11 S&amp;P 500 sectors.
+        futures, five overseas markets, volatility, Treasury yields from 13 weeks to 30 years, the dollar, bond and credit funds,
+        gold, silver, copper, oil, natural gas, Bitcoin and the 11 S&amp;P 500 sectors.
       </p>
       <img src="./help-screenshots/dashboard/market-snapshot.png" alt="Market Snapshot page with the market status and refresh button, a Today summary line, and tiles for the major indexes, VIX, 10-year yield, dollar index, gold, silver, copper, crude oil, Bitcoin and the 11 sector funds, each with its price, change, intraday line and day range" style={img} />
       <p style={cap}>The top of the page: the summary line, then a tile for each market.</p>
@@ -59,16 +60,25 @@ export function MarketSnapshotHelp() {
           sector, and the VIX with its change.</li>
         <li><strong>Major indexes</strong> - S&amp;P 500, Nasdaq 100 (QQQ), Dow Jones, Russell 2000 (small companies) and the
           equal-weight S&amp;P 500 (RSP), which shows how the average stock did.</li>
+        <li><strong>Index futures</strong> - the front-month E-mini contracts for the S&amp;P 500, Nasdaq 100 and Russell 2000. They
+          trade nearly around the clock, so before the open and after the close they show where the market is leaning.</li>
+        <li><strong>Global markets</strong> - Japan (Nikkei 225), Hong Kong (Hang Seng), Europe (Euro Stoxx 50), Germany (DAX) and the
+          UK (FTSE 100), each in its own currency. Asia closes before New York opens and Europe overlaps the US morning, so these show
+          how the rest of the world set the tone.</li>
         <li><strong>Volatility, rates &amp; dollar</strong> - the VIX (expected volatility; it usually rises when stocks fall), the
-          10-year Treasury yield and the US dollar index.</li>
-        <li><strong>Metals, energy &amp; crypto</strong> - gold, silver, copper and crude oil (front-month futures) and Bitcoin.</li>
+          13-week, 5-year, 10-year and 30-year Treasury yields and the US dollar index. Reading the yields from short to long shows the
+          shape of the yield curve.</li>
+        <li><strong>Bonds &amp; credit</strong> - long Treasuries (TLT), investment-grade corporate bonds (LQD) and high-yield bonds (HYG).
+          Bond prices move opposite to yields; high-yield bonds falling along with stocks is a sign investors are pulling back from risk.</li>
+        <li><strong>Metals, energy &amp; crypto</strong> - gold, silver, copper, WTI and Brent crude oil and natural gas (front-month
+          futures) and Bitcoin.</li>
         <li><strong>S&amp;P 500 sectors</strong> - the 11 Select Sector SPDR funds, from Technology (XLK) to Real estate (XLRE).</li>
       </ul>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Reading a tile</h3>
       <ul style={ul}>
         <li><strong>Price and change</strong> - the latest price and its change since yesterday&apos;s close, in points and percent;
-          green is up, red is down, and the colored edge on the left matches. The 10-year yield is itself a percentage, so its change
+          green is up, red is down, and the colored edge on the left matches. Each Treasury yield is itself a percentage, so its change
           is in basis points (1 bp = 0.01 percentage point) with yesterday&apos;s yield beside it.</li>
         <li><strong>Today&apos;s line</strong> - the price every 5 minutes today. The dashed line is yesterday&apos;s close, so the line
           sitting above it means higher than yesterday. Point at the line to see the price at that time (Eastern time). Futures, the

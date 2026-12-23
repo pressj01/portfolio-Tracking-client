@@ -135,7 +135,7 @@ export function MarketGlance({ sp500 }) {
         </p>
       )}
       <div className="dash-market-links">
-        <NavLink to="/market-snapshot" className="btn" title="Today's indexes, VIX, rates, dollar, gold, silver, oil, Bitcoin and sectors at a glance">
+        <NavLink to="/market-snapshot" className="btn" title="Today's indexes, overseas markets, VIX, yields, dollar, credit, metals, oil, gas, Bitcoin and sectors at a glance">
           Market Snapshot
         </NavLink>
         <NavLink to="/financial-news" className="btn" title="Live headlines from major newswires, the Fed and the SEC, with stories about your holdings and watchlist flagged">
