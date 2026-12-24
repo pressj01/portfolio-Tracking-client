@@ -6,7 +6,7 @@ import {
   choiceFromSaved, conversationMeta, deleteConfirmMessage, filterConversations, formatWhen, messagesFromSaved,
   pruneSelection, sortConversations, toggleSelection,
 } from '../utils/askHistory'
-import { parseBlocks, parseInline } from '../utils/simpleMarkdown'
+import { isWebLink, parseBlocks, parseInline } from '../utils/simpleMarkdown'
 import './AskPortfolio.css'
 
 const SUGGESTIONS = [
@@ -17,7 +17,22 @@ const SUGGESTIONS = [
 ]
 
 function Inline({ text }) {
-  return parseInline(text).map((piece, i) => piece.bold ? <strong key={i}>{piece.text}</strong> : <span key={i}>{piece.text}</span>)
+  return parseInline(text).map((piece, i) => {
+    if (piece.href) return <a key={i} href={piece.href} target="_blank" rel="noreferrer">{piece.text}</a>
+    return piece.bold ? <strong key={i}>{piece.text}</strong> : <span key={i}>{piece.text}</span>
+  })
+}
+
+// The pages an answer cited when it searched the web; they open in the browser.
+function Sources({ sources }) {
+  const links = (sources || []).filter(s => isWebLink(s?.url))
+  if (!links.length) return null
+  return <div className="ap-sources">
+    <p>Sources from the web</p>
+    <ol>{links.map(s => <li key={s.url}>
+      <a href={s.url} target="_blank" rel="noreferrer" title={s.url}>{s.title || s.url}</a>
+    </li>)}</ol>
+  </div>
 }
 
 function Answer({ text }) {
@@ -46,6 +61,7 @@ const TABS = [
 ]
 const TAB_STORAGE = 'askPortfolio.tab'
 const choiceStorage = provider => `askPortfolio.choice.${provider}`
+const webStorage = provider => `askPortfolio.webSearch.${provider}`
 
 const EFFORT_LABELS = {
   none: 'None (no reasoning)', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max',
@@ -70,7 +86,8 @@ function answerMeta(info, m) {
   if (!m.model) return ''
   const used = info?.models?.find(x => x.id === m.model)
   const effort = (EFFORT_LABELS[m.effort] || m.effort || '').toLowerCase()
-  return `${shortLabel(used?.label) || m.model}${effort ? ` · ${effort} effort` : ''}`
+  const web = m.sources?.length ? ' · searched the web' : ''
+  return `${shortLabel(used?.label) || m.model}${effort ? ` · ${effort} effort` : ''}${web}`
 }
 
 // One tab's conversation. Every answered question is saved by the backend to
@@ -83,6 +100,8 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
   const [ready, setReady] = useState(null)
   const [info, setInfo] = useState(null)
   const [choice, setChoice] = useState(() => readJSON(choiceStorage(tab.id), {}))
+  // Off until the user turns it on; remembered per tab.
+  const [webSearch, setWebSearch] = useState(() => readJSON(webStorage(tab.id), false) === true)
   const [checkFailed, setCheckFailed] = useState(false)
   const [messages, setMessages] = useState([])
   const [question, setQuestion] = useState('')
@@ -164,6 +183,11 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
     try { localStorage.setItem(choiceStorage(tab.id), JSON.stringify(resolved)) } catch { /* private mode */ }
   }
 
+  function chooseWebSearch(on) {
+    setWebSearch(on)
+    try { localStorage.setItem(webStorage(tab.id), JSON.stringify(on)) } catch { /* private mode */ }
+  }
+
   async function ask(text) {
     const q = text.trim()
     if (!q || busy || opening) return
@@ -179,7 +203,7 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify({
           provider: tab.id, model: current.model, effort: current.effort, question: q, history,
-          conversation_id: conversationId,
+          conversation_id: conversationId, web_search: webSearch,
         }),
       })
       const data = await response.json().catch(() => ({}))
@@ -189,6 +213,7 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
       }
       setMessages(current => [...current, {
         role: 'assistant', content: data.answer, model: data.model, effort: data.effort,
+        ...(data.sources?.length ? { sources: data.sources } : {}),
       }])
       if (data.saved) {
         onChange(data.conversation_id)
@@ -215,7 +240,7 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
   if (ready === null) return <p role="status">Loading…</p>
   const setup = <div className="ap-setup">
     <p>The {tab.name} tab uses your own {tab.company} API key. Add the key under <Link to="/settings">Settings → Ask Your Portfolio ({tab.name})</Link>, then come back here. This page checks again when you return to it. <Link to="/help?topic=ask-portfolio-keys">How to get a {tab.company} key</Link>.</p>
-    <p>Nothing is sent until you ask a question. Each question sends {tab.company} a summary of the selected portfolio (holdings, values, income, yields and categories) and this tab&apos;s conversation so far.</p>
+    <p>Nothing is sent until you ask a question. Each question sends {tab.company} a summary of the selected portfolio (holdings, values, income, yields and categories) and this tab&apos;s conversation so far. {tab.name} can also search the web for a question if you turn on Search the web.</p>
   </div>
   const thread = <div className="ap-thread" aria-live={active ? 'polite' : 'off'} aria-busy={opening}>
     {opening && <p role="status" className="ap-thinking">Opening the conversation…</p>}
@@ -227,10 +252,10 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
       const meta = m.role === 'assistant' ? answerMeta(info, m) : ''
       return <div key={i} className={'ap-msg ap-' + m.role}>
         <div className="ap-who">{m.role === 'user' ? 'You' : tab.name}{meta && <span className="ap-meta">{meta}</span>}</div>
-        {m.role === 'user' ? <p>{m.content}</p> : <Answer text={m.content} />}
+        {m.role === 'user' ? <p>{m.content}</p> : <><Answer text={m.content} /><Sources sources={m.sources} /></>}
       </div>
     })}
-    {busy && <div className="ap-msg ap-assistant" role="status"><div className="ap-who">{tab.name}</div><p className="ap-thinking">Thinking about your portfolio…</p></div>}
+    {busy && <div className="ap-msg ap-assistant" role="status"><div className="ap-who">{tab.name}</div><p className="ap-thinking">{webSearch ? 'Searching the web and thinking about your portfolio…' : 'Thinking about your portfolio…'}</p></div>}
     <div ref={end} />
   </div>
   // Without a key a saved conversation can still be read, just not continued.
@@ -243,7 +268,10 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
     </>
   }
 
-  const ids = { model: `ap-model-${tab.id}`, effort: `ap-effort-${tab.id}`, question: `ap-question-${tab.id}` }
+  const ids = {
+    model: `ap-model-${tab.id}`, effort: `ap-effort-${tab.id}`, question: `ap-question-${tab.id}`,
+    web: `ap-web-${tab.id}`, webHint: `ap-web-hint-${tab.id}`,
+  }
   return <>
     <p className="ap-note">Asking {tab.name} about <strong>{currentProfileName}</strong>. Each question sends {tab.company} a summary of this portfolio and this tab&apos;s conversation so far. Answers are educational, not advice, and can be wrong: check important figures on the app&apos;s own screens.</p>
     {thread}
@@ -259,6 +287,14 @@ function Conversation({ tab, active, register, conversationId, onChange, onSaved
           {(model?.efforts || []).map(level => <option key={level} value={level}>{EFFORT_LABELS[level] || level}</option>)}
         </select>
         <span>Higher effort thinks longer: slower and costs more.</span>
+      </div>
+      <div className="ap-choice ap-web">
+        <input id={ids.web} type="checkbox" checked={webSearch} disabled={busy}
+          aria-describedby={ids.webHint} onChange={e => chooseWebSearch(e.target.checked)} />
+        <label htmlFor={ids.web}>Search the web</label>
+        <span id={ids.webHint}>{webSearch
+          ? `${tab.name} may search for news and other current information (up to 5 searches a question), then lists the pages it used. Searches are billed to your ${tab.company} account on top of the question, and the search terms go to ${tab.company}'s search service.`
+          : `Off: ${tab.name} answers from your portfolio summary only.`}</span>
       </div>
       <label htmlFor={ids.question} className="ap-sr">Your question</label>
       <textarea id={ids.question} rows={3} maxLength={2000} value={question} disabled={busy || opening}

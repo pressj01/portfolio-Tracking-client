@@ -48,10 +48,33 @@ export function parseBlocks(text) {
   return blocks
 }
 
-/** Inline pieces: [{text, bold}], splitting on **bold** markers. */
-export function parseInline(text) {
-  return String(text || '').split(/(\*\*[^*]+\*\*)/g).filter(Boolean)
+// [label](https://…) links, as answers that searched the web cite pages. The
+// label may hold one bracketed piece, as in Grok's [[1]](url). Only http and
+// https addresses become links; anything else stays text.
+const LINK = /\[((?:[^[\]]|\[[^[\]]*\])+)\]\((https?:\/\/[^\s()]+)\)/gi
+
+function boldPieces(text) {
+  return text.split(/(\*\*[^*]+\*\*)/g).filter(Boolean)
     .map(part => part.startsWith('**') && part.endsWith('**') && part.length > 4
       ? { text: part.slice(2, -2), bold: true }
       : { text: part.replace(/`([^`]+)`/g, '$1'), bold: false })
+}
+
+/** Inline pieces: [{text, bold, href?}], splitting on **bold** markers and [links](https://…). */
+export function parseInline(text) {
+  const source = String(text || '')
+  const pieces = []
+  let at = 0
+  for (const match of source.matchAll(LINK)) {
+    pieces.push(...boldPieces(source.slice(at, match.index)))
+    pieces.push({ text: match[1].replace(/\*\*|`/g, ''), bold: false, href: match[2] })
+    at = match.index + match[0].length
+  }
+  pieces.push(...boldPieces(source.slice(at)))
+  return pieces
+}
+
+/** Whether a cited page's address is one the page may link to. */
+export function isWebLink(url) {
+  return /^https?:\/\/[^\s]+$/i.test(String(url || ''))
 }

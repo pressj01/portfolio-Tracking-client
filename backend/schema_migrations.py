@@ -283,6 +283,13 @@ def _assistant_conversations(conn):
     conn.execute("CREATE INDEX assistant_message_conversation ON assistant_messages(conversation_id, id)")
 
 
+def _assistant_message_sources(conn):
+    """Version 16: the web pages an Ask Your Portfolio answer cited when the
+    user turned on Search the web, as a JSON list of {url, title}; NULL for
+    answers given without a search."""
+    conn.execute("ALTER TABLE assistant_messages ADD COLUMN sources TEXT")
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -299,6 +306,7 @@ MIGRATIONS = [
     Migration(13, "renamed_ticker_duplicates", _renamed_ticker_duplicates),
     Migration(14, "broker_cusip_symbols", _broker_cusip_symbols),
     Migration(15, "assistant_conversations", _assistant_conversations),
+    Migration(16, "assistant_message_sources", _assistant_message_sources),
 ]
 
 

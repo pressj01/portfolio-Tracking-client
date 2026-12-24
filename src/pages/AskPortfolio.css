@@ -66,3 +66,10 @@
   .ap-layout { grid-template-columns: 1fr; }
   .ap-history { position: static; max-height: 22rem; }
 }
+.ap-web input { margin: 0; accent-color: var(--accent); }
+.ap-web label { color: var(--text); }
+.ap-web span { flex-basis: 100%; }
+.ap-msg a { color: var(--accent); overflow-wrap: anywhere; }
+.ap-sources { border-top: 1px solid var(--border); margin-top: .6rem; padding-top: .45rem; font-size: .85rem; }
+.ap-sources p { color: var(--text-dim); font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 .2rem; }
+.ap-sources ol { margin: 0; }

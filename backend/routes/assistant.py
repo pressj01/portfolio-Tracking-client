@@ -6,7 +6,9 @@ named); the key is stored only in this installation's settings table and is
 never returned. The status also lists the provider's models and the effort
 levels each accepts. POST /api/assistant/ask answers one question about the
 selected portfolio on the provider, model and effort level the body names,
-and saves the question and answer to a conversation (assistant_history).
+searching the web first only when the body has "web_search": true, and saves
+the question, the answer and any pages it cited to a conversation
+(assistant_history).
 
 GET /api/assistant/conversations lists the selected profile's or aggregate's
 saved conversations, newest first; GET/PATCH/DELETE
@@ -117,6 +119,7 @@ def assistant_ask():
         info = pa.provider(provider_id)
         conversation_id = _conversation_id(body)
         model, effort = pa.parse_choice(body, provider_id)
+        web_search = pa.parse_web_search(body)
     except pa.AssistantError as exc:
         return jsonify({"error": str(exc)}), exc.status
     conn = _app.get_connection()
@@ -144,14 +147,15 @@ def assistant_ask():
     finally:
         conn.close()
     try:
-        result = pa.ask(key, context, messages, model, effort, provider_id)
+        result = pa.ask(key, context, messages, model, effort, provider_id, web_search=web_search)
     except pa.AssistantError as exc:
         return jsonify({"error": str(exc)}), exc.status
     conn = _app.get_connection()
     try:
         result["conversation_id"] = history.save_exchange(
             conn, scope_key, provider_id, conversation_id, messages[-1]["content"],
-            result["answer"], result.get("model") or model, result.get("effort") or effort)
+            result["answer"], result.get("model") or model, result.get("effort") or effort,
+            result.get("sources"))
         result["saved"] = True
     except Exception:  # the answer still reaches the page, just unsaved
         _app.app.logger.exception("Could not save an Ask Your Portfolio answer")

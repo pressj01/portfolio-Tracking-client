@@ -108,7 +108,7 @@ class ShippedMigrationTests(_DbCase):
         self.assertEqual(_cols(self.conn, "assistant_conversations"),
                          {"id", "scope_key", "provider", "title", "created_at", "updated_at"})
         self.assertEqual(_cols(self.conn, "assistant_messages"),
-                         {"id", "conversation_id", "role", "content", "model", "effort", "created_at"})
+                         {"id", "conversation_id", "role", "content", "model", "effort", "created_at", "sources"})
         self.conn.execute("""INSERT INTO assistant_conversations (scope_key, provider, title, created_at, updated_at)
                              VALUES ('profile:1', 'anthropic', 'Q?', 't', 't')""")
         self.conn.execute("""INSERT INTO assistant_messages (conversation_id, role, content, created_at)

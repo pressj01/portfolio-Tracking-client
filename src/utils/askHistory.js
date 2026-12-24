@@ -69,11 +69,13 @@ export function deleteConfirmMessage({ count, all = false, title = '' }) {
   return `Delete ${count} saved conversation${count === 1 ? '' : 's'}? ${lasting}`
 }
 
-/** Saved messages as the page holds them: role, content, and the model and effort that answered. */
+/** Saved messages as the page holds them: role, content, the model and effort
+ * that answered and, for an answer that searched the web, the pages it cited. */
 export function messagesFromSaved(saved) {
   return (saved || []).map(m => ({
     role: m.role, content: m.content,
     ...(m.role === 'assistant' ? { model: m.model || '', effort: m.effort || '' } : {}),
+    ...(m.role === 'assistant' && Array.isArray(m.sources) && m.sources.length ? { sources: m.sources } : {}),
   }))
 }
 
