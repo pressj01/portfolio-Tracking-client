@@ -228,31 +228,47 @@ def _digits(value):
     return re.sub(r"\D", "", str(value or ""))
 
 
-def owner_schwab_accounts():
-    """[{profile_id, profile_name, ref, label}] for Schwab accounts of portfolios in Owner.
+def schwab_account_links():
+    """[{profile_id, profile_name, ref, label, in_owner}] for every Schwab account link.
 
     ``ref`` is the last digits the Schwab imports recorded (broker_accounts);
-    never a full account number.
+    never a full account number. ``in_owner`` is True only for a Schwab
+    portfolio included in Owner. Links outside Owner are kept so that a match
+    can be checked against them (see match_owner_account).
     """
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT b.account_ref AS ref, b.label AS label, p.id AS profile_id, p.name AS profile_name "
+            "SELECT b.account_ref AS ref, b.label AS label, p.id AS profile_id, p.name AS profile_name, "
+            "(p.id != 1 AND p.include_in_owner = 1 AND LOWER(COALESCE(p.broker_source, '')) = 'schwab') AS in_owner "
             "FROM broker_accounts b JOIN profiles p ON p.id = b.profile_id "
-            "WHERE b.broker = 'schwab' AND p.id != 1 AND p.include_in_owner = 1 "
-            "AND LOWER(COALESCE(p.broker_source, '')) = 'schwab' ORDER BY p.display_order, p.id").fetchall()
+            "WHERE b.broker = 'schwab' ORDER BY p.display_order, p.id").fetchall()
     finally:
         conn.close()
-    return [dict(row) for row in rows if len(_digits(row["ref"])) >= 3]
+    return [{**dict(row), "in_owner": bool(row["in_owner"])} for row in rows if len(_digits(row["ref"])) >= 3]
 
 
-def match_owner_account(masked_number, owner_accounts):
-    """The Owner Schwab account whose recorded last digits end this masked number, if exactly one."""
+def owner_schwab_accounts(links=None):
+    """The Schwab account links of portfolios in Owner."""
+    return [link for link in (schwab_account_links() if links is None else links) if link["in_owner"]]
+
+
+def match_owner_account(masked_number, links):
+    """The Owner portfolio's link for this masked number, or None.
+
+    Every Schwab link whose recorded digits end the number is a candidate,
+    whether or not its portfolio is in Owner. The account is used only when
+    all candidates belong to one portfolio and that portfolio is in Owner:
+    ``...2111`` with links ``111`` (Owner) and ``2111`` (outside Owner) is
+    refused, never handed to the Owner portfolio.
+    """
     digits = _digits(masked_number)
     if len(digits) < 3:
         return None
-    found = [a for a in owner_accounts if digits.endswith(_digits(a["ref"]))]
-    return found[0] if len(found) == 1 else None
+    found = [link for link in links if digits.endswith(_digits(link["ref"]))]
+    if not found or len({link["profile_id"] for link in found}) != 1 or not all(l.get("in_owner") for l in found):
+        return None
+    return max(found, key=lambda link: len(_digits(link["ref"])))
 
 
 def normalize_account(raw, connections, owner_account=None):
@@ -285,6 +301,25 @@ def normalize_balances(raw):
     }
 
 
+# Kinds whose price is per unit held. Options and futures are priced per
+# underlying unit (times ``multiplier``); bonds are usually quoted per 100 of
+# face value. Their market value is left blank unless it can be worked out.
+_PER_UNIT_KINDS = {"stock", "etf", "mutualfund", "cef", "adr", "preferred_stock", "crypto", "cash", "other"}
+_MULTIPLIER_KINDS = {"option", "future", "future_option"}
+
+
+def _market_value(instrument, units, price):
+    if units is None or price is None:
+        return None
+    kind = str(instrument.get("kind") or "").lower()
+    if kind in _MULTIPLIER_KINDS:
+        multiplier = _num(instrument.get("multiplier"))
+        return units * price * multiplier if multiplier else None
+    if kind in _PER_UNIT_KINDS or not kind:
+        return units * price
+    return None
+
+
 def normalize_position(raw):
     instrument = raw.get("instrument") if isinstance(raw.get("instrument"), Mapping) else {}
     units, price, cost = _num(raw.get("units")), _num(raw.get("price")), _num(raw.get("cost_basis"))
@@ -294,7 +329,7 @@ def normalize_position(raw):
         "kind": instrument.get("kind"),
         "units": units,
         "price": price,
-        "market_value": units * price if units is not None and price is not None else None,
+        "market_value": _market_value(instrument, units, price),
         "cost_basis": cost,
         "currency": raw.get("currency") or instrument.get("currency") or None,
         "cash_equivalent": bool(raw.get("cash_equivalent")),
@@ -350,8 +385,9 @@ def snapshot():
     investment = [a for a in results or []
                   if isinstance(a, Mapping) and a.get("kind", "investment") == "investment" and a.get("id")]
     schwab = [a for a in investment if (connections.get(a.get("connection_id")) or {}).get("schwab")]
-    owner_accounts = owner_schwab_accounts()
-    matched = [(a, match_owner_account(a.get("masked_account_number"), owner_accounts)) for a in schwab]
+    links = schwab_account_links()
+    owner_accounts = owner_schwab_accounts(links)
+    matched = [(a, match_owner_account(a.get("masked_account_number"), links)) for a in schwab]
     accounts = [normalize_account(a, connections, owner) for a, owner in matched if owner]
 
     with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:

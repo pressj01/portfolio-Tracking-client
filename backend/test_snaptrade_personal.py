@@ -159,10 +159,11 @@ def test_only_owner_schwab_accounts_are_fetched(ready):
 
 
 def test_a_portfolio_outside_owner_is_never_matched(db):
-    owner = st.owner_schwab_accounts()
-    assert {a["profile_name"] for a in owner} == {"Alpha", "Beta"}
-    assert st.match_owner_account("XXXX3333", owner) is None
-    assert st.match_owner_account("XX", owner) is None
+    links = st.schwab_account_links()
+    assert {a["profile_name"] for a in st.owner_schwab_accounts(links)} == {"Alpha", "Beta"}
+    assert st.match_owner_account("XXXX1111", links)["profile_name"] == "Alpha"
+    assert st.match_owner_account("XXXX3333", links) is None
+    assert st.match_owner_account("XX", links) is None
 
 
 def test_ambiguous_last_digits_match_nothing(db):
@@ -170,7 +171,28 @@ def test_ambiguous_last_digits_match_nothing(db):
     conn.execute("INSERT INTO broker_accounts VALUES ('schwab', '1111', 3, 'Beta 2', '', '')")
     conn.commit()
     conn.close()
-    assert st.match_owner_account("XXXX1111", st.owner_schwab_accounts()) is None
+    assert st.match_owner_account("XXXX1111", st.schwab_account_links()) is None
+
+
+def test_a_longer_reference_outside_owner_wins_over_an_owner_suffix(db, ready):
+    """Owner's Alpha recorded 111; Child (outside Owner) recorded 2111. ...2111 is Child's: never Alpha's."""
+    conn = db()
+    conn.execute("INSERT INTO broker_accounts VALUES ('schwab', '2111', 4, 'Child 2', '', '')")
+    conn.commit()
+    conn.close()
+    assert st.match_owner_account("XXXX2111", st.schwab_account_links()) is None
+    fake = ready(FakeSnapTrade([SCHWAB], [_account("acct-child2", "XXXX2111"), _account("acct-alpha", "XXXX5111")]))
+    data = st.snapshot()
+    assert [a["id"] for a in data["accounts"]] == ["acct-alpha"]
+    assert {acct for name, acct in fake.calls if name in ("balances", "positions")} == {"acct-alpha"}
+
+
+def test_two_owner_links_of_one_portfolio_still_match(db):
+    conn = db()
+    conn.execute("INSERT INTO broker_accounts VALUES ('schwab', '1111', 2, 'Alpha again', '', '')")
+    conn.commit()
+    conn.close()
+    assert st.match_owner_account("XXXX1111", st.schwab_account_links())["ref"] == "1111"
 
 
 def test_broken_connections_are_shown_only_for_schwab(ready):
@@ -190,6 +212,19 @@ def test_positions_keep_their_currency_and_numbers():
                    "market_value": 25.0, "cost_basis": 20.0, "currency": "CAD", "cash_equivalent": False}
     blank = st.normalize_position({"instrument": {"symbol": "XYZ"}, "units": None, "price": "3"})
     assert blank["market_value"] is None and blank["currency"] is None
+
+
+def test_option_values_use_the_contract_multiplier():
+    option = {"instrument": {"kind": "option", "symbol": "ABC 270115C00050000", "multiplier": "100"},
+              "units": "2", "price": "3", "currency": "USD"}
+    assert st.normalize_position(option)["market_value"] == 600.0
+    no_multiplier = {**option, "instrument": {"kind": "option", "symbol": "ABC"}}
+    assert st.normalize_position(no_multiplier)["market_value"] is None
+
+
+def test_bond_value_is_left_blank_rather_than_guessed():
+    bond = {"instrument": {"kind": "bond", "symbol": "912828XX0"}, "units": "10000", "price": "98.5"}
+    assert st.normalize_position(bond)["market_value"] is None
 
 
 def test_balances_use_the_reported_currency():

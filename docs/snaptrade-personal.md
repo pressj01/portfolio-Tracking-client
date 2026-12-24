@@ -29,7 +29,9 @@ would need SnapTrade OAuth or a Commercial key, a different design.
 Only Schwab accounts in Owner. A SnapTrade account is used when it is on a Schwab
 connection **and** its masked number ends with the last digits a Schwab import
 recorded for a portfolio that is included in Owner (`broker_accounts` joined
-to `profiles.include_in_owner`). Everything else is skipped before its
+to `profiles.include_in_owner`). Every Schwab link is checked, not only Owner's: if the
+number also matches a portfolio outside Owner (Owner recorded `111`, Adam `2111`,
+account `...2111`), the account is refused. Everything else is skipped before its
 balances or positions are requested, and keeps working exactly as before:
 
 - other brokerages (Fidelity, E*TRADE, Shear, Interactive Brokers, ...);
