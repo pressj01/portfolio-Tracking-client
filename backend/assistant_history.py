@@ -5,13 +5,15 @@ Action Center uses ('profile:N' or 'aggregate:N'), and to the provider whose tab
 it was asked in. Every function takes that scope key and touches only that
 scope's conversations, so one portfolio's history never shows in another's.
 
-Only the questions, the answers and the model and effort that answered are
-stored: never an API key or the portfolio summary sent with each question.
+Only the questions, the answers, the model and effort that answered and, for
+an answer that searched the web, the pages it cited are stored: never an API
+key or the portfolio summary sent with each question.
 """
 
 from __future__ import annotations
 
 import datetime
+import json
 import re
 
 TITLE_CHARS = 80
@@ -68,9 +70,30 @@ def get_conversation(conn, scope_key, conversation_id):
     if row is None:
         return None
     messages = conn.execute(
-        "SELECT role, content, model, effort, created_at FROM assistant_messages "
+        "SELECT role, content, model, effort, sources, created_at FROM assistant_messages "
         "WHERE conversation_id = ? ORDER BY id", (conversation_id,)).fetchall()
-    return {"conversation": _summary(row), "messages": [dict(m) for m in messages]}
+    return {"conversation": _summary(row), "messages": [_message(m) for m in messages]}
+
+
+def _message(row):
+    message = dict(row)
+    sources = _sources(message.pop("sources"))
+    if sources:
+        message["sources"] = sources
+    return message
+
+
+def _sources(text):
+    """A saved answer's cited pages; [] for none or anything unreadable."""
+    try:
+        found = json.loads(text) if text else []
+    except ValueError:
+        return []
+    if not isinstance(found, list):
+        return []
+    return [{"url": s["url"], "title": str(s.get("title") or s["url"])} for s in found
+            if isinstance(s, dict) and isinstance(s.get("url"), str)
+            and s["url"].lower().startswith(("https://", "http://"))]
 
 
 def history(conn, scope_key, conversation_id, provider_id):
@@ -87,10 +110,11 @@ def history(conn, scope_key, conversation_id, provider_id):
     return [{"role": r["role"], "content": r["content"]} for r in rows]
 
 
-def save_exchange(conn, scope_key, provider_id, conversation_id, question, answer, model, effort):
+def save_exchange(conn, scope_key, provider_id, conversation_id, question, answer, model, effort, sources=None):
     """Add one answered question to its conversation, starting a new one when
     ``conversation_id`` is missing or isn't this scope's and provider's.
-    Returns the conversation's id. Commits."""
+    ``sources`` are the pages the answer cited ([{url, title}]), if it
+    searched the web. Returns the conversation's id. Commits."""
     now = _now()
     if conversation_id is not None and history(conn, scope_key, conversation_id, provider_id) is None:
         conversation_id = None
@@ -102,10 +126,10 @@ def save_exchange(conn, scope_key, provider_id, conversation_id, question, answe
     else:
         conn.execute("UPDATE assistant_conversations SET updated_at = ? WHERE id = ?", (now, conversation_id))
     conn.executemany(
-        "INSERT INTO assistant_messages (conversation_id, role, content, model, effort, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        [(conversation_id, "user", question, None, None, now),
-         (conversation_id, "assistant", answer, model, effort, now)])
+        "INSERT INTO assistant_messages (conversation_id, role, content, model, effort, sources, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(conversation_id, "user", question, None, None, None, now),
+         (conversation_id, "assistant", answer, model, effort, json.dumps(sources) if sources else None, now)])
     conn.commit()
     return conversation_id
 

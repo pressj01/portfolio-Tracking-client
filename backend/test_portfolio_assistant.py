@@ -22,6 +22,9 @@ class FakeClient:
     calls = []
     fail_with = None
     stop_reason = "end_turn"
+    # Responses to give, in order, as (content blocks, stop_reason, usage
+    # extras); the default answer once they run out.
+    replies = []
 
     def __init__(self, api_key=None, **options):
         FakeClient.calls.append(("init", api_key, options))
@@ -52,6 +55,11 @@ class FakeStream:
         return False
 
     def get_final_message(self):
+        if FakeClient.replies:
+            content, stop_reason, extra = FakeClient.replies.pop(0)
+            return SimpleNamespace(
+                content=content, stop_reason=stop_reason, model=self.model,
+                usage=SimpleNamespace(input_tokens=1000, output_tokens=50, cache_read_input_tokens=800, **extra))
         return SimpleNamespace(
             content=[SimpleNamespace(type="thinking", thinking=""),
                      SimpleNamespace(type="text", text="TEST is your largest holding.")],
@@ -95,7 +103,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "get_connection", connect)
     monkeypatch.setattr(app.app, "_db_initialized", True, raising=False)
     monkeypatch.setattr(anthropic, "Anthropic", FakeClient)
-    FakeClient.calls, FakeClient.fail_with, FakeClient.stop_reason = [], None, "end_turn"
+    FakeClient.calls, FakeClient.fail_with, FakeClient.stop_reason, FakeClient.replies = [], None, "end_turn", []
     c = app.app.test_client()
     c.connect = connect
     return c

@@ -68,10 +68,14 @@ test('saved messages keep the model and effort of each answer', () => {
     { role: 'user', content: 'Q?', model: null, effort: null, created_at: 't' },
     { role: 'assistant', content: 'A.', model: 'claude-sonnet-5-6', effort: 'medium', created_at: 't' },
     { role: 'assistant', content: 'B.', model: null, effort: null },
+    { role: 'assistant', content: 'C.', model: 'grok-4.7', effort: 'low', sources: [{ url: 'https://example.com', title: 'Ex' }] },
+    { role: 'assistant', content: 'D.', model: 'grok-4.7', effort: 'low', sources: [] },
   ]), [
     { role: 'user', content: 'Q?' },
     { role: 'assistant', content: 'A.', model: 'claude-sonnet-5-6', effort: 'medium' },
     { role: 'assistant', content: 'B.', model: '', effort: '' },
+    { role: 'assistant', content: 'C.', model: 'grok-4.7', effort: 'low', sources: [{ url: 'https://example.com', title: 'Ex' }] },
+    { role: 'assistant', content: 'D.', model: 'grok-4.7', effort: 'low' },
   ])
   assert.deepEqual(messagesFromSaved(undefined), [])
 })

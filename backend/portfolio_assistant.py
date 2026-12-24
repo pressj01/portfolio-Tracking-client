@@ -7,6 +7,11 @@ effort level the user picked from that provider's list in PROVIDERS, carrying a
 compact summary of the selected portfolio (holdings, values, income, yields,
 categories) and the conversation so far. Nothing is sent until the user asks.
 
+Web search is off unless the user turns on Search the web for a question. The
+provider then runs the searches on its own servers with its built-in web search
+tool (this backend never fetches a page), and the answer comes back with the
+pages it cited.
+
 Claude is called with the anthropic package (a streamed Messages API call),
 imported when a question is asked, so an install without it still runs; the
 page then says what is missing. OpenAI and xAI are called through their
@@ -14,7 +19,9 @@ Responses API with requests, which the backend already depends on.
 """
 
 import hashlib
+import re
 from datetime import date
+from urllib.parse import urlparse
 
 import requests
 
@@ -56,7 +63,7 @@ PROVIDERS = {
                    for m, label in MODELS.items()},
     },
     "openai": {
-        "name": "ChatGPT", "company": "OpenAI", "key_setting": "openai_api_key",
+        "name": "ChatGPT", "company": "OpenAI", "key_setting": "openai_api_key", "caps_tool_calls": True,
         "key_prefix": "sk-", "base_url": "https://api.openai.com/v1",
         "key_url": "https://platform.openai.com/api-keys",
         "terms_url": "https://openai.com/policies/services-agreement",
@@ -87,6 +94,18 @@ PROVIDERS = {
 # Ceiling on output for OpenAI and xAI, reasoning included; not a target.
 RESPONSES_MAX_OUTPUT_TOKENS = 64000
 
+# Web search, when the user turns it on for a question. Each provider bills
+# its searches on the user's own key, so they are capped per question.
+# Claude's basic tool (platform.claude.com, Web search tool) is supported on
+# every model listed above; OpenAI and xAI both take {"type": "web_search"}
+# in the Responses API, and OpenAI caps calls with max_tool_calls.
+WEB_SEARCH_MAX_USES = 5
+CLAUDE_WEB_SEARCH_TOOL = {"type": "web_search_20250305", "name": "web_search", "max_uses": WEB_SEARCH_MAX_USES}
+# A long search turn can pause (stop_reason pause_turn); it is continued this
+# many times at most before the answer so far is returned.
+MAX_PAUSE_CONTINUES = 3
+MAX_SOURCES = 20
+
 MAX_QUESTION_CHARS = 2000
 MAX_TURN_CHARS = 12000
 MAX_HISTORY_MESSAGES = 20
@@ -98,6 +117,9 @@ The portfolio summary below is the only data you have. It was exported from the 
 This is education and record-keeping, not financial advice. Explain, compare and point out risks and trade-offs, but do not tell the person to buy, sell or hold a specific security. If asked what to buy or sell, describe what the data shows and the questions worth weighing instead.
 
 Amounts are US dollars. "Income" means estimated annual distributions unless the question says otherwise; monthly figures are annual divided by 12. Keep answers short: a direct answer first, then the supporting numbers, using a small table when comparing several holdings."""
+
+# Added to the instructions only when the user turned on Search the web.
+WEB_SEARCH_PROMPT = """Web search is on for this question, so you may look up public information the summary does not hold, such as news, distribution announcements, recent price or payout changes, and fund details. The summary is still the only source for this person's own holdings, share counts, values and income: never replace its figures with ones from the web. Search only when the question needs current or outside information. Say which facts came from the web and how recent they are, cite the pages you used, and say so when sources disagree or a search finds nothing useful. Search for public facts only: never put this person's values, share counts, income or other personal figures in a search query."""
 
 
 class AssistantError(Exception):
@@ -164,6 +186,9 @@ def _translate(anthropic, exc):
             return AssistantError("This key is scoped to the whole organization. Create one scoped to a single workspace.", 400)
         if "credit balance" in text.lower():
             return AssistantError("The Anthropic account for this key has no credits left. Add credits under Billing in the Claude Console.", 400)
+        if "web search" in text.lower() or "web_search" in text.lower():
+            return AssistantError("Web search is not available for this API key. An admin can turn it on under "
+                                  "Capabilities in the Claude Console, or turn off Search the web and ask again.", 400)
         return AssistantError("Anthropic could not process this question. Try rewording it.", 400)
     if isinstance(exc, anthropic.APIStatusError):
         return AssistantError(f"Anthropic answered with an error ({exc.status_code}). Try again shortly.", 502)
@@ -351,17 +376,67 @@ def parse_choice(body, provider_id="anthropic"):
     return model, effort
 
 
-def ask(key, context, messages, model=DEFAULT_MODEL, effort=DEFAULT_EFFORT, provider_id="anthropic"):
-    """Send one question; returns {answer, model, effort, usage, stop_reason}."""
+def parse_web_search(body):
+    """Whether the user turned on Search the web for this question (off unless exactly true)."""
+    return isinstance(body, dict) and body.get("web_search") is True
+
+
+def _instructions(web_search):
+    return SYSTEM_PROMPT + ("\n\n" + WEB_SEARCH_PROMPT if web_search else "")
+
+
+def _add_source(sources, url, title=""):
+    """Keep a cited page: http(s) links only, each once, at most MAX_SOURCES."""
+    if not isinstance(url, str) or not re.match(r"https?://", url, re.IGNORECASE) or len(url) > 2000:
+        return
+    if len(sources) >= MAX_SOURCES or any(s["url"] == url for s in sources):
+        return
+    title = re.sub(r"\s+", " ", str(title or "")).strip()
+    if not title or title.isdigit():  # Grok titles inline citations by number
+        title = urlparse(url).hostname or url
+    sources.append({"url": url, "title": title[:300]})
+
+
+def _block_dict(block):
+    """A response content block as request content, to continue a paused turn."""
+    if hasattr(block, "model_dump"):
+        return block.model_dump(mode="json", exclude_none=True)
+    return dict(vars(block))
+
+
+_CLAUDE_PLAIN_BLOCKS = ("text", "thinking", "redacted_thinking")
+
+
+def _claude_answer(blocks):
+    """The answer text and the pages it cited. When Claude searched, the answer
+    is the text after its last search (earlier text narrates the searching),
+    and its pieces are joined as written: citations split a sentence into
+    several text blocks."""
+    tool_at = [i for i, b in enumerate(blocks) if b.type not in _CLAUDE_PLAIN_BLOCKS]
+    if not tool_at:
+        texts = [b for b in blocks if b.type == "text"]
+        return "\n\n".join(b.text for b in texts).strip(), []
+    texts = [b for b in blocks[tool_at[-1] + 1:] if b.type == "text"] or [b for b in blocks if b.type == "text"]
+    sources = []
+    for b in texts:
+        for c in getattr(b, "citations", None) or []:
+            if getattr(c, "type", "") == "web_search_result_location":
+                _add_source(sources, getattr(c, "url", None), getattr(c, "title", ""))
+    return "".join(b.text for b in texts).strip(), sources
+
+
+def ask(key, context, messages, model=DEFAULT_MODEL, effort=DEFAULT_EFFORT, provider_id="anthropic",
+        web_search=False):
+    """Send one question; returns {answer, model, effort, usage, stop_reason, web_search, sources}."""
     if provider_id not in (None, "", "anthropic"):
-        return _ask_responses(provider(provider_id), key, context, messages, model, effort)
+        return _ask_responses(provider(provider_id), key, context, messages, model, effort, web_search)
     anthropic, client = _client(key)
     request = dict(
         model=model,
         max_tokens=MAX_TOKENS,
         output_config={"effort": effort},
         system=[
-            {"type": "text", "text": SYSTEM_PROMPT},
+            {"type": "text", "text": _instructions(web_search)},
             # The summary is the same for every question until holdings
             # change, so cache it with the instructions in front of it.
             {"type": "text", "text": "Portfolio summary:\n\n" + context,
@@ -369,35 +444,51 @@ def ask(key, context, messages, model=DEFAULT_MODEL, effort=DEFAULT_EFFORT, prov
         ],
         messages=messages,
     )
+    if web_search:
+        request["tools"] = [dict(CLAUDE_WEB_SEARCH_TOOL)]
+    blocks, totals = [], {"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "web_searches": 0}
     try:
-        if model in FALLBACK_MODELS:
-            # On a policy decline, Anthropic retries on a fallback model it picks.
-            stream = client.beta.messages.stream(betas=[FALLBACK_BETA], fallbacks="default", **request)
-        else:
-            stream = client.messages.stream(**request)
-        with stream as s:
-            response = s.get_final_message()
+        for _ in range(MAX_PAUSE_CONTINUES + 1):
+            if model in FALLBACK_MODELS:
+                # On a policy decline, Anthropic retries on a fallback model it picks.
+                stream = client.beta.messages.stream(betas=[FALLBACK_BETA], fallbacks="default", **request)
+            else:
+                stream = client.messages.stream(**request)
+            with stream as s:
+                response = s.get_final_message()
+            blocks.extend(response.content)
+            usage = response.usage
+            totals["input_tokens"] += usage.input_tokens
+            totals["output_tokens"] += usage.output_tokens
+            totals["cache_read_input_tokens"] += getattr(usage, "cache_read_input_tokens", 0) or 0
+            server = getattr(usage, "server_tool_use", None)
+            totals["web_searches"] += (getattr(server, "web_search_requests", 0) or 0) if server else 0
+            if response.stop_reason != "pause_turn":
+                break
+            # A long search turn paused: send it back as it is to continue.
+            request["messages"] = [*messages, {"role": "assistant", "content": [_block_dict(b) for b in blocks]}]
     except anthropic.APIError as exc:
         raise _translate(anthropic, exc) from None
 
-    text = "\n\n".join(b.text for b in response.content if b.type == "text").strip()
+    text, sources = _claude_answer(blocks)
     if response.stop_reason == "refusal":
-        text = "Claude declined to answer this question. Try asking it another way."
+        text, sources = "Claude declined to answer this question. Try asking it another way.", []
     elif response.stop_reason == "max_tokens":
         text += "\n\n(The answer was cut off because it ran long. Ask a narrower question for the rest.)"
-    if not text:
+    elif response.stop_reason == "pause_turn":
+        text += "\n\n(The web search ran long and was stopped. Ask a narrower question for the rest.)"
+    if not text.strip():
         text = "Claude returned no answer. Try asking again."
-    usage = response.usage
+    if not web_search:
+        del totals["web_searches"]
     return {
-        "answer": text,
+        "answer": text.strip(),
         "model": response.model,
         "effort": effort,
         "stop_reason": response.stop_reason,
-        "usage": {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
-        },
+        "web_search": web_search,
+        "sources": sources,
+        "usage": totals,
     }
 
 
@@ -408,7 +499,7 @@ def _headers(key):
     return {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
 
-def _responses_error(info, response):
+def _responses_error(info, response, web_search=False):
     """Turn an error response into a message for the page. Never includes the key."""
     company = info["company"]
     try:
@@ -432,6 +523,9 @@ def _responses_error(info, response):
         return AssistantError(f"{company} does not offer the chosen model to this key. Pick another model.", 400)
     if status == 429:
         return AssistantError(f"{company} is limiting requests for this key right now. Try again in a minute.", 429)
+    if web_search and status == 400 and ("web_search" in text or "web search" in text or "tool" in text):
+        return AssistantError(f"{company} could not search the web with this model or effort level. "
+                              "Pick another one, or turn off Search the web.", 400)
     if 400 <= status < 500:
         return AssistantError(f"{company} could not process this question. Try rewording it, "
                               "or choose another effort level.", 400)
@@ -450,17 +544,21 @@ def _validate_responses_key(info, key):
         raise _responses_error(info, response)
 
 
-def _ask_responses(info, key, context, messages, model, effort):
+def _ask_responses(info, key, context, messages, model, effort, web_search=False):
     company = info["company"]
     body = {
         "model": model,
-        "input": [{"role": "system", "content": SYSTEM_PROMPT + "\n\nPortfolio summary:\n\n" + context},
+        "input": [{"role": "system", "content": _instructions(web_search) + "\n\nPortfolio summary:\n\n" + context},
                   *messages],
         "reasoning": {"effort": effort},
         "max_output_tokens": RESPONSES_MAX_OUTPUT_TOKENS,
         # Answer only; do not keep the conversation on the provider's servers.
         "store": False,
     }
+    if web_search:
+        body["tools"] = [{"type": "web_search"}]
+        if info.get("caps_tool_calls"):
+            body["max_tool_calls"] = WEB_SEARCH_MAX_USES
     try:
         # Reasoning at high effort can take minutes before the answer arrives.
         response = requests.post(f"{info['base_url']}/responses", headers=_headers(key), json=body,
@@ -468,26 +566,41 @@ def _ask_responses(info, key, context, messages, model, effort):
     except requests.RequestException:
         raise AssistantError(f"Could not reach {company}. Check the internet connection.", 502) from None
     if not response.ok:
-        raise _responses_error(info, response)
+        raise _responses_error(info, response, web_search)
     try:
         data = response.json()
     except ValueError:
         raise AssistantError(f"{company} sent an answer that could not be read. Try again.", 502) from None
 
-    texts, refused = [], False
+    texts, refused, sources, searches = [], False, [], 0
     for item in data.get("output") or []:
+        if item.get("type") == "web_search_call":
+            searches += 1
         if item.get("type") != "message":
-            continue  # reasoning summaries and the like
+            continue  # reasoning summaries, searches and the like
         for part in item.get("content") or []:
             if part.get("type") == "output_text" and part.get("text"):
                 texts.append(part["text"])
+                for note in part.get("annotations") or []:
+                    if isinstance(note, dict) and note.get("type") == "url_citation":
+                        _add_source(sources, note.get("url"), note.get("title"))
             elif part.get("type") == "refusal":
                 refused = True
+    if web_search and not sources:
+        # Grok also lists every page it read; used when no inline citation was made.
+        for cited in data.get("citations") or []:
+            if isinstance(cited, dict):
+                _add_source(sources, cited.get("url"), cited.get("title"))
+            else:
+                _add_source(sources, cited)
+    if not web_search:
+        sources = []
     text = "\n\n".join(texts).strip()
     stop_reason = "end_turn"
     if refused and not text:
         stop_reason = "refusal"
         text = f"{info['name']} declined to answer this question. Try asking it another way."
+        sources = []
     elif data.get("status") == "incomplete":
         stop_reason = "max_tokens"
         text += "\n\n(The answer was cut off because it ran long. Ask a narrower question for the rest.)"
@@ -495,14 +608,19 @@ def _ask_responses(info, key, context, messages, model, effort):
         text = f"{info['name']} returned no answer. Try asking again."
     usage = data.get("usage") or {}
     cached = (usage.get("input_tokens_details") or {}).get("cached_tokens") or 0
+    totals = {
+        "input_tokens": usage.get("input_tokens") or 0,
+        "output_tokens": usage.get("output_tokens") or 0,
+        "cache_read_input_tokens": cached,
+    }
+    if web_search:
+        totals["web_searches"] = searches
     return {
         "answer": text.strip(),
         "model": data.get("model") or model,
         "effort": effort,
         "stop_reason": stop_reason,
-        "usage": {
-            "input_tokens": usage.get("input_tokens") or 0,
-            "output_tokens": usage.get("output_tokens") or 0,
-            "cache_read_input_tokens": cached,
-        },
+        "web_search": web_search,
+        "sources": sources,
+        "usage": totals,
     }
