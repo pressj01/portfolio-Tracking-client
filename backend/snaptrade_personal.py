@@ -20,6 +20,10 @@ is for the owner's copy run from source only:
   brokerages, Schwab accounts of portfolios outside Owner such as Adam and
   Kayden, and Schwab accounts the app has never imported -- is skipped before
   its balances or positions are requested, and keeps working the old way.
+- Prices: SnapTrade is only a **backup**. A price refresh asks it (see
+  ``backup_prices``) only for an Owner Schwab holding that Tiingo and Yahoo
+  could not price, and writes Schwab's price to that holding alone. It never
+  replaces a provider's price, and never prices another portfolio's holding.
 - Responses are turned into small view models and not stored. A failure in
   one account is reported for that account; nothing is filled in with
   made-up values.
@@ -55,6 +59,8 @@ SDK_PACKAGE = "snaptrade-python-sdk"
 
 _TIMEOUT_SEC = 20
 _MAX_WORKERS = 4
+# A backup price older than this is not used: a weekend plus a holiday.
+BACKUP_MAX_AGE_DAYS = 4
 
 
 class SnapTradeError(RuntimeError):
@@ -345,6 +351,24 @@ def normalize_positions(raw):
 
 # ── Snapshot ────────────────────────────────────────────────────────────────
 
+def _owner_accounts(client):
+    """Connections, and the SnapTrade accounts that belong to Owner's Schwab portfolios."""
+    # Required: without the connections there is no telling which accounts are Schwab.
+    raw_connections = _call("your connections", client.connections.list_brokerage_authorizations)
+    connections = {c["id"]: c for c in (normalize_connection(r) for r in raw_connections or []
+                                        if isinstance(r, Mapping))}
+    raw_accounts = _call("your accounts", client.account_information.list_all_user_accounts)
+    results = raw_accounts.get("results") if isinstance(raw_accounts, Mapping) else raw_accounts
+    investment = [a for a in results or []
+                  if isinstance(a, Mapping) and a.get("kind", "investment") == "investment" and a.get("id")]
+    schwab = [a for a in investment if (connections.get(a.get("connection_id")) or {}).get("schwab")]
+    links = schwab_account_links()
+    matched = [(a, match_owner_account(a.get("masked_account_number"), links)) for a in schwab]
+    return {"connections": connections, "investment": investment, "schwab": schwab,
+            "owner_accounts": owner_schwab_accounts(links), "links": links,
+            "accounts": [normalize_account(a, connections, owner) for a, owner in matched if owner]}
+
+
 def _account_detail(client, account):
     """Balances and positions for one account. Each part fails on its own."""
     detail = {"balances": None, "positions": None, "errors": []}
@@ -375,20 +399,9 @@ def snapshot():
     client = _client()
     retrieved_at = datetime.now(timezone.utc).isoformat()
 
-    # Required: without the connections there is no telling which accounts are Schwab.
-    raw_connections = _call("your connections", client.connections.list_brokerage_authorizations)
-    connections = {c["id"]: c for c in (normalize_connection(r) for r in raw_connections or []
-                                        if isinstance(r, Mapping))}
-
-    raw_accounts = _call("your accounts", client.account_information.list_all_user_accounts)
-    results = raw_accounts.get("results") if isinstance(raw_accounts, Mapping) else raw_accounts
-    investment = [a for a in results or []
-                  if isinstance(a, Mapping) and a.get("kind", "investment") == "investment" and a.get("id")]
-    schwab = [a for a in investment if (connections.get(a.get("connection_id")) or {}).get("schwab")]
-    links = schwab_account_links()
-    owner_accounts = owner_schwab_accounts(links)
-    matched = [(a, match_owner_account(a.get("masked_account_number"), links)) for a in schwab]
-    accounts = [normalize_account(a, connections, owner) for a, owner in matched if owner]
+    found = _owner_accounts(client)
+    connections, investment, schwab = found["connections"], found["investment"], found["schwab"]
+    owner_accounts, accounts = found["owner_accounts"], found["accounts"]
 
     with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
         accounts = list(pool.map(lambda a: _account_detail(client, a), accounts))
@@ -402,3 +415,80 @@ def snapshot():
         "broken_connections": [c for c in connections.values() if c["schwab"] and c["disabled"]],
         "partial": any(a["errors"] for a in accounts),
     }
+
+
+# ── Backup prices ───────────────────────────────────────────────────────────
+
+def _symbol_key(symbol):
+    """BRK/B, BRK.B and BRK-B are one symbol."""
+    return re.sub(r"[^A-Z0-9]", "", str(symbol or "").upper())
+
+
+def _as_of(value):
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def backup_prices(holdings, now=None):
+    """Schwab's price for Owner Schwab holdings that no market-data provider priced.
+
+    ``holdings`` is an iterable of ``(profile_id, ticker)``. Returns
+    ``({(profile_id, ticker): {"price", "as_of"}}, note)``. Only these are priced:
+
+    - holdings of a Schwab portfolio included in Owner, from the SnapTrade
+      account matched to that same portfolio (match_owner_account);
+    - on a working connection, with SnapTrade data no older than
+      BACKUP_MAX_AGE_DAYS;
+    - priced per unit (stocks, ETFs, funds, ...; not options or bonds) in USD.
+
+    Never raises: ``note`` says, safely, why nothing or only part was priced.
+    """
+    wanted = {(int(pid), str(ticker)) for pid, ticker in holdings}
+    config = _config()
+    if not wanted or not config["enabled"] or not config["client_id"] or not config["consumer_key"]:
+        return {}, None
+    links = schwab_account_links()
+    owner_pids = {link["profile_id"] for link in links if link["in_owner"]}
+    wanted = {(pid, ticker) for pid, ticker in wanted if pid in owner_pids}
+    if not wanted:
+        return {}, None
+
+    now = now or datetime.now(timezone.utc)
+    notes, found = [], {}
+    try:
+        client = _client()
+        accounts = _owner_accounts(client)["accounts"]
+    except SnapTradeError as exc:
+        return {}, str(exc)
+
+    for account in accounts:
+        tickers = {ticker for pid, ticker in wanted if pid == account["profile_id"]}
+        if not tickers:
+            continue
+        if account["connection_disabled"]:
+            notes.append(f"{account['portfolio']}: the Schwab connection is broken, so its prices were not used.")
+            continue
+        try:
+            positions = normalize_positions(_call(
+                f"positions for {account['portfolio']}", client.account_information.get_all_account_positions,
+                account_id=account["id"]))
+        except SnapTradeError as exc:
+            notes.append(str(exc))
+            continue
+        as_of = _as_of(positions["as_of"])
+        if as_of is None or (now - as_of).days >= BACKUP_MAX_AGE_DAYS:
+            notes.append(f"{account['portfolio']}: SnapTrade's data is too old to use.")
+            continue
+        prices = {}
+        for position in positions["positions"]:
+            if (str(position["kind"] or "").lower() in _PER_UNIT_KINDS and position["price"]
+                    and position["price"] > 0 and str(position["currency"] or "").upper() == "USD"):
+                prices[_symbol_key(position["symbol"])] = position["price"]
+        for ticker in tickers:
+            price = prices.get(_symbol_key(ticker))
+            if price:
+                found[(account["profile_id"], ticker)] = {"price": price, "as_of": as_of.date().isoformat()}
+    return found, " ".join(notes) or None

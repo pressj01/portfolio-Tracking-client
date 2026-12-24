@@ -12,6 +12,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -330,5 +331,66 @@ def test_interface_switch_is_off_in_builds_and_the_rule_is_written_down():
     rules = _read("AGENTS.md")
     assert "SnapTrade Personal Is Never Distributed" in rules and "docs/snaptrade-personal.md" in rules
     assert "**Adam**" in rules and "**Kayden**" in rules and "Owner" in rules
+    assert "only a **backup**" in rules
     for pointer in ("CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md"):
         assert "AGENTS.md" in _read(pointer)
+
+
+# ── Backup prices ───────────────────────────────────────────────────────────
+
+NOW = datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc)
+
+
+def _positions(*rows, as_of="2026-12-24T14:00:00Z"):
+    return {"results": [{"instrument": {"symbol": symbol, "kind": kind}, "units": "1", "price": price,
+                         "currency": currency} for symbol, kind, price, currency in rows],
+            "data_freshness": {"as_of": as_of}}
+
+
+def test_backup_prices_only_owner_holdings_in_usd_per_unit(ready):
+    fake = ready(FakeSnapTrade([SCHWAB], [_account("acct-alpha", "XXXX1111"), _account("acct-child", "XXXX3333")],
+                               positions={"acct-alpha": _positions(
+                                   ("SWXYZ", "mutualfund", "12.34", "USD"),
+                                   ("BRK.B", "stock", "450", "USD"),
+                                   ("ABC 270115C00050000", "option", "3", "USD"),
+                                   ("912828XX0", "bond", "98.5", "USD"),
+                                   ("CADX", "stock", "10", "CAD"))}))
+    found, note = st.backup_prices([(2, "SWXYZ"), (2, "BRK/B"), (2, "ABC 270115C00050000"), (2, "912828XX0"),
+                                    (2, "CADX"), (2, "NOTHELD"), (4, "SWXYZ"), (5, "SWXYZ")], now=NOW)
+    assert found == {(2, "SWXYZ"): {"price": 12.34, "as_of": "2026-12-24"},
+                     (2, "BRK/B"): {"price": 450.0, "as_of": "2026-12-24"}}
+    assert note is None
+    # Child (outside Owner) and the Fidelity portfolio were never asked about.
+    assert {acct for name, acct in fake.calls if name == "positions"} == {"acct-alpha"}
+
+
+def test_backup_prices_refuse_old_data_and_broken_connections(ready):
+    ready(FakeSnapTrade([SCHWAB], [_account("acct-alpha", "XXXX1111")],
+                        positions={"acct-alpha": _positions(("SWXYZ", "mutualfund", "1", "USD"),
+                                                            as_of="2026-12-18T14:00:00Z")}))
+    found, note = st.backup_prices([(2, "SWXYZ")], now=NOW)
+    assert found == {} and "too old" in note
+
+    ready(FakeSnapTrade([{**SCHWAB, "disabled": True}], [_account("acct-alpha", "XXXX1111")],
+                        positions={"acct-alpha": _positions(("SWXYZ", "mutualfund", "1", "USD"))}))
+    found, note = st.backup_prices([(2, "SWXYZ")], now=NOW)
+    assert found == {} and "broken" in note
+
+
+def test_backup_prices_never_raise_and_ask_nothing_when_off(ready):
+    refused = RuntimeError("down")
+    refused.status = 503
+    fake = ready(FakeSnapTrade([SCHWAB], [], fail={("connections", None): refused}))
+    found, note = st.backup_prices([(2, "SWXYZ")], now=NOW)
+    assert found == {} and "HTTP 503" in note
+
+    st.set_enabled(False)
+    fake.calls.clear()
+    assert st.backup_prices([(2, "SWXYZ")], now=NOW) == ({}, None)
+    assert fake.calls == []
+
+
+def test_backup_prices_ask_nothing_for_holdings_outside_owner(ready):
+    fake = ready(FakeSnapTrade([SCHWAB], [_account("acct-child", "XXXX3333")]))
+    assert st.backup_prices([(4, "SWXYZ"), (5, "SWXYZ")], now=NOW) == ({}, None)
+    assert fake.calls == []

@@ -167,8 +167,10 @@ export default function SnapTradeSettingsCard() {
       <h2>SnapTrade (Owner&apos;s Schwab accounts)</h2>
       <p style={{ color: 'var(--text-dim-2)', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
         Your own copy only: this never ships in the installer. With your SnapTrade <strong>Personal</strong> key, the app
-        reads the balances and positions of the Schwab accounts in <strong>Owner</strong>. Every other portfolio, including
-        Adam and Kayden, keeps working the way it does now. This only reads data and cannot place orders.
+        reads the balances and positions of the Schwab accounts in <strong>Owner</strong>. Prices still come from
+        Tiingo or Yahoo; when they have no price for one of these holdings, a refresh uses Schwab&apos;s instead. Every
+        other portfolio, including Adam and Kayden, keeps working the way it does now. This only reads data and cannot
+        place orders.
       </p>
 
       {status && <div className={`alert alert-${status.type}`} role="status" style={{ marginBottom: '0.75rem' }}>{status.msg}</div>}

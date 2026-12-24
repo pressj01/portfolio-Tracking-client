@@ -16,6 +16,12 @@ import json
 import pandas as pd
 import sqlite3
 
+# Owner's own copy only; customer builds leave it out (docs/snaptrade-personal.md).
+try:
+    import snaptrade_personal
+except ImportError:
+    snaptrade_personal = None
+
 _app = None  # the app module (app.py), set by register_routes
 _routes = []
 
@@ -490,6 +496,22 @@ def refresh_market_data():
 
     price_failures = sorted(t for t in tickers if t not in price_map)
 
+    # Backup only (docs/snaptrade-personal.md): Schwab's price, through
+    # SnapTrade, for an Owner Schwab holding that no provider priced. It is
+    # applied to that holding's row alone, so a portfolio outside Owner that
+    # holds the same ticker keeps its gap. Never replaces a provider's price.
+    backup_prices, backup_note = {}, None
+    if price_failures and snaptrade_personal is not None:
+        failed = set(price_failures)
+        try:
+            backup_prices, backup_note = snaptrade_personal.backup_prices(
+                [key for key in holding_map if key[1] in failed])
+        except Exception:
+            backup_prices, backup_note = {}, "SnapTrade backup prices could not be read."
+        if backup_prices:
+            price_failures = sorted({t for key in holding_map
+                                     if (t := key[1]) in failed and key not in backup_prices})
+
     # Opt-in (Settings): price from the last pre/post-market trade, as a broker's
     # "extended hours values" do. Runs after failures/stale are settled so it can
     # only refine a regular-session price, never stand in for a missing one.
@@ -910,6 +932,8 @@ def refresh_market_data():
             snapshot_known = bool(snapshot.get("known"))
             has_dividend = bool(snapshot.get("has_dividend"))
             new_price = price_map.get(t)
+            if new_price is None and key in backup_prices:
+                new_price = backup_prices[key]["price"]
             new_div = snapshot.get("div") if has_dividend else None
             try:
                 if new_div is not None:
@@ -1514,7 +1538,9 @@ def refresh_market_data():
         """INSERT INTO holding_refresh_status
            (profile_id, ticker, checked_at, price, price_date, dividends_known)
            VALUES (?, ?, ?, ?, ?, ?)""",
-        [(pid, t, checked_at, price_map.get(t), price_dates.get(t),
+        [(pid, t, checked_at,
+          price_map.get(t) if t in price_map else (backup_prices.get((pid, t)) or {}).get("price"),
+          price_dates.get(t) if t in price_map else (backup_prices.get((pid, t)) or {}).get("as_of"),
           bool(div_snapshot_map[t].get("known"))) for pid, t in holding_map],
     )
 
@@ -1614,6 +1640,15 @@ def refresh_market_data():
             f" {len(extended_applied)} holding{'' if len(extended_applied) == 1 else 's'} "
             "priced from extended-hours trades."
         )
+    if backup_prices:
+        backed = sorted({t for _pid, t in backup_prices})
+        msg += (
+            f" {len(backup_prices)} holding{'' if len(backup_prices) == 1 else 's'} had no market price "
+            f"and used Schwab's, through SnapTrade: {', '.join(backed[:5])}"
+            f"{f', +{len(backed) - 5} more' if len(backed) > 5 else ''}."
+        )
+    if backup_note:
+        msg += f" SnapTrade backup: {backup_note}"
     dividend_update_accounts = [
         {
             "profile_id": pid,
@@ -1646,6 +1681,10 @@ def refresh_market_data():
         "price_complete": not price_failures and not price_stale,
         "extended_hours_enabled": extended_enabled,
         "extended_hours_applied": sorted(extended_applied),
+        "price_backup": [
+            {"profile_id": pid, "ticker": t, "source": "snaptrade", "as_of": found["as_of"]}
+            for (pid, t), found in sorted(backup_prices.items())
+        ],
     })
 
 

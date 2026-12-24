@@ -38,8 +38,24 @@ balances or positions are requested, and keeps working exactly as before:
 - Schwab portfolios outside Owner, such as **Adam** and **Kayden**;
 - Schwab accounts the app has never imported a file for.
 
-It only shows what SnapTrade returns. It does not change holdings, cash or any
-import, so Schwab file imports work as before for every portfolio.
+## Prices: backup only
+
+Tiingo (when chosen in Settings) and Yahoo stay the price source. During a
+price refresh, SnapTrade is asked only about holdings that neither could
+price, and only for Owner's Schwab portfolios. Schwab's price then goes on
+that holding's own row; the same ticker in any other portfolio, including
+Adam and Kayden, keeps its gap. The refresh message lists what was priced this
+way, and Data Health records the SnapTrade "as of" date as the price date.
+
+A SnapTrade price is not used when:
+
+- the connection is broken, or SnapTrade's data is more than 4 days old;
+- the position is an option, a future or a bond (their prices are not per unit);
+- the price is not in USD.
+
+If SnapTrade cannot be reached, the refresh carries on exactly as before.
+Nothing else is written: quantities, cash, dividends and imports are unchanged,
+and Schwab file imports work as before for every portfolio.
 
 ## What keeps it out of customer builds
 
@@ -56,6 +72,8 @@ import, so Schwab file imports work as before for every portfolio.
 
 - Read-only: accounts, balances, positions and connections. No order, trade or
   connection-changing endpoint.
+- Backup prices only: never replace a provider's price, never price a holding
+  outside Owner's Schwab portfolios, and store only the price on that row.
 - No `registerSnapTradeUser`, `userId` or `userSecret`: Personal keys don't use them.
 - The Client ID and Consumer Key are stored only in the local database. The
   browser side never receives the Consumer Key; errors and logs never contain it.
