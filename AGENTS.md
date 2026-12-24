@@ -41,9 +41,29 @@ may use it, and the owner does not have one yet.
   approved the Vendor key, then follow `docs/etrade-customer-builds.md`.
 - Keep the code read-only: no account or order requests.
 
+## SnapTrade Personal Is Never Distributed
+
+The SnapTrade connection (`backend/snaptrade_personal.py`,
+`backend/routes/snaptrade.py`, `src/components/SnapTradeSettingsCard.jsx`) uses
+the owner's SnapTrade **Personal** API key. A Personal key stands for its owner:
+SnapTrade forbids putting it in an app given to anyone else. It is for the
+owner's own copy, run from source, and there is no plan to offer it to customers.
+
+- Never bundle it, expose it, or remove its exclusions from any installer,
+  build script, workflow or release, and never add `snaptrade-python-sdk` to
+  `backend/requirements.txt`. Customers would need SnapTrade OAuth or a
+  Commercial key, which is a different design: ask the owner first.
+- Only the Owner's Schwab accounts use it: an account must be on a Schwab
+  connection and match a Schwab portfolio included in Owner. Every other
+  portfolio, including **Adam** and **Kayden**, keeps its existing file imports.
+  Do not widen this without the owner asking.
+- Keep it read-only: no order, trade or connection-changing calls, no
+  `registerSnapTradeUser`, `userId` or `userSecret`, and do not store raw
+  SnapTrade responses. See `docs/snaptrade-personal.md`.
+
 ## API Keys and Secrets
 
-Every provider key (Tiingo, FRED, Alpha Vantage, Anthropic, E*TRADE) is entered by the user
+Every provider key (Tiingo, FRED, Alpha Vantage, Anthropic, E*TRADE, SnapTrade) is entered by the user
 in Settings and stored only in the local database. Never put a key, secret or
 token in code, tests, docs, logs, commits or error messages. Never commit,
 bundle or share `portfolio.db` or its backups.

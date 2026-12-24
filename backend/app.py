@@ -19856,6 +19856,15 @@ except ImportError:
 else:
     _routes_etrade.register_routes(sys.modules[__name__])
 
+# SnapTrade Personal key and read-only accounts (routes/snaptrade.py).
+# Owner's copy only; customer builds leave it out: docs/snaptrade-personal.md.
+try:
+    from routes import snaptrade as _routes_snaptrade  # noqa: E402
+except ImportError:
+    pass
+else:
+    _routes_snaptrade.register_routes(sys.modules[__name__])
+
 # Broker symbol: moved to routes/symbols.py (scripts/split_app_routes.py).
 from routes import symbols as _routes_symbols  # noqa: E402
 _routes_symbols.register_routes(sys.modules[__name__])

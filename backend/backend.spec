@@ -13,7 +13,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['etrade', 'routes.etrade'],  # docs/etrade-customer-builds.md
+    excludes=['etrade', 'routes.etrade', 'snaptrade_personal', 'routes.snaptrade', 'snaptrade_client'],  # docs/etrade-customer-builds.md, docs/snaptrade-personal.md
     noarchive=False,
     optimize=0,
 )
