@@ -91,6 +91,10 @@ $pyinstallerArgs = @(
   # docs/etrade-customer-builds.md
   "--exclude-module", "etrade",
   "--exclude-module", "routes.etrade",
+  # docs/snaptrade-personal.md: owner's copy only, never distributed
+  "--exclude-module", "snaptrade_personal",
+  "--exclude-module", "routes.snaptrade",
+  "--exclude-module", "snaptrade_client",
   "app.py"
 )
 foreach ($hiddenImport in $hiddenImports) {

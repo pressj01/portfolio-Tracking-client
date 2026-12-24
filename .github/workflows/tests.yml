@@ -86,6 +86,15 @@ jobs:
             exit 1
           fi
 
+      # docs/snaptrade-personal.md: a Personal key must never be distributed.
+      - name: SnapTrade Personal is not in the customer build
+        shell: bash
+        run: |
+          if grep -rlE "api/snaptrade|dashboard\.snaptrade\.com" dist --include="*.js"; then
+            echo "The SnapTrade Personal connection must never ship to customers."
+            exit 1
+          fi
+
   pages:
     name: Page smoke tests (Playwright)
     # Every page opened on a fresh, empty database (e2e/pages.spec.mjs). On

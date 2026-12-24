@@ -6,7 +6,8 @@ import { useAdviceNoticeVisibility } from '../components/NotFinancialAdviceNotic
 import AlphaVantageSettingsCard from '../components/AlphaVantageSettingsCard'
 import AssistantKeyCards from '../components/AssistantKeyCards'
 import ETradeSettingsCard from '../components/ETradeSettingsCard'
-import { ETRADE_DATA } from '../features'
+import SnapTradeSettingsCard from '../components/SnapTradeSettingsCard'
+import { ETRADE_DATA, SNAPTRADE_DATA } from '../features'
 import LicenseSettingsCard from '../components/LicenseSettingsCard'
 import { desktopNotificationsAvailable, readNotificationLevel } from '../components/DesktopNotifier'
 import { NOTIFICATION_LEVEL_KEY } from '../utils/desktopNotifications'
@@ -1345,6 +1346,8 @@ export default function Settings() {
       <AssistantKeyCards />
 
       {ETRADE_DATA && <ETradeSettingsCard />}
+
+      {SNAPTRADE_DATA && <SnapTradeSettingsCard />}
 
       <LicenseSettingsCard />
 
