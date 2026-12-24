@@ -57,6 +57,9 @@ owner's own copy, run from source, and there is no plan to offer it to customers
   connection and match a Schwab portfolio included in Owner. Every other
   portfolio, including **Adam** and **Kayden**, keeps its existing file imports.
   Do not widen this without the owner asking.
+- Prices: SnapTrade is only a **backup**. A refresh may use Schwab's price for
+  an Owner Schwab holding that Tiingo and Yahoo could not price, on that row
+  only. Never let it replace a provider's price or price another portfolio.
 - Keep it read-only: no order, trade or connection-changing calls, no
   `registerSnapTradeUser`, `userId` or `userSecret`, and do not store raw
   SnapTrade responses. See `docs/snaptrade-personal.md`.
