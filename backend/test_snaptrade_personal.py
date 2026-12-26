@@ -21,7 +21,7 @@ import pytest
 import snaptrade_personal as st
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = ("snaptrade_personal", "routes.snaptrade", "snaptrade_client")
+MODULES = ("snaptrade_personal", "snaptrade_sync", "routes.snaptrade", "snaptrade_client")
 CLIENT_ID, CONSUMER_KEY = "client-1234", "consumerkeyABCDEFGHIJ0123456789"
 
 
