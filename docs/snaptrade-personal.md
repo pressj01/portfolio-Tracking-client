@@ -54,24 +54,47 @@ A SnapTrade price is not used when:
 - the price is not in USD.
 
 If SnapTrade cannot be reached, the refresh carries on exactly as before.
-Nothing else is written: quantities, cash, dividends and imports are unchanged,
-and Schwab file imports work as before for every portfolio.
+A refresh writes nothing else: quantities, cash, dividends and imports are
+unchanged, and Schwab file imports work as before for every portfolio.
+
+## Sync from Schwab: share counts and cash, after review
+
+**Settings → Sync from Schwab** (`backend/snaptrade_sync.py`, routes
+`GET /api/snaptrade/sync` and `POST /api/snaptrade/sync/apply`) compares Schwab's
+share counts and USD cash with the same Owner Schwab portfolios. It is manual:
+nothing is checked on a schedule, and nothing is written until the user ticks
+changes and confirms.
+
+- A different share count sets the holding's quantity the way a share-count
+  edit in Holdings does: cost per share stays, total cost follows the shares, and
+  the DRIP baseline restarts. No transaction is written or changed.
+- When the portfolio's last Schwab file import is newer than SnapTrade's data,
+  the import wins: the difference is shown and cannot be applied.
+- A ticker only Schwab has is added only when ticked, at Schwab's cost per share
+  (refused when that cost does not fit the price). A ticker only the app has is
+  removed only when ticked, as a positions file that no longer lists it would;
+  its transactions are kept. Nothing is removed when Schwab returns no positions.
+- Options, futures, bonds, shorts and non-USD positions are left to the file imports.
+- Apply reads SnapTrade again under a lock and writes only what that fresh read
+  still shows. The request names tickers; the numbers it echoes are only compared,
+  never written. A backup is taken first, and all writes are one transaction.
 
 ## What keeps it out of customer builds
 
 | Where | How |
 |---|---|
-| `backend/snaptrade_personal.py` | Refuses to load in a packaged app (`sys.frozen`) |
-| `scripts/build-backend.ps1`, `backend/backend.spec`, both jobs in `.github/workflows/build-installer.yml` | Exclude `snaptrade_personal`, `routes.snaptrade` and `snaptrade_client` |
+| `backend/snaptrade_personal.py`, `backend/snaptrade_sync.py` | Refuse to load in a packaged app (`sys.frozen`) |
+| `scripts/build-backend.ps1`, `backend/backend.spec`, both jobs in `.github/workflows/build-installer.yml` | Exclude `snaptrade_personal`, `snaptrade_sync`, `routes.snaptrade` and `snaptrade_client` |
 | `backend/requirements.txt` | Does not list `snaptrade-python-sdk` |
-| `src/features.js` | `SNAPTRADE_DATA` is false in `vite build`, which drops the Settings card |
-| `backend/test_snaptrade_personal.py`, `.github/workflows/tests.yml` | Fail if any of the above is undone |
+| `src/features.js` | `SNAPTRADE_DATA` is false in `vite build`, which drops both Settings cards |
+| `backend/test_snaptrade_personal.py`, `backend/test_snaptrade_sync.py`, `.github/workflows/tests.yml` | Fail if any of the above is undone |
 | `AGENTS.md` | Tells every AI model working in the repository the same rules |
 
 ## Rules
 
-- Read-only: accounts, balances, positions and connections. No order, trade or
-  connection-changing endpoint.
+- Read-only toward SnapTrade: accounts, balances, positions and connections. No
+  order, trade or connection-changing endpoint. The only writes are to this app's
+  database: backup prices, and share counts and cash the user chose to sync.
 - Backup prices only: never replace a provider's price, never price a holding
   outside Owner's Schwab portfolios, and store only the price on that row.
 - No `registerSnapTradeUser`, `userId` or `userSecret`: Personal keys don't use them.

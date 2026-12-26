@@ -21,7 +21,7 @@ import pytest
 import snaptrade_personal as st
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = ("snaptrade_personal", "routes.snaptrade", "snaptrade_client")
+MODULES = ("snaptrade_personal", "snaptrade_sync", "routes.snaptrade", "snaptrade_client")
 CLIENT_ID, CONSUMER_KEY = "client-1234", "consumerkeyABCDEFGHIJ0123456789"
 
 
@@ -262,7 +262,9 @@ def test_routes_never_return_the_key(ready):
     import app as app_module
     ready(FakeSnapTrade([SCHWAB], [_account("acct-alpha", "XXXX1111")]))
     rules = {r.rule for r in app_module.app.url_map.iter_rules() if r.rule.startswith("/api/snaptrade")}
-    assert rules == {"/api/snaptrade/provider", "/api/snaptrade/accounts"}
+    # The sync routes (snaptrade_sync.py) have their own tests, key included, in test_snaptrade_sync.py.
+    assert rules == {"/api/snaptrade/provider", "/api/snaptrade/accounts",
+                     "/api/snaptrade/sync", "/api/snaptrade/sync/apply"}
     client = app_module.app.test_client()
     for response in (client.get("/api/snaptrade/provider"), client.get("/api/snaptrade/accounts"),
                      client.post("/api/snaptrade/provider", json={"enabled": True})):

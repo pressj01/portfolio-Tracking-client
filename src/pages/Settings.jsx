@@ -7,6 +7,7 @@ import AlphaVantageSettingsCard from '../components/AlphaVantageSettingsCard'
 import AssistantKeyCards from '../components/AssistantKeyCards'
 import ETradeSettingsCard from '../components/ETradeSettingsCard'
 import SnapTradeSettingsCard from '../components/SnapTradeSettingsCard'
+import SnapTradeSyncCard from '../components/SnapTradeSyncCard'
 import { ETRADE_DATA, SNAPTRADE_DATA } from '../features'
 import LicenseSettingsCard from '../components/LicenseSettingsCard'
 import { desktopNotificationsAvailable, readNotificationLevel } from '../components/DesktopNotifier'
@@ -1348,6 +1349,7 @@ export default function Settings() {
       {ETRADE_DATA && <ETradeSettingsCard />}
 
       {SNAPTRADE_DATA && <SnapTradeSettingsCard />}
+      {SNAPTRADE_DATA && <SnapTradeSyncCard />}
 
       <LicenseSettingsCard />
 

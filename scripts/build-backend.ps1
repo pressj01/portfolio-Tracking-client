@@ -93,6 +93,7 @@ $pyinstallerArgs = @(
   "--exclude-module", "routes.etrade",
   # docs/snaptrade-personal.md: owner's copy only, never distributed
   "--exclude-module", "snaptrade_personal",
+  "--exclude-module", "snaptrade_sync",
   "--exclude-module", "routes.snaptrade",
   "--exclude-module", "snaptrade_client",
   "app.py"

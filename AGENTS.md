@@ -43,8 +43,9 @@ may use it, and the owner does not have one yet.
 
 ## SnapTrade Personal Is Never Distributed
 
-The SnapTrade connection (`backend/snaptrade_personal.py`,
-`backend/routes/snaptrade.py`, `src/components/SnapTradeSettingsCard.jsx`) uses
+The SnapTrade connection (`backend/snaptrade_personal.py`, `backend/snaptrade_sync.py`,
+`backend/routes/snaptrade.py`, `src/components/SnapTradeSettingsCard.jsx`,
+`src/components/SnapTradeSyncCard.jsx`) uses
 the owner's SnapTrade **Personal** API key. A Personal key stands for its owner:
 SnapTrade forbids putting it in an app given to anyone else. It is for the
 owner's own copy, run from source, and there is no plan to offer it to customers.
@@ -60,7 +61,11 @@ owner's own copy, run from source, and there is no plan to offer it to customers
 - Prices: SnapTrade is only a **backup**. A refresh may use Schwab's price for
   an Owner Schwab holding that Tiingo and Yahoo could not price, on that row
   only. Never let it replace a provider's price or price another portfolio.
-- Keep it read-only: no order, trade or connection-changing calls, no
+- Share counts and cash: only through Sync from Schwab (`snaptrade_sync.py`),
+  only what the user reviewed and ticked, never on a schedule or as a side
+  effect. It sets quantities like a Holdings edit and never writes or changes
+  transactions or cost per share; a newer Schwab file import wins over SnapTrade.
+- Keep it read-only toward SnapTrade: no order, trade or connection-changing calls, no
   `registerSnapTradeUser`, `userId` or `userSecret`, and do not store raw
   SnapTrade responses. See `docs/snaptrade-personal.md`.
 

@@ -781,16 +781,20 @@ def _project_dividend_payments_for_month(holdings, events, selected_month):
         if frequency == "M":
             predicted = _monthly_payment_pattern_date(cycle_history, year, month)
             if predicted is None and event_pay_date is not None:
-                cursor = pd.Timestamp(event_pay_date)
-                guard = 0
-                while cursor.date() < start and guard < 120:
-                    cursor = _app._advance_dividend_cycle(cursor, "M", 1)
-                    guard += 1
-                while cursor.date() > end and guard < 240:
-                    cursor = _app._add_months_preserving_day(cursor, -1)
-                    guard += 1
+                # Count whole months from the known pay date. Stepping from the
+                # previous month instead let a 31st drift to the 28th for good
+                # after February.
+                anchor = pd.Timestamp(event_pay_date)
+                months_away = (year - event_pay_date.year) * 12 + month - event_pay_date.month
+                cursor = _app._add_months_preserving_day(anchor, months_away)
                 if start <= cursor.date() <= end:
                     predicted = _next_business_date(cursor.date())
+                    if predicted > end:
+                        # A month-end date on a weekend: rolling forward left the
+                        # month, and the next month's own cycle never picks it
+                        # up, so the payment vanished. Pay on the last business
+                        # day of this month instead.
+                        predicted = _previous_business_date(cursor.date())
             predicted = predicted or _last_business_date(year, month)
         else:
             ex_ts = _app._parse_timestamp_value(item.get("date") or item.get("ex_div_date"))
