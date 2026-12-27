@@ -19,6 +19,7 @@ import {
   formatGapPoints, fundUnderlyingReturn, pointsLabel, rangeYears, thresholdForYears,
 } from '../utils/fundUnderlyingReturn'
 import { fiveYearLoss as fiveYearLossFor, pts, thresholdAdvice, useThresholdPerYear } from '../utils/overDistributionPreference'
+import OverDistributionBadge from '../components/OverDistributionBadge'
 import { buildSubcategoryTree, expandSubcategorySelection, indentedName } from '../utils/categoryHierarchy'
 import GradeBreakdownModal, { GradeButton } from '../components/GradeBreakdownModal'
 
@@ -184,6 +185,7 @@ const OVER_DISTRIBUTION_HELP = 'The red ▼ Over-distributing badge under TR/Und
   + 'Falling markets: a fund\'s NAV falls with its market whatever it pays out. A plain fund owns what its underlying tracks, a put writer also loses on its puts, and a covered-call fund owns what it writes calls on (stocks, gold, bitcoin), with the premium only cushioning part of the drop. So when the underlying named under the ratio fell and the fund\'s own total return (distributions reinvested) kept up with it, a grey Fell with market note appears instead of the red badge. A fund that did worse than its falling market stays red, and so does one that lost NAV while its market was flat or up (for a covered-call fund, where its upside is capped). '
   + 'The market margins grow with the square root of the range, as random swings do: the underlying counts as falling when it lost more than 1 point over a year (0.5 over 3M, 2.2 over 5Y, never below a quarter point), and the fund counts as keeping up when it was no further behind than that, or than 5% of the market\'s fall when the market fell hard (2.3 points when it fell 46%). '
   + 'The hover names what the fund sells (from your answer in its NAV check, its holdings, the app\'s strategy label or covered-call check, or family: every Overlay Shares fund) and gives the month-by-month count: in how many complete months it paid out and its price still fell. It also says what the NAV column found. The two can disagree because they ask different questions: the badge asks whether the fund paid out more than it earned over the range; the NAV column asks whether it kept less capital than its reference after both paid the same cash, in repeated months while the reference was flat or up. '
+  + 'An Include (manual) benchmark, used only when a fund has no documented underlying, never excuses a fall: it can be unrelated to the fund. With only one payment in the range (a quarterly payer on 3M, a monthly payer on 1M) the margin is that whole payment, because ex-dividend timing cannot be told apart from over-distributing; a longer range tells you more. '
   + 'Hover the badge for this fund\'s numbers. Not shown for funds younger than the range, or for Open G/L.'
 
 const HELP_ITEMS = [
@@ -389,7 +391,7 @@ function flaggedTickers(rows, options, perYear) {
     .filter(row => row.navMeta)
     .filter(row => {
       const over = fundUnderlyingReturn(row.navMeta, { ...options, thresholdPerYear: perYear, divFrequency: row.divFrequency }).overDistribution
-      return over && !over.marketDriven
+      return Boolean(over?.counted)
     })
     .map(row => row.ticker)
 }
@@ -411,7 +413,8 @@ function OverDistributionThreshold({ rows, options, perYear, onChange }) {
   const proposed = valid ? typed / 100 : perYear
   const changed = valid && Math.abs(proposed - perYear) > 1e-9
   const years = rangeYears(options.requestedStart, options.rangeEnd)
-  const range = options.periodLabel || 'this range'
+  // The range name arrives with the NAV assessment; until then say it is loading.
+  const range = options.periodLabel || null
   const margin = thresholdForYears(years, perYear)
   const nextMargin = thresholdForYears(years, proposed)
   const now = useMemo(() => flaggedTickers(rows, options, perYear), [rows, options, perYear])
@@ -427,7 +430,7 @@ function OverDistributionThreshold({ rows, options, perYear, onChange }) {
     <details className="ci-help ci-threshold">
       <summary>
         Over-distribution threshold: {pts(perYear)} pts/yr
-        {!options.lifetimeRange && ` · ${pointsLabel(margin)} on ${range}`}
+        {!options.lifetimeRange && (range ? ` · ${pointsLabel(margin)} on ${range}` : ' · loading the range…')}
       </summary>
       <div className="ci-threshold-body">
         <p>
@@ -469,7 +472,7 @@ function OverDistributionThreshold({ rows, options, perYear, onChange }) {
               <p className="ci-threshold-warn">Enter {pts(THRESHOLD_LIMITS.min)} to {pts(THRESHOLD_LIMITS.max)} pts/yr.</p>
             )}
             <p>
-              <strong>On {range}:</strong> the margin is {pointsLabel(margin)}
+              <strong>On {range || 'the selected range'}:</strong> the margin is {pointsLabel(margin)}
               {!rows.length
                 ? '. Holdings are still loading, so the flag count will appear in a moment.'
                 : ` and ${now.length} holding${now.length === 1 ? ' is' : 's are'} flagged.`}
@@ -1028,11 +1031,7 @@ const COLUMN_DEFS = {
       const ratio = finite(capture.ratio)
       const gap = finite(capture.gap)
       const over = capture.overDistribution
-      const flag = over
-        ? (over.marketDriven
-          ? <span className="ci-over-dist ci-over-dist--market" title={capture.note}>Fell with market</span>
-          : <span className="ci-over-dist" title={capture.note}>▼ Over-distributing</span>)
-        : null
+      const flag = over ? <OverDistributionBadge over={over} title={capture.note} /> : null
       if (ratio === null && gap === null) {
         const unavailable = capture.insufficientHistory || capture.lifetimeRange
         return (

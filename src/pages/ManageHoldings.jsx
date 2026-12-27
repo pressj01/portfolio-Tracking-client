@@ -36,6 +36,7 @@ import {
 import { prorateAnnualYield, returnVsYield } from '../utils/returnVsYield'
 import { useNavAssessment } from '../utils/navAssessment'
 import { formatGapPoints, fundUnderlyingReturn } from '../utils/fundUnderlyingReturn'
+import OverDistributionBadge from '../components/OverDistributionBadge'
 import { useThresholdPerYear } from '../utils/overDistributionPreference'
 import { useTickerResearch } from '../context/TickerResearchContext'
 import { gradingSettingsQuery } from '../utils/gradingPreferences'
@@ -3823,9 +3824,7 @@ export default function ManageHoldings() {
                 {!measured ? (unavailable ? 'N/A' : '—') : ratio != null ? `${(ratio * 100).toFixed(2)}%` : formatGapPoints(capture.gap)}
               </span>
               {capture.reference && measured && <span className="mh-trund-ref">vs {capture.reference}</span>}
-              {capture.overDistribution && (capture.overDistribution.marketDriven
-                ? <span className="ci-over-dist ci-over-dist--market">Fell with market</span>
-                : <span className="ci-over-dist">▼ Over-distributing</span>)}
+              <OverDistributionBadge over={capture.overDistribution} />
             </div>
           </td>
         )
