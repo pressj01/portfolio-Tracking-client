@@ -358,6 +358,20 @@ class StatusLogTests(unittest.TestCase):
             dh.record_statuses(self.conn, [{"ticker": ticker, "status": status,
                                             "reasons": [f"{ticker} {status} reason"]}], day)
 
+    def test_quality_history_keeps_last_monthly_reading_and_recent_drip(self):
+        import json
+        from routes.payment_ledger import _quality_history
+        day = TODAY.isoformat()
+        self._log("ABC", (0, "watch"))
+        self._log("XYZ", (0, "covered"))
+        self.conn.execute(
+            "INSERT INTO drip_score_runs (set_id, run_at, params_json, rows_json) VALUES (1, ?, '{}', ?)",
+            (day, json.dumps({"rows": [{"ticker": "ABC", "effective_end": day, "opportunity": 61}]})))
+        result = _quality_history(self.conn, [{"ticker": "ABC"}], TODAY)
+        self.assertEqual(result["history"]["ABC"][day[:7]]["status"], "watch")
+        self.assertNotIn("XYZ", result["history"])
+        self.assertEqual(result["drip"]["ABC"]["score"], 61)
+
     def test_worsening_is_reported_from_the_first_day_of_the_new_status(self):
         self._log("AAAA", (5, "watch"), (4, "watch"), (3, "uncovered"), (1, "uncovered"))
         since = (TODAY - timedelta(days=14)).isoformat()

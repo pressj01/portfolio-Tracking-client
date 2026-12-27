@@ -144,6 +144,7 @@ export const HELP_GROUPS = [
       { id: 'growth-income-freedom', label: 'Growth & Income Freedom' },
       { id: 'portfolio-builder', label: 'Portfolio Builder' },
       { id: 'replacement-analyzer', label: 'Portfolio Replacement Analyzer' },
+      { id: 'what-if', label: 'Portfolio What-If Sandbox' },
       { id: 'trade-preview', label: 'How does my account change if I buy this?' },
       { id: 'portfolio-tester', label: 'Portfolio Tester' },
       { id: 'rebalance-wizard', label: 'Rebalance Wizard' },

@@ -1,5 +1,20 @@
 import { HelpScreenshot } from './shared'
 
+export function WhatIfHelp() {
+  return <section>
+    <h2>Portfolio What-If Sandbox</h2>
+    <p>Under Analysis, open Planning &amp; Optimization and select Portfolio What-If Sandbox. Choose the portfolio first. Everything in the sandbox is hypothetical.</p>
+    <ol>
+      <li>Choose Sell % and enter a holding ticker. Use 100 for a complete sale. Add a row for each additional ticker.</li>
+      <li>Use Buy USD to allocate cash. Leave yield blank to use holding or market data. An override applies only to the new purchase. Money left over stays in cash.</li>
+      <li>Use Distributions to change reinvestment for the whole remaining position. Reinvestment only changes the mix between cash received and income reinvested.</li>
+      <li>Set a cash reserve and stress assumptions. An extra category decline adds percentage points to the market decline. A 20% market decline plus 10 points means a 30% decline for that category.</li>
+      <li>Compare portfolios to see income, quality coverage, concentration, stress loss and estimated shares. Funds without sufficient history are unscored.</li>
+    </ol>
+    <p>Save different names to keep multiple plans on this computer. Reload a plan and compare again to use current prices. No trades are placed or recorded.</p>
+  </section>
+}
+
 export function TradePreviewHelp() {
   return <div>
     <h2>How does my account change if I buy this?</h2>

@@ -186,6 +186,22 @@ export function DiversificationHelp() {
           defining them on <strong>Fund Definitions</strong> feeds this tab too.</li>
       </ul>
 
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Income tab (Income Concentration)</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Where the portfolio&apos;s income actually comes from. Under Analysis → Portfolio Diagnostics, open
+        <strong> Income Concentration</strong>, or choose the <strong>Income</strong> tab here. Holdings are weighted by
+        their expected annual income instead of their value, because an income portfolio can hold 45 funds and still
+        receive most of its income from eight of them.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9' }}>
+        <li><strong>Summary cards</strong>: annual income, how many holdings pay half (and 80%) of it, what the top 10 pay, and the largest share of income that comes from one strategy.</li>
+        <li><strong>Group by</strong> Holding, Issuer, Underlying index, Strategy, Sector, Covered-call exposure or Payment frequency. Click a row to see the holdings in it.</li>
+        <li><strong>Largest</strong>, <strong>Top 3</strong> and <strong>Effective sources</strong> (1 ÷ the sum of squared shares) show how concentrated that grouping is. Ten equal sources give 10; one source paying everything gives 1.</li>
+        <li><strong>Issuer</strong> is the fund company recorded for each fund, else matched from the app&apos;s issuer names, Yahoo&apos;s fund family or the provider lists, and as a last resort the fund&apos;s own name. A stock, REIT or BDC is its own issuer.</li>
+        <li><strong>Underlying index</strong>, <strong>Strategy</strong> and <strong>Covered-call exposure</strong> come from the NAV assessment. <strong>Sector</strong> splits each fund&apos;s income by its sector weights, as the Sectors tab does for value.</li>
+        <li>Concentration is not a verdict on its own. Pair it with Income Quality and Income at Risk to see whether the concentrated income is sustainable. The tab&apos;s <strong>How to read Income Concentration</strong> section has the details.</li>
+      </ul>
+
       <StressTestTabHelp />
     </div>
   )

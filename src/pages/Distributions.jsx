@@ -7,6 +7,7 @@ import DistributionIncomeFloor from './DistributionIncomeFloor'
 import DistributionDripLedger from './DistributionDripLedger'
 import DistributionChanges from './DistributionChanges'
 import IncomeChangeAnalyzer from './IncomeChangeAnalyzer'
+import IncomeQuality from './IncomeQuality'
 import ForecastAccuracy from './ForecastAccuracy'
 import DistributionHealth from './DistributionHealth'
 import DividendReliability from './DividendReliability'
@@ -21,7 +22,7 @@ import './Distributions.css'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const TABS = [
   ['monthly', 'Monthly Income'], ['forecast-accuracy', 'Forecast Accuracy'], ['reliability', 'Dividend Reliability'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'],
-  ['income-changes', 'Income Change Analyzer'], ['health', 'Distribution Health'], ['portfolio', 'Portfolio Income'],
+  ['income-changes', 'Income Change Analyzer'], ['quality', 'Income Quality'], ['health', 'Distribution Health'], ['portfolio', 'Portfolio Income'],
   ['floor', 'Income Floor'], ['drip', 'DRIP Ledger'],
 ]
 const TAB_IDS = new Set(TABS.map(([id]) => id))
@@ -511,10 +512,11 @@ export default function Distributions() {
 
   const models = modelsState?.key === profileQueryString ? modelsState.list : null
   const forecasting = tab === 'forecast-accuracy'
-  const activeModel = !forecasting && useModel && models?.length ? models.find(m => m.id === modelId) || models[0] : null
+  const quality = tab === 'quality'
+  const activeModel = !quality && !forecasting && useModel && models?.length ? models.find(m => m.id === modelId) || models[0] : null
   const builderId = activeModel?.id ?? null
   // Wait for the model list before loading, so a remembered model does not first load the portfolio.
-  const sourceReady = !forecasting && (!useModel || models != null)
+  const sourceReady = !forecasting && (quality || !useModel || models != null)
   const snapshotKey = `${profileQueryString}:${refresh}:${builderId ? `model:${builderId}` : 'own'}`
   const historyKey = `${snapshotKey}:${year || 'current'}`
   const exclusionKey = exclusionStorageKey(profileQueryString, builderId)
@@ -579,9 +581,9 @@ export default function Distributions() {
   }, [holdings])
   const symbols = [...new Set([...(allHoldings ? holdings : incomeHoldings).map(h => h.ticker), ...custom])].sort()
   const reliability = tab === 'reliability'
-  const symbolKey = (reliability ? [...heldTickers].sort() : symbols).join(',')
+  const symbolKey = (reliability || quality ? [...heldTickers].sort() : symbols).join(',')
   const marketKey = `${snapshotKey}:${marketRefresh}:${symbolKey}`
-  const marketEnabled = (reliability || tab === 'analyzer' || tab === 'changes' || tab === 'portfolio') && Boolean(currentSnapshot)
+  const marketEnabled = (quality || reliability || tab === 'analyzer' || tab === 'changes' || tab === 'portfolio') && Boolean(currentSnapshot)
   const marketReady = Boolean(marketState?.key === marketKey && marketState.complete)
 
   useEffect(() => {
@@ -636,7 +638,7 @@ export default function Distributions() {
   return <div className="page dashboard distributions-page">
     <header className="dist-page-header"><div><h1>Distributions</h1><p className="dist-note">Track payment history, compare payout yields and understand where portfolio income comes from. <strong>{sourceName}</strong>{activeModel ? ` (Portfolio Builder model saved in ${activeModel.account_name || currentProfileName})` : ''}{data ? ` · through ${data.as_of}` : ''}</p></div>
       <button type="button" className="btn" onClick={() => setRefresh(v => v + 1)} disabled={!forecasting && loading}>Refresh data</button></header>
-    {!forecasting && <SourcePicker portfolioName={currentProfileName} models={models} useModel={useModel} setUseModel={setUseModel} activeModel={activeModel} setModelId={setModelId} />}
+    {!quality && !forecasting && <SourcePicker portfolioName={currentProfileName} models={models} useModel={useModel} setUseModel={setUseModel} activeModel={activeModel} setModelId={setModelId} />}
     {model && <ModelBanner model={model} />}
     <div className="tabs dist-tabs" aria-label="Distribution views">{TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}</div>
     {forecasting && <ForecastAccuracy key={profileQueryString} refreshKey={refresh} />}
@@ -649,6 +651,8 @@ export default function Distributions() {
       {tab === 'changes' && <DistributionChanges rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={holdings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
       {tab === 'income-changes' && <IncomeChangeAnalyzer key={snapshotKey} today={data.as_of} model={model} range={incomeRange} setRange={setIncomeRange} />}
       {tab === 'analyzer' && <Analyzer rows={marketRowsFor(analyzerSymbols)} loading={loadingMarket} holdings={shownIncomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
+      {quality && <IncomeQuality key={snapshotKey} holdings={holdings} asOf={data.as_of}
+        marketRows={marketRows} loading={loadingMarket} focus={searchParams.get('ticker')} />}
       {tab === 'health' && <DistributionHealth refreshKey={refresh} model={model} />}
       {reliability && <DividendReliability key={snapshotKey} model={model} asOf={data.as_of}
         total={heldTickers.size} loading={loadingMarket} rows={marketState?.key === marketKey ? marketState.rows : []} />}

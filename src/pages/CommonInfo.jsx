@@ -1031,7 +1031,7 @@ const COLUMN_DEFS = {
       const ratio = finite(capture.ratio)
       const gap = finite(capture.gap)
       const over = capture.overDistribution
-      const flag = over ? <OverDistributionBadge over={over} title={capture.note} /> : null
+      const flag = over ? <OverDistributionBadge over={over} title={capture.note} ticker={row.ticker} /> : null
       if (ratio === null && gap === null) {
         const unavailable = capture.insufficientHistory || capture.lifetimeRange
         return (

@@ -243,3 +243,16 @@ button.income-step:disabled { color: var(--text-dim); }
 .income-detail { text-align: left; padding: .35rem 0; font-size: .82rem; white-space: normal; }
 .income-detail p { color: var(--text-dim); margin: .35rem 0; }
 .income-event { display: grid; grid-template-columns: 8rem 13rem 1fr; gap: .5rem; padding: .35rem 0; margin-top: .35rem; border-top: 1px solid var(--border); }
+
+.iq-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:.7rem; margin:1rem 0 }
+.iq-grid .summary-card { margin:0; min-width:0 }
+.iq-bar { display:flex; height:12px; border-radius:6px; overflow:hidden; margin-bottom:1rem }
+.iq input[type=number] { color:var(--text); background:var(--surface); border:1px solid var(--border); padding:.4rem; border-radius:5px; width:6rem }
+.iq summary { cursor:pointer; color:var(--accent); font-weight:600 }
+.iq .iq-detail { white-space:normal; width:20rem; text-align:left; line-height:1.5 }
+.iq-trend { display:flex; gap:.6rem; overflow:auto; padding:.5rem 0 }
+.iq-trend > div { display:grid; flex:1; min-width:60px; gap:.25rem; text-align:center; font-variant-numeric:tabular-nums }
+.iq-trend meter { width:100% }
+.iq-history button { cursor:pointer; font:inherit; background:var(--surface); padding:.45rem; border:1px solid var(--border); border-radius:5px }
+.iq-history button[aria-pressed=true], .iq-history button:hover { border-color:var(--accent) }
+.iq section, .iq .dist-controls { margin-top:1.4rem }

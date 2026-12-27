@@ -67,6 +67,33 @@ def _sector_preview(conn, pids, purchases, held_tickers, logger):
     }
 
 
+@_route("/api/what-if", methods=["GET"])
+def sandbox_positions():
+    """A read-only snapshot. Do not refresh DRIP flags or save proposed trades."""
+    is_agg, pids = _app.get_profile_filter()
+    conn = _app.get_connection()
+    try:
+        cash_ids = _app._cash_profile_ids_for_read(conn, is_agg, pids)
+        cash = conn.execute(
+            f"SELECT COALESCE(SUM(cash_value),0) FROM profiles WHERE id IN ({','.join('?' for _ in cash_ids)})",
+            cash_ids).fetchone()[0]
+        rows = conn.execute(
+            f"""SELECT UPPER(TRIM(a.ticker)) AS ticker, a.quantity, a.current_value,
+                       a.estim_payment_per_year, a.div_frequency, a.reinvest, a.description,
+                       a.classification_type, c.name AS category
+                FROM all_account_info a LEFT JOIN categories c ON c.id=(
+                    SELECT tc.category_id FROM ticker_categories tc
+                    WHERE tc.profile_id=a.profile_id AND tc.ticker=a.ticker LIMIT 1)
+                WHERE a.profile_id IN ({','.join('?' for _ in pids)})
+                  AND a.quantity>0 AND a.ticker IS NOT NULL ORDER BY a.ticker""", pids)
+        positions = [dict(r) for r in rows]
+    finally:
+        conn.close()
+    for row in positions:
+        row["cash_like"] = bool(_app._is_money_market_holding(row))
+    return jsonify(cash=cash, positions=positions, as_of=datetime.date.today().isoformat())
+
+
 @_route("/api/trade-preview", methods=["POST"])
 def trade_preview_check():
     """Rules and sector exposure before and after proposed purchases."""

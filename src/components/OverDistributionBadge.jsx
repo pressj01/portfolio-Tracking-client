@@ -1,7 +1,13 @@
-// The TR/Und badge, shared by the Dashboard and Holdings tables: red when the
-// fund paid out more than it earned; grey when a falling market explains it.
-export default function OverDistributionBadge({ over, title, style }) {
+import { Link } from 'react-router-dom'
+
+// Keep the outer span for the fixed-width Holdings column.
+export default function OverDistributionBadge({ over, title, style, ticker }) {
   if (!over) return null
-  if (over.kind === 'market') return <span className="ci-over-dist ci-over-dist--market" title={title} style={style}>Fell with market</span>
-  return <span className="ci-over-dist" title={title} style={style}>▼ Over-distributing</span>
+  const market = over.kind === 'market'
+  const label = market ? 'Fell with market' : '▼ Over-distributing'
+  return <span className={`ci-over-dist${market ? ' ci-over-dist--market' : ''}`} title={title} style={style}>
+    {ticker ? <Link to={`/distributions?tab=quality&ticker=${encodeURIComponent(ticker)}`}
+      style={{ color: 'inherit' }} onClick={event => event.stopPropagation()}
+      aria-label={`${ticker} ${label}, view sustainability timeline`}>{label}</Link> : label}
+  </span>
 }

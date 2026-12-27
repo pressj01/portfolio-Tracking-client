@@ -235,6 +235,7 @@ export default function TradePreview() {
   const { profileQueryString } = useProfile()
   return <div className="page ra tp">
     <h1>How does my account change if I buy this?</h1>
+    <p>To model sales, cash reserves or reinvestment, open the <Link to="/what-if">What-If Sandbox</Link>.</p>
     <Preview key={profileQueryString} />
   </div>
 }

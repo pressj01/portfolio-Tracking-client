@@ -38,6 +38,24 @@ class BaselineTests(_DbCase):
         self.assertEqual(self.conn.execute("SELECT * FROM option_positioning_daily").fetchall(),
                          [('2026-12-11', '{}')])
 
+    def test_activity_review_is_opt_in_and_does_not_rewrite_history(self):
+        from unittest.mock import patch
+        with patch.object(sm, "MIGRATIONS", sm.MIGRATIONS[:16]):
+            database.ensure_tables_exist(self.conn)
+        self.conn.execute("INSERT INTO account_activity (activity_date,activity_type,dedupe_hash) VALUES ('2026-09-03','OTHER','row')")
+        self.assertEqual(sm.run_migrations(self.conn), [m.version for m in sm.MIGRATIONS[16:]])
+        self.assertEqual(self.conn.execute("SELECT reviewed_at,performance_treatment FROM account_activity").fetchone(), (None,'REVIEW'))
+        self.assertEqual(self.conn.execute("SELECT futures_sweep_treatment FROM profiles LIMIT 1").fetchone(), ('REVIEW',))
+        self.assertEqual(sm.run_migrations(self.conn), [])
+
+    def test_deferrals_are_unique_per_portfolio(self):
+        database.ensure_tables_exist(self.conn)
+        add = "INSERT INTO action_deferrals VALUES (?, 'metadata', NULL)"
+        for scope in ("profile:1", "aggregate:1"):
+            self.conn.execute(add, (scope,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(add, ("profile:1",))
+
     def test_fresh_database_records_the_baseline(self):
         database.ensure_tables_exist(self.conn)
         rows = self.conn.execute("SELECT version, name FROM schema_migrations").fetchall()

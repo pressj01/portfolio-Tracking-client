@@ -1,0 +1,23 @@
+.tr-page .oc { margin-bottom: 1rem }
+.oc summary { cursor: pointer }
+.oc fieldset { border: 0; padding: 0; margin: 1rem 0; min-width: 0 }
+.oc .oc-line, .oc .oc-fund { display: flex; gap: .7rem; flex-wrap: wrap; align-items: end }
+.oc .oc-line { margin: .85rem 0; align-items: center }
+.oc .oc-line:first-child { align-items: end }
+.oc label { display: grid; gap: .3rem; font-size: .84rem; color: var(--text-dim); min-width: 0 }
+.oc input:not([type=checkbox], [type=range]), .oc select {
+  min-width: 0; max-width: 100%; box-sizing: border-box; color: var(--text);
+  background: var(--surface); padding: .55rem; border-radius: 5px; border: 1px solid var(--border)
+}
+.oc .oc-funds { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr)) }
+.oc .oc-fund { display: grid; grid-template-columns: minmax(0, 1fr) 6rem auto; padding: .7rem; border: 1px solid var(--border); border-radius: .5rem }
+.oc .oc-fund .btn { padding: .45rem .7rem }
+.oc .oc-check { display: flex; align-items: center; gap: .5rem }
+.oc input[type=range] { width: min(100%, 15rem); accent-color: var(--accent) }
+.oc .oc-error { color: var(--p-ff9800) }
+.oc .oc-valid { color: var(--pos); font-weight: 600 }
+.oc tbody tr:last-child { background: color-mix(in srgb, var(--accent) 9%, transparent) }
+.oc tbody th .summary-sub { white-space: normal; max-width: 25rem }
+
+.oc .oc-review { margin: .75rem 0; padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; overflow-wrap: anywhere }
+.oc .oc-review p { margin: .4rem 0 }

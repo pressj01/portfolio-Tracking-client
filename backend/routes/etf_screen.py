@@ -12,6 +12,7 @@ from flask import request
 import datetime
 import pandas as pd
 import re
+import sqlite3
 
 _app = None  # the app module (app.py), set by register_routes
 _routes = []
@@ -499,13 +500,8 @@ def _account_alpha_price_lookup(rows, start, end):
     return price_on
 
 
-def _compute_account_alpha(conn, profile_ids, is_aggregate, period, custom_start, custom_end):
-    """Alpha and beta of the whole account's time-weighted return.
-
-    Returns a payload whose ``available`` flag says whether the data can
-    honestly support the number; when it cannot, ``reason``/``message`` say
-    what is missing so the Dashboard can explain the absence.
-    """
+def _account_window(conn, profile_ids, is_aggregate, period, custom_start, custom_end, min_points):
+    """Shared recorded account values and verified external cash flows."""
     import account_performance as ap
 
     if period == "lifetime":
@@ -531,6 +527,9 @@ def _compute_account_alpha(conn, profile_ids, is_aggregate, period, custom_start
     base = {
         "period_key": period_range["key"],
         "period_label": period_range["label"],
+        # The range asked for; the window can start later when recorded values
+        # or imported history begin later.
+        "requested_start": period_start.isoformat(),
     }
 
     # Owner is a rollup: its deposits and withdrawals live on the member
@@ -567,7 +566,6 @@ def _compute_account_alpha(conn, profile_ids, is_aggregate, period, custom_start
     window_start = max(period_start, covered[0])
     window_end = min(period_end, covered[1])
     points = [(day, value) for day, value in nav_points if window_start <= day <= window_end]
-    min_points = _REGRESSION_MIN_OBS + 1
     if len(points) < min_points:
         return _account_alpha_unavailable(
             "short_history",
@@ -590,13 +588,17 @@ def _compute_account_alpha(conn, profile_ids, is_aggregate, period, custom_start
             [*flow_profile_ids, first_day.isoformat(), last_day.isoformat()],
         ).fetchall()
     ]
-    review = conn.execute(
-        f"""SELECT COUNT(*) AS n FROM account_activity
-            WHERE profile_id IN ({placeholders})
-              AND performance_treatment = 'REVIEW'
-              AND activity_date > ? AND activity_date <= ?""",
+    review = [dict(row) for row in conn.execute(
+        f"""SELECT a.id, a.profile_id, p.name AS profile_name, a.activity_date,
+                   a.raw_type, a.description, a.base_amount, a.amount, a.currency,
+                   a.ticker, a.quantity, a.price_per_share, a.source_format
+            FROM account_activity a JOIN profiles p ON p.id = a.profile_id
+            WHERE a.profile_id IN ({placeholders})
+              AND a.performance_treatment = 'REVIEW'
+              AND a.activity_date > ? AND a.activity_date <= ?
+            ORDER BY a.activity_date, a.id""",
         [*flow_profile_ids, first_day.isoformat(), last_day.isoformat()],
-    ).fetchone()
+    )]
 
     price_on = _account_alpha_price_lookup(flow_rows, first_day, last_day)
     flows = []
@@ -623,9 +625,27 @@ def _compute_account_alpha(conn, profile_ids, is_aggregate, period, custom_start
             message = f"A recorded account value on {day} is zero or negative."
         return _account_alpha_unavailable(kind, message, **base)
 
+    return dict(available=True, points=points, flows=flows, index=index,
+                review=review, base=base, members=flow_profile_ids)
+
+
+def _compute_account_alpha(conn, profile_ids, is_aggregate, period, custom_start, custom_end):
+    """Alpha and beta of the whole account's time-weighted return.
+
+    Returns a payload whose ``available`` flag says whether the data can
+    honestly support the number; when it cannot, ``reason``/``message`` say
+    what is missing so the Dashboard can explain the absence.
+    """
+    window = _account_window(conn, profile_ids, is_aggregate, period, custom_start,
+                             custom_end, _REGRESSION_MIN_OBS + 1)
+    if not window["available"]:
+        return window
+    points, flows, index = window["points"], window["flows"], window["index"]
+    review, base = window["review"], window["base"]
+    first_day, last_day = points[0][0], points[-1][0]
     cache_key = (
         tuple(profile_ids), is_aggregate, first_day, last_day,
-        round(float(index.iloc[-1]), 10), len(index),
+        round(float(index.iloc[-1]), 10), len(index), len(review), len(flows),
     )
     cached = _app._cache_get(_ACCOUNT_ALPHA_CACHE, cache_key, _ACCOUNT_ALPHA_TTL_SEC)
     if cached is not None:
@@ -678,7 +698,7 @@ def _compute_account_alpha(conn, profile_ids, is_aggregate, period, custom_start
         ),
         "external_flow_count": len(flows),
         "net_external_flow": round(sum(value for _, value in flows), 2),
-        "review_count": int(review["n"] if review else 0),
+        "review_count": len(review),
     }
     _app._cache_set(_ACCOUNT_ALPHA_CACHE, cache_key, payload)
     return payload
@@ -1553,6 +1573,208 @@ def etf_screen_dividends():
         series[sym] = {"dates": dates, "amounts": amounts}
     return jsonify(series=series, requested_symbols=symbols)
 
+
+def _opportunity_allocations(args):
+    """Repeated fund=TICKER:basis_points pairs avoid rounding fractional percentages."""
+    pairs = args.getlist("fund")
+    if not pairs:
+        # Older clients send just the SPY percentage.
+        spy = args.get("spy", "50")
+        if not re.fullmatch(r"[0-9]{1,3}", spy) or int(spy) > 100:
+            raise ValueError("SPY weight must be between 0 and 100.")
+        return {"SPY": int(spy) * 100, "SCHD": 10000 - int(spy) * 100}
+    if len(pairs) > 20:
+        raise ValueError("Choose up to 20 funds.")
+    allocations = {}
+    for pair in pairs:
+        ticker, _, amount = pair.partition(":")
+        ticker = ticker.strip().upper()
+        if not re.fullmatch(r"[A-Z][A-Z0-9.-]{0,14}", ticker):
+            raise ValueError("Enter a valid US ticker for each fund.")
+        if ticker in allocations:
+            raise ValueError(f"{ticker} appears more than once.")
+        if not re.fullmatch(r"[0-9]{1,5}", amount) or int(amount) > 10000:
+            raise ValueError("Each allocation must be between 0% and 100%.")
+        allocations[ticker] = int(amount)
+    if sum(allocations.values()) != 10000:
+        raise ValueError("Allocations must total 100%.")
+    return allocations
+
+
+def _opportunity_quotes(raw, symbols):
+    """Never substitute another fund's close when a requested symbol is absent."""
+    quotes = {}
+    for symbol in symbols:
+        if isinstance(raw.columns, pd.MultiIndex):
+            if symbol not in raw.columns.get_level_values(1):
+                continue
+            frame = raw.xs(symbol, axis=1, level=1)
+        elif len(symbols) == 1:
+            frame = raw
+        else:
+            continue
+        if "Close" not in frame or "Dividends" not in frame:
+            continue
+        payouts = frame["Dividends"]
+        if "Capital Gains" in frame:
+            payouts = payouts + frame["Capital Gains"].fillna(0)
+        quotes[symbol] = {
+            day.date(): (float(price), float(dividend))
+            for day, price, dividend in zip(frame.index, frame["Close"], payouts)
+            if pd.notna(price) and pd.notna(dividend)
+        }
+    return quotes
+
+
+@_route("/api/total-return/opportunity", methods=["GET"])
+def opportunity_cost():
+    import account_performance as ap
+    from distribution_analysis import ESTIMATE_SOURCES
+
+    try:
+        allocations = _opportunity_allocations(request.args)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    aggregate, ids = _app.get_profile_filter()
+    conn = _app.get_connection()
+    try:
+        window = _account_window(
+            conn, ids, aggregate, request.args.get("period", "1y").lower(),
+            request.args.get("start_date"), request.args.get("end_date"), 2)
+        if not window["available"]:
+            return jsonify(window)
+        points, flows = window["points"], window["flows"]
+        first, last = points[0][0], points[-1][0]
+        members = window["members"]
+        income = conn.execute(
+            f"""SELECT SUM(amount) FROM dividend_payments
+                WHERE profile_id IN ({','.join('?' * len(members))})
+                AND payment_date > ? AND payment_date <= ?
+                AND LOWER(TRIM(COALESCE(source,''))) NOT IN ({','.join('?' * len(ESTIMATE_SOURCES))})""",
+            [*members, first.isoformat(), last.isoformat(), *ESTIMATE_SOURCES],
+        ).fetchone()[0]
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    finally:
+        conn.close()
+
+    sessions = [day.date() for day in pd.date_range(first, last)
+                if _app.is_nyse_trading_day(day.date())]
+    try:
+        raw = _app._chunked_yf_download(
+            list(allocations), start=first.isoformat(),
+            end=(last + datetime.timedelta(days=1)).isoformat(),
+            auto_adjust=False, actions=True, threads=False, group_by="column")
+        quotes = _opportunity_quotes(raw, allocations)
+    except Exception:
+        return jsonify(available=False, message="Benchmark history could not load. Try again.")
+    alternatives = {}
+    portfolios = {symbol: {symbol: 1.0} for symbol in allocations}
+    portfolios["Blend"] = {s: bp / 10000 for s, bp in allocations.items() if bp}
+    for label, weights in portfolios.items():
+        try:
+            alternatives[label] = ap.replay_benchmark(
+                points, flows, sessions, quotes, weights, request.args.get("reinvest") != "0")
+        except ValueError as exc:
+            alternatives[label] = dict(error=str(exc))
+    return jsonify(available=True, start=first.isoformat(), end=last.isoformat(),
+                   opening=points[0][1], observations=len(points), flows=len(flows),
+                   net=sum(amount for _, amount in flows), review=len(window["review"]),
+                   review_items=window["review"],
+                   account=ap.opportunity_metrics(window["index"], points[-1][1], income),
+                   allocations=allocations, alternatives=alternatives)
+
+
+
+def _attribution_sums(conn, members, first, last):
+    """Recorded amounts strictly inside the window, for the member accounts."""
+    from distribution_analysis import ESTIMATE_SOURCES
+    import option_trade_tracker
+
+    marks = ",".join("?" * len(members))
+    window = [first.isoformat(), last.isoformat()]
+
+    def total(sql, args):
+        value = conn.execute(sql, args).fetchone()[0]
+        return float(value or 0.0)
+
+    activity = f"""SELECT SUM(base_amount) FROM account_activity
+                   WHERE profile_id IN ({marks}) AND activity_date > ? AND activity_date <= ?"""
+    withholding = "LOWER(COALESCE(raw_type, '')) LIKE '%withhold%'"
+    # Withholding is recorded either as an external flow (then it is already
+    # among the window's flows) or as an expense; both are taxes withheld.
+    taxes_flow = total(f"{activity} AND performance_treatment = 'EXTERNAL_FLOW' AND {withholding}",
+                       [*members, *window])
+    taxes_expense = total(f"{activity} AND performance_treatment = 'EXPENSE' AND {withholding}",
+                          [*members, *window])
+    fees = total(f"{activity} AND performance_treatment = 'EXPENSE' AND NOT {withholding}", [*members, *window])
+    # Dividends come from the dividend ledger below; an activity row that is
+    # also a dividend would count it twice.
+    interest = total(f"{activity} AND performance_treatment = 'INCOME' "
+                     "AND LOWER(COALESCE(raw_type, '')) NOT LIKE '%dividend%'", [*members, *window])
+    sources = ",".join("?" * len(ESTIMATE_SOURCES))
+    distributions = total(
+        f"""SELECT SUM(amount) FROM dividend_payments
+            WHERE profile_id IN ({marks}) AND payment_date > ? AND payment_date <= ?
+              AND LOWER(TRIM(COALESCE(source, ''))) NOT IN ({sources})
+              AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'""",
+        [*members, *window, *ESTIMATE_SOURCES])
+    try:
+        trades = option_trade_tracker.load_trades(conn, members)
+    except sqlite3.OperationalError:
+        trades = []
+    options = sum(
+        float(event.get("amount") or 0)
+        for trade in trades
+        for event in trade.get("realized_events") or []
+        if window[0] < str(event.get("date") or "")[:10] <= window[1]
+    )
+    return dict(taxes=taxes_flow + taxes_expense, taxes_flow=taxes_flow, fees=fees, interest=interest,
+                distributions=distributions, options=options)
+
+
+@_route("/api/total-return/attribution", methods=["GET"])
+def performance_attribution():
+    """Why the whole account's value changed over the selected range."""
+    import account_performance as ap
+
+    aggregate, ids = _app.get_profile_filter()
+    conn = _app.get_connection()
+    try:
+        window = _account_window(
+            conn, ids, aggregate, request.args.get("period", "1y").lower(),
+            request.args.get("start_date"), request.args.get("end_date"), 2)
+        if not window["available"]:
+            return jsonify(window)
+        points, flows = window["points"], window["flows"]
+        first, last = points[0][0], points[-1][0]
+        sums = _attribution_sums(conn, window["members"], first, last)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    finally:
+        conn.close()
+
+    # Withheld taxes are recorded as external flows too; keep them on their
+    # own line rather than among the withdrawals.
+    deposits = sum(value for _, value in flows if value > 0)
+    withdrawals = sum(value for _, value in flows if value < 0) - sums.pop("taxes_flow")
+    result = ap.attribution_lines(points[0][1], points[-1][1], {
+        "deposits": deposits,
+        "withdrawals": withdrawals,
+        **sums,
+    })
+    return jsonify(
+        available=True,
+        start=first.isoformat(),
+        end=last.isoformat(),
+        period_label=window["base"].get("period_label"),
+        requested_start=window["base"].get("requested_start"),
+        observations=len(points),
+        flows=len(flows),
+        review=len(window["review"]),
+        review_items=window["review"],
+        **result,
+    )
 
 
 def register_routes(app_module):

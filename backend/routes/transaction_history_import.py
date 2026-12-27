@@ -609,6 +609,63 @@ def api_account_activity_list():
     })
 
 
+@_route("/api/account-activity/<int:activity_id>/review", methods=["POST"])
+def review_account_activity(activity_id):
+    """Resolve one identified member row, never the aggregate or its other members."""
+    from transaction_import import is_schwab_futures_sweep
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or type(data.get("profile_id")) is not int:
+        return jsonify(error="Select an account activity to review."), 400
+    pid = data["profile_id"]
+    choice = data.get("classification")
+    conn = _app.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        read_ids, _, _ = _account_activity_scope(conn)
+        if pid not in read_ids:
+            return jsonify(error="This activity is outside the selected portfolio."), 403
+        record = conn.execute(
+            """SELECT * FROM account_activity WHERE id=? AND profile_id=?
+               AND performance_treatment='REVIEW'""", (activity_id, pid)).fetchone()
+        if not record:
+            return jsonify(error="Activity already resolved or missing. Run the comparison again."), 409
+        row = dict(record)
+        sweep = row["source_format"] == "schwab_transactions" and is_schwab_futures_sweep(row)
+        amount = row["base_amount"]
+        direction = "IN" if amount and amount > 0 else "OUT" if amount else "NONE"
+        if choice == "external" and amount and math.isfinite(amount):
+            kind, treatment = "TRANSFER_" + direction, "EXTERNAL_FLOW"
+        elif choice in ("shares_in", "shares_out") and row["ticker"] and row["quantity"] and not amount:
+            if not (row["price_per_share"] or 0) > 0:
+                return jsonify(error="External shares need a recorded price."), 400
+            direction = "IN" if choice == "shares_in" else "OUT"
+            kind, treatment = "SECURITY_TRANSFER_" + direction, "EXTERNAL_FLOW"
+        elif choice == "internal":
+            kind, treatment = "INTERNAL_TRANSFER", "NEUTRAL"
+        elif choice == "corporate":
+            kind, treatment = "CORPORATE_ACTION", "NEUTRAL"
+        elif choice == "ordinary":
+            kind, treatment = "OTHER", "NEUTRAL"
+        else:
+            return jsonify(error="Choose a valid classification for this activity."), 400
+        if data.get("remember") is True:
+            if not sweep or choice not in ("external", "internal"):
+                return jsonify(error="Only Schwab futures sweeps can use this rule."), 400
+            conn.execute("UPDATE profiles SET futures_sweep_treatment=? WHERE id=?", (treatment, pid))
+        if sweep and choice in ("external", "internal"):
+            kind = "FUTURES_SWEEP"
+        conn.execute(
+            """UPDATE account_activity SET activity_type=?, direction=?, performance_treatment=?,
+                      reviewed_at=CURRENT_TIMESTAMP WHERE profile_id=? AND id=?""",
+            (kind, direction, treatment, pid, activity_id))
+        conn.commit()
+        _app._ACCOUNT_ALPHA_CACHE.clear()
+        return jsonify(resolved=activity_id, treatment=treatment)
+    finally:
+        conn.close()
+
+
 @_route("/api/account-activity", methods=["POST"])
 def api_account_activity_add():
     """Record a deposit, withdrawal or share transfer by hand."""
