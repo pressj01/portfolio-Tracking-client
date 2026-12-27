@@ -216,6 +216,79 @@ function Scenario({ storageKey }) {
   </>
 }
 
+// Collapsed by default, like the app's other in-page help.
+function SandboxHelp() {
+  return <details className="tracker-help">
+    <summary>How the sandbox works</summary>
+    <p className="tracker-help-footer">
+      The sandbox works on a temporary copy of the selected portfolio&apos;s holdings and cash. Nothing you enter here
+      changes your holdings, transactions or reinvestment settings, and no trades are placed or recorded.
+    </p>
+    <div className="tracker-help-grid">
+      <section className="tracker-help-wide">
+        <h3>How to use it</h3>
+        <ol>
+          <li>Pick the portfolio at the top of the app. The sandbox loads its holdings and cash.</li>
+          <li>In <strong>Change 1</strong>, choose what to do: <strong>Sell %</strong>, <strong>Buy USD</strong> or <strong>Reinvestment only</strong>. Type the ticker; holdings you own appear as suggestions.</li>
+          <li>Enter the amount: the percentage to sell, or the dollars to buy. For a purchase, leave Yield % blank to look it up, or type your own.</li>
+          <li>Click <strong>+ Add change</strong> for each further sale, purchase or reinvestment change. For example: sell two funds at 100%, then buy three replacements.</li>
+          <li>Set <strong>Minimum cash USD</strong> if you want to keep a reserve. The cash cards show what the trades leave you, and warn if you&apos;ve spent more than you have.</li>
+          <li>Under <strong>Stress assumptions</strong>, choose a market decline and, if you like, one category to stress harder.</li>
+          <li>Click <strong>Compare portfolios</strong>. The table shows Current, Proposed and Change for each measure. Income quality appears a moment later, once its evidence loads.</li>
+          <li>To keep the plan, type a <strong>Scenario name</strong> and click <strong>Save scenario</strong>. Load it later from <strong>Saved scenarios</strong>, or start over with <strong>New scenario</strong>.</li>
+        </ol>
+      </section>
+      <section>
+        <h3>Building a scenario</h3>
+        <ul>
+          <li><strong>Sell %</strong> sells that share of a holding at its current price; 100 sells it all.</li>
+          <li><strong>Buy USD</strong> spends that many dollars on a fund, new or already held. Leave <strong>Yield %</strong> blank to use your own income estimate for a fund you hold, or the Dividend Calculator&apos;s yield for a new one. Typing a yield overrides it for this purchase only.</li>
+          <li><strong>Category</strong> places a new fund in one of your categories, so the stress test and exposure figures can see it.</li>
+          <li><strong>Reinvestment only</strong> changes nothing but the Distributions setting of a holding you keep.</li>
+          <li><strong>Distributions</strong> sets the whole remaining position to take cash or reinvest. Keep current leaves your setting as it is; a new fund takes cash unless you choose Reinvest.</li>
+          <li>Use one row per ticker. <strong>+ Add change</strong> adds another, and Remove drops one.</li>
+        </ul>
+      </section>
+      <section>
+        <h3>Cash and the reserve</h3>
+        <ul>
+          <li><strong>Starting cash</strong> is the portfolio&apos;s cash today. Sale proceeds add to it and purchases spend it, giving <strong>Proposed cash</strong>.</li>
+          <li><strong>Minimum cash USD</strong> is the reserve to keep. If purchases would take cash below it, Compare portfolios stays disabled until you buy less or sell more.</li>
+          <li>Money left over after purchases stays in cash, so raising the reserve or selling without buying increases cash.</li>
+        </ul>
+      </section>
+      <section>
+        <h3>Stress assumptions</h3>
+        <ul>
+          <li><strong>Market decline %</strong> drops the price of every holding except cash and recognized money-market funds, before and after your changes.</li>
+          <li><strong>Category under additional stress</strong> adds extra points to one category: a 20% decline plus 10 points means that category falls 30%. Use it to see what reducing exposure to a strategy does to the loss.</li>
+          <li>The total decline for any holding can&apos;t exceed 100%.</li>
+        </ul>
+      </section>
+      <section className="tracker-help-wide">
+        <h3>Reading the comparison</h3>
+        <ul>
+          <li><strong>Account value</strong> stays the same: trades swap holdings for cash at current prices, with no fees or taxes.</li>
+          <li><strong>Annual income</strong> and <strong>Monthly average</strong> are the expected distributions. <strong>Monthly cash after reinvestment</strong> is what you would receive in cash once reinvested distributions are taken out.</li>
+          <li><strong>Yield including cash</strong> is annual income divided by the whole account value, cash included.</li>
+          <li><strong>Income quality / 100</strong> is the <Link to="/distributions?tab=quality">Income Quality</Link> score, weighted by each fund&apos;s income. Funds score Strong at 85 or more, Monitor at 70, Elevated risk at 50, and High risk below 50. <strong>High-risk annual income</strong> is the income from funds scoring below 50.</li>
+          <li><strong>Income scored</strong> is the share of income with enough evidence to score; the rest is <strong>Unscored annual income</strong>. A new fund with a short payment history may be unscored, so compare coverage alongside the score.</li>
+          <li><strong>Largest position</strong> and the stressed category&apos;s <strong>exposure</strong> show concentration. <strong>Stress loss</strong> and <strong>Stress return</strong> apply your stress assumptions to the account.</li>
+          <li><strong>Proposed changes</strong> lists each trade with its price, shares after, reinvestment rate and where its yield came from.</li>
+        </ul>
+      </section>
+      <section className="tracker-help-wide">
+        <h3>Saving scenarios, and what the sandbox leaves out</h3>
+        <ul>
+          <li><strong>Save scenario</strong> keeps the instructions, not the results, for this portfolio on this computer. Loading one recalculates with this page&apos;s latest holdings; <strong>Refresh holdings</strong> reloads them.</li>
+          <li>Enter purchases and the reserve in USD. Results show in your display currency.</li>
+          <li>Fractional shares at current prices, with no fees, taxes, borrowing or compounding of reinvested income. Treat it as a comparison of two portfolios today, not a forecast.</li>
+        </ul>
+      </section>
+    </div>
+  </details>
+}
+
 export default function WhatIf() {
   const { selection, currentProfileName } = useProfile()
   const [revision, refresh] = useState(0)
@@ -227,6 +300,7 @@ export default function WhatIf() {
       }}>Refresh holdings</button>
     </div>
     <p>{currentProfileName} · Preview several changes together. Your holdings, transactions and reinvestment settings stay unchanged.</p>
+    <SandboxHelp />
     <Scenario key={selection + ':' + revision} storageKey={'what-if-v1:' + selection} />
   </div>
 }
