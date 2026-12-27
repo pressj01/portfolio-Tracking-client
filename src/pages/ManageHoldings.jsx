@@ -2372,7 +2372,7 @@ const COLUMNS = [
   { key: 'delta_up', label: 'Δ Up', type: 'number', width: 72, tip: 'Approximate effective delta on benchmark up-days from return regression' },
   { key: 'delta_down', label: 'Δ Down', type: 'number', width: 80, tip: 'Approximate effective delta on benchmark down-days from return regression' },
   { key: 'ret_vs_yld', label: 'RvY', type: 'string', width: 88, tip: 'Return vs yield over the selected range. Good means total return exceeds yield; Poor means yield exceeds total return.' },
-  { key: 'trVsUnd', label: 'TR/Und', type: 'number', width: 88, tip: 'Fund total return divided by its underlying\'s total return over the selected range, both with distributions reinvested. The underlying is the fund\'s documented exposure (SOXX for CHPY), not the NAV benchmark box. 100% means the fund matched its underlying. When the underlying fell or rose less than 2%, the cell shows the gap in points instead of a ratio. N/A means the ETF is younger than the window. Blank for stocks, BDCs, mortgage REITs, skipped funds, and Open G/L. This is not Capture Ratio.' },
+  { key: 'trVsUnd', label: 'TR/Und', type: 'number', width: 156, tip: 'Fund total return divided by its underlying\'s total return over the selected range, both with distributions reinvested. The underlying is the fund\'s documented exposure (SOXX for CHPY), not the NAV benchmark box. 100% means the fund matched its underlying. When the underlying fell or rose less than 2%, the cell shows the gap in points instead of a ratio. N/A means the ETF is younger than the window. Blank for stocks, BDCs, mortgage REITs, skipped funds, and Open G/L. This is not Capture Ratio.' },
   { key: 'closure_risk', label: 'Close?', type: 'string', width: 76, tip: 'Risk the ETF issuer shuts the fund down for being too small. Stocks are not rated.' },
   { key: 'grade', label: 'Grd', type: 'string', sortFirst: 'desc', width: 56, tip: 'Composite grade for the selected market window. Blank on Life.' },
   { key: 'annual_yield_on_cost', label: 'YOC', type: 'number', width: 80, tip: 'Yield on Cost — annual dividend income as a percentage of your original cost basis' },
@@ -3810,22 +3810,22 @@ export default function ManageHoldings() {
         const ratio = capture.ratio
         const measured = ratio != null || capture.gap != null
         const unavailable = capture.insufficientHistory || capture.lifetimeRange
+        // Stacked like the Dashboard cell (value, "vs" line, badge) so nothing
+        // spills into the Close? column of this fixed-width table.
         return (
-          <td
-            style={{
-              textAlign: 'right',
-              whiteSpace: 'nowrap',
-              color: !measured ? 'var(--text-dim)' : capture.gap >= 0 ? 'var(--pos)' : 'var(--neg)',
-            }}
-            title={capture.note}
-          >
-            {!measured ? (unavailable ? 'N/A' : '—') : ratio != null ? `${(ratio * 100).toFixed(2)}%` : formatGapPoints(capture.gap)}
-            {capture.reference && measured && (
-              <span style={{ color: 'var(--text-dim)', fontSize: '0.8em', marginLeft: 3 }}>vs {capture.reference}</span>
-            )}
-            {capture.overDistribution && (capture.overDistribution.marketDriven
-              ? <span className="ci-over-dist ci-over-dist--market" style={{ display: 'block' }}>Fell with market</span>
-              : <span className="ci-over-dist" style={{ display: 'block' }}>▼ Over-distributing</span>)}
+          <td title={capture.note}>
+            <div className="mh-trund">
+              <span
+                className="mh-trund-value"
+                style={{ color: !measured ? 'var(--text-dim)' : capture.gap >= 0 ? 'var(--pos)' : 'var(--neg)' }}
+              >
+                {!measured ? (unavailable ? 'N/A' : '—') : ratio != null ? `${(ratio * 100).toFixed(2)}%` : formatGapPoints(capture.gap)}
+              </span>
+              {capture.reference && measured && <span className="mh-trund-ref">vs {capture.reference}</span>}
+              {capture.overDistribution && (capture.overDistribution.marketDriven
+                ? <span className="ci-over-dist ci-over-dist--market">Fell with market</span>
+                : <span className="ci-over-dist">▼ Over-distributing</span>)}
+            </div>
           </td>
         )
       }
