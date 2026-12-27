@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  cleanThresholdPerYear, formatGapPoints, fundUnderlyingReturn, optionStrategy, rangeYears, thresholdForYears,
+  cleanThresholdPerYear, formatGapPoints, fundUnderlyingReturn, keptUpTolerance, marketMargin, onePayment, optionStrategy,
+  paymentsPerYear, rangeYears, thresholdForYears,
   writesCalls, writesPuts,
 } from './fundUnderlyingReturn.js'
 
@@ -165,7 +166,9 @@ test('recognises put writers from your answer, holdings, strategy label, family,
   assert.equal(writesPuts({ guidance: { family: 'Equity with put-spread overlay' } }), true)
   assert.equal(writesPuts({ guidance: { screen_strategy: { label: 'Protective puts' } } }), false)
   assert.equal(writesPuts({ description: 'OVERLAY SHARES NASDAQ 100 INCOME ETF', guidance: { screen_strategy: { label: 'Equity fund (inferred)' } } }), true)
-  assert.equal(writesPuts({ ticker: 'ISEM', guidance: { screen_strategy: { label: 'Option-income strategy (inferred)' } } }), true)
+  // No ticker list: ISEM counts as a put writer from your NAV-check answer.
+  assert.equal(writesPuts({ ticker: 'ISEM', guidance: { screen_strategy: { label: 'Option-income strategy (inferred)' } } }), false)
+  assert.equal(writesPuts({ ticker: 'ISEM', guidance: { strategy_answer: 'puts' } }), true)
   // Your answer beats the family rule.
   assert.equal(writesPuts({ description: 'OVERLAY SHARES X ETF', guidance: { strategy_answer: 'none' } }), false)
   assert.equal(writesPuts({ description: 'SOME EQUITY ETF', guidance: {} }), false)
@@ -192,16 +195,20 @@ test('a put writer whose NAV fell while the market rose stays over-distributing'
   assert.match(result.note, /^Over-distributing: .*SPY was \+8\.40%, so the market does not explain it/)
 })
 
-test('a fund that sells no options is not excused by a falling market', () => {
-  for (const guidance of [{ strategy_answer: 'none' }, { screen_strategy: { label: 'Dividend/growth equity' } }]) {
-    const result = fundUnderlyingReturn(row(
-      { selected: 'SPY', fund_return: -0.01, underlying_return: -0.12, ratio: null },
-      { ...fellNav, guidance, price_screen: { status: 'available', covered_call_eligible: false } },
-    ))
-    assert.equal(result.overDistribution.optionStrategy, null)
-    assert.equal(result.overDistribution.marketDriven, false)
-    assert.match(result.note, /^Over-distributing/)
-  }
+test('a fund that sells no options is market-aware too', () => {
+  const kept = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: -0.115, underlying_return: -0.12, ratio: null },
+    { metrics: { capital_change_rate: -0.15, cash_total_return: -0.115 }, guidance: { strategy_answer: 'none' } },
+  ))
+  assert.equal(kept.overDistribution.optionStrategy, null)
+  assert.equal(kept.overDistribution.marketDriven, true)
+  assert.match(kept.note, /^Fell with market: .*the fund owns what its underlying tracks, so its NAV falls with it/)
+
+  const lagged = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: -0.2, underlying_return: -0.12, ratio: null },
+    { metrics: { capital_change_rate: -0.24, cash_total_return: -0.2 }, guidance: { strategy_answer: 'none' } },
+  ))
+  assert.equal(lagged.overDistribution.marketDriven, false)
 })
 
 test('a covered-call fund whose NAV fell with a falling market is marked market-driven', () => {
@@ -211,7 +218,7 @@ test('a covered-call fund whose NAV fell with a falling market is marked market-
   ))
   assert.equal(fromHoldings.overDistribution.callWriter, true)
   assert.equal(fromHoldings.overDistribution.marketDriven, true)
-  assert.match(fromHoldings.note, /^Fell with market: .*QQQ fell -12\.00% too, the fund's total return of -1\.00% kept up with it, and a covered-call fund owns what it writes calls on/)
+  assert.match(fromHoldings.note, /^Fell with market: .*QQQ fell -12\.00% too, the fund's total return of -1\.00% kept up with it \(within 1 point\), and a covered-call fund owns what it writes calls on/)
 
   // TSPY-style: no holdings strategy, but the app's covered-call check applies.
   const fromCheck = fundUnderlyingReturn(row(
@@ -325,4 +332,94 @@ test('with no fund total return to compare, a falling market does not excuse it'
   ))
   assert.equal(result.overDistribution.marketDriven, false)
   assert.match(result.note, /fund's own total return is not known/)
+})
+
+test('payment frequency gives the number of payments a year', () => {
+  assert.equal(paymentsPerYear('M'), 12)
+  assert.equal(paymentsPerYear('w'), 52)
+  assert.equal(paymentsPerYear('52'), 52)
+  assert.equal(paymentsPerYear('Q'), 4)
+  assert.equal(paymentsPerYear(''), null)
+  assert.equal(paymentsPerYear('X'), null)
+  assert.ok(Math.abs(onePayment(0.12, 1, 'M') - 0.01) < 1e-12)
+  assert.equal(onePayment(0.03, 1 / 12, 'Q'), 0.03, 'a quarterly payer over 1M: the one payment it made')
+  assert.equal(onePayment(0.12, 1, null), null)
+})
+
+test('the margin is never below one payment', () => {
+  const oneMonth = { start: '2026-09-27', end: '2026-10-27' }
+  // A 36%-a-year monthly payer: one payment is 3 points, so a 2.5% dip on 1M is timing.
+  const dip = fundUnderlyingReturn(row(
+    { fund_return: 0.005, underlying_return: 0.01, ratio: 0.5, ...oneMonth },
+    { metrics: { capital_change_rate: -0.025, cash_total_return: 0.005 } },
+  ), { divFrequency: 'M' })
+  assert.equal(dip.overDistribution, null)
+  // Without a known frequency the 1-point minimum applies and it is flagged.
+  const unknown = fundUnderlyingReturn(row(
+    { fund_return: 0.005, underlying_return: 0.01, ratio: 0.5, ...oneMonth },
+    { metrics: { capital_change_rate: -0.025, cash_total_return: 0.005 } },
+  ))
+  assert.ok(unknown.overDistribution)
+  // A bigger drop than one payment is still flagged, and the hover says why the margin rose.
+  const drop = fundUnderlyingReturn(row(
+    { fund_return: -0.01, underlying_return: 0.01, ratio: null, ...oneMonth },
+    { metrics: { capital_change_rate: -0.04, cash_total_return: -0.01 } },
+  ), { divFrequency: 'M' })
+  assert.ok(drop.overDistribution)
+  assert.match(drop.note, /margin for this range is 3 points \(raised from 1 point to one payment, 3 points\)/)
+})
+
+test('the market margins grow with the square root of the range', () => {
+  assert.ok(Math.abs(marketMargin(1) - 0.01) < 1e-12)
+  assert.ok(Math.abs(marketMargin(0.25) - 0.005) < 1e-12)
+  assert.ok(Math.abs(marketMargin(5) - 0.01 * Math.sqrt(5)) < 1e-12)
+  assert.equal(marketMargin(1 / 52), 0.0025)
+  // Falls further than this share of a big market drop still count as keeping up.
+  assert.ok(Math.abs(keptUpTolerance(1, -0.4653) - 0.05 * 0.4653) < 1e-12)
+  assert.ok(Math.abs(keptUpTolerance(1, -0.05) - 0.01) < 1e-12)
+
+  // NEHI-like: ether fell 46.5%, the fund 47.4%: 0.9 points behind is within 2.3.
+  const ether = fundUnderlyingReturn(row(
+    { selected: 'ETHA', fund_return: -0.4739, underlying_return: -0.4653, ratio: null },
+    { metrics: { capital_change_rate: -0.6, cash_total_return: -0.4739 }, guidance: { holdings_strategy: 'calls' } },
+  ))
+  assert.equal(ether.overDistribution.marketDriven, true)
+  assert.match(ether.note, /within 2\.3 points/)
+
+  // Over 5Y the market must fall more than 2.2 points to count as falling.
+  const fiveYears = { start: '2021-10-27', end: '2026-10-27' }
+  const slight = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: -0.02, underlying_return: -0.018, ratio: null, ...fiveYears },
+    { metrics: { capital_change_rate: -0.3, cash_total_return: -0.02 } },
+  ))
+  assert.equal(slight.overDistribution.marketFell, false)
+  assert.match(slight.note, /^Over-distributing/)
+})
+
+test('the hover gives the month-by-month count and what the NAV column found', () => {
+  const months = [true, true, false, true].map(fell => ({ payouts_exceed_fund_return: fell }))
+  const base = { metrics: { capital_change_rate: -0.06, cash_total_return: 0.04 }, reference: { selected: 'SPY' } }
+  const disagree = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: 0.04, underlying_return: 0.08, ratio: 0.5 },
+    { ...base, price_screen: { status: 'available', persistence: { windows: months } }, finding: { label: 'No capital / payout signal', tone: 'ok' } },
+  ))
+  assert.match(disagree.note, /it paid out and its price still fell in 3 of 4 complete months/)
+  assert.match(disagree.note, /The NAV column says "No capital \/ payout signal"\. It asks a different question, whether the fund kept less capital than SPY/)
+  assert.equal(disagree.overDistribution.monthsFell, 3)
+
+  const agree = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: 0.04, underlying_return: 0.08, ratio: 0.5 },
+    { ...base, finding: { label: 'Losing capital vs reference', tone: 'neg' } },
+  ))
+  assert.match(agree.note, /The NAV column agrees: "Losing capital vs reference"\./)
+  assert.doesNotMatch(agree.note, /Month by month/)
+})
+
+test('a NAV-lag finding is explained as capped upside, not the capital test', () => {
+  const result = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: 0.05, underlying_return: 0.084, ratio: 0.6 },
+    { metrics: { capital_change_rate: -0.05, cash_total_return: 0.05 }, reference: { selected: 'SPY' }, finding: { code: 'nav_lag', label: 'NAV lag — not erosion', tone: 'lag' } },
+  ))
+  assert.match(result.note, /The NAV column says "NAV lag — not erosion": the fund's price trailed SPY's because it sells calls/)
+  assert.doesNotMatch(result.note, /kept less capital/)
 })

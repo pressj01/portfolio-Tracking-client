@@ -32,7 +32,7 @@ export default function OverDistributionThresholdSettings() {
       <p className="od-settings-lead">
         The red ▼ Over-distributing badge in the TR/Und column appears when a fund paid out more than its total return,
         so its NAV fell by more than a margin. The margin is this rate per year × the length of the range you are viewing,
-        never below {pts(SHORT_RANGE_FLOOR)} point, so it follows you as you switch between 1M, YTD, 1Y, 5Y or a custom range.
+        never below {pts(SHORT_RANGE_FLOOR)} point or one of the fund&apos;s payments, so it follows you as you switch between 1M, YTD, 1Y, 5Y or a custom range.
       </p>
 
       <div className="od-settings-controls">
@@ -93,7 +93,7 @@ export default function OverDistributionThresholdSettings() {
       <p className="od-settings-note">
         To see which of your holdings would gain or lose the badge before changing it, use <strong>Over-distribution threshold</strong> above
         the holdings table on the Dashboard. Saved on this computer; the Dashboard and Manage Holdings both use it.
-        Funds that sell puts or covered calls get the grey Fell with market note in a falling market when their total return kept up with it, whatever the margin.
+        A fund whose total return kept up with its falling market gets the grey Fell with market note instead, whatever the margin.
       </p>
     </div>
   )
