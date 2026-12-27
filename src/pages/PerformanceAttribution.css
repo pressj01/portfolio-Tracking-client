@@ -1,0 +1,17 @@
+.tr-page .pa { margin-bottom: 1rem }
+.pa > summary { cursor: pointer }
+.pa .pa-help { margin: 1rem 0 }
+.pa .pa-note { color: var(--text-dim); font-size: .9rem; line-height: 1.5 }
+.pa .pa-warn { color: var(--warn, #f0b429); font-weight: 600 }
+.pa .pa-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .75rem; margin: 1rem 0 }
+.pa .pa-cards div { display: grid; gap: .3rem; padding: .9rem 1rem; border-radius: .55rem; background: color-mix(in srgb, var(--accent) 7%, transparent) }
+.pa .pa-cards span, .pa .pa-cards small { color: var(--text-dim); font-size: .82rem }
+.pa .pa-cards strong { font-size: 1.25rem }
+.pa .positive { color: var(--pos) }
+.pa .negative { color: var(--neg) }
+.pa .pa-table { width: 100% }
+.pa .pa-table td, .pa .pa-table th { text-align: right; font-variant-numeric: tabular-nums }
+.pa .pa-table tbody th, .pa .pa-table thead th:first-child { text-align: left }
+.pa .pa-table tbody th { background: transparent; color: var(--text); font-weight: 600 }
+.pa .pa-table small { color: var(--text-dim); font-weight: 400 }
+.pa .pa-total th, .pa .pa-total td { font-weight: 700 }

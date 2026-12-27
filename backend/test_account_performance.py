@@ -113,3 +113,21 @@ class OpportunityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AttributionLinesTest(unittest.TestCase):
+    def test_market_appreciation_is_the_remainder_so_the_waterfall_adds_up(self):
+        r = ap.attribution_lines(1_000_000, 1_064_750, {
+            "deposits": 10_000, "withdrawals": -22_000, "distributions": 28_400,
+            "options": 6_200, "fees": -350,
+        })
+        lines = {line["key"]: line["amount"] for line in r["lines"]}
+        self.assertEqual(lines["market"], 42_500)
+        self.assertEqual(r["lines"][0]["key"], "market")
+        self.assertTrue(r["lines"][0]["residual"])
+        self.assertEqual(lines["taxes"], 0)
+        self.assertEqual(lines["interest"], 0)
+        self.assertEqual(r["change"], 64_750)
+        self.assertEqual(r["investment_result"], 76_750)
+        self.assertEqual(round(r["beginning"] + sum(lines.values()), 2), r["ending"])
+

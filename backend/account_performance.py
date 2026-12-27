@@ -214,3 +214,44 @@ def replay_benchmark(points, flows, sessions, quotes, weights, reinvest=True):
         if day in observations:
             levels.append(level)
     return opportunity_metrics(levels, value, income)
+
+
+# Performance attribution: why the account's value changed over a window.
+# The measured sources are recorded amounts; market appreciation is what is
+# left, so beginning + every line = ending exactly.
+ATTRIBUTION_LINES = [
+    ("deposits", "Deposits"),
+    ("withdrawals", "Withdrawals"),
+    ("taxes", "Taxes withheld"),
+    ("distributions", "Distributions received"),
+    ("interest", "Interest earned"),
+    ("options", "Realized option profits"),
+    ("fees", "Fees and charges"),
+]
+
+
+def attribution_lines(beginning, ending, measured):
+    """Waterfall lines from the beginning value to the ending value.
+
+    ``measured`` maps each key in ATTRIBUTION_LINES to a signed dollar amount
+    (withdrawals, taxes and fees negative). Market appreciation is the
+    remainder: the price change of the holdings plus anything not measured on
+    its own line (open option positions, realized stock gains and losses).
+    """
+    beginning = float(beginning)
+    ending = float(ending)
+    amounts = {key: round(float(measured.get(key) or 0.0), 2) for key, _ in ATTRIBUTION_LINES}
+    market = round(ending - beginning - sum(amounts.values()), 2)
+    lines = [{"key": "market", "label": "Market appreciation", "amount": market, "residual": True}]
+    lines += [{"key": key, "label": label, "amount": amounts[key], "residual": False}
+              for key, label in ATTRIBUTION_LINES]
+    change = round(ending - beginning, 2)
+    return {
+        "beginning": round(beginning, 2),
+        "ending": round(ending, 2),
+        "change": change,
+        "lines": lines,
+        # Investment result: everything except money moved in or out by you.
+        "investment_result": round(change - amounts["deposits"] - amounts["withdrawals"], 2),
+    }
+

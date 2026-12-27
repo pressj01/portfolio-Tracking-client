@@ -1,4 +1,5 @@
 import OpportunityCost from './OpportunityCost'
+import PerformanceAttribution from './PerformanceAttribution'
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
@@ -1268,13 +1269,18 @@ export default function TotalReturn() {
         </div>
         <p className="tracker-help-footer">
           The Categories filter and the Shared Performance Date Range both apply to every card, chart,
-          and table except Opportunity Cost, which requires the whole account.
+          and table except Performance Attribution and Opportunity Cost, which require the whole account.
         </p>
       </details>
 
       {/* Reported once for the whole page: every data source below stands down
           on the same condition, so per-source alerts would just repeat it. */}
       {rangeError && <div className="alert alert-error">{rangeError}</div>}
+
+      {/* Its own key: two siblings sharing Opportunity Cost's key made React
+          duplicate the cards when the range changed. */}
+      {!rangeError && <PerformanceAttribution key={JSON.stringify(['attribution', profileQueryString, dashboardPeriod, customStart, customEnd])}
+        period={dashboardPeriod} start={customStart} end={customEnd} lifetime={lifetimeView} />}
 
       {!rangeError && <OpportunityCost key={JSON.stringify([profileQueryString, dashboardPeriod, customStart, customEnd])}
         period={dashboardPeriod} start={customStart} end={customEnd} lifetime={lifetimeView}

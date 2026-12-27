@@ -1896,6 +1896,18 @@ export function TotalReturnHelp() {
       </p>
 
       {/* ── Summary Strip ───────────────────────────────────────── */}
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Performance Attribution</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        A collapsible card near the top of the page that explains why the whole account&apos;s value changed over the
+        selected range. Open it to see a waterfall from the beginning value to the ending value, with one bar per reason.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '1rem' }}>
+        <li><strong>Measured sources</strong>: deposits, withdrawals and taxes withheld from imported broker activity; distributions actually received from the dividend ledger (estimates left out); interest earned; realized option profits from the option trade tracker; and fees and charges.</li>
+        <li><strong>Market appreciation</strong> is what remains, so the bars always add up to the ending value. It is mostly the price change of your holdings, and also carries anything without its own line, such as gains on stocks you sold or the change in value of option positions still open.</li>
+        <li><strong>Investment result</strong> is the change in value excluding your deposits and withdrawals.</li>
+        <li>It always covers the whole account, so the Categories filter does not apply. It needs recorded daily account values and the accounts&apos; imported broker history; when that history starts later than the range, the card says the range was shortened and shows the dates it used.</li>
+        <li>Unclassified activities make it provisional. Classify them with Review Unclassified Activities in Opportunity Cost.</li>
+      </ul>
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Summary Strip</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A row of metric cards shows transaction-aware figures for the selected Shared Performance Date Range.

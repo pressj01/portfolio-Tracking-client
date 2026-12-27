@@ -476,6 +476,61 @@ class AccountAlphaEndpointTest(unittest.TestCase):
         single = self.client.get(path + "&fund=VOO:10000").get_json()["alternatives"]
         self.assertEqual(single["VOO"]["ending"], 100000)
 
+    def test_attribution_adds_up_and_keeps_each_source_on_its_own_line(self):
+        self._seed(2, self.nav.values, flows=[(self.days[10], 500)])
+        conn = self._get_connection()
+        try:
+            rows = [
+                # day index, raw type, treatment, amount
+                (20, "Tax Withholding", "EXTERNAL_FLOW", -30.0),
+                (25, "withholding", "EXPENSE", -5.0),
+                (30, "Service Fee", "EXPENSE", -12.0),
+                (35, "Bank Interest", "INCOME", 4.0),
+                (36, "Dividend", "INCOME", 9.0),  # counted from the dividend ledger instead
+                (0, "Bank Interest", "INCOME", 99.0),  # on the first day: before the window opens
+            ]
+            for n, (i, raw_type, treatment, amount) in enumerate(rows):
+                conn.execute(
+                    """INSERT INTO account_activity
+                       (profile_id, activity_date, activity_type, direction, performance_treatment,
+                        amount, base_amount, currency, raw_type, dedupe_hash)
+                       VALUES (2, ?, 'OTHER', ?, ?, ?, ?, 'USD', ?, ?)""",
+                    (self.days[i].isoformat(), "OUT" if amount < 0 else "IN", treatment, amount, amount,
+                     raw_type, f"attr-{n}"))
+            conn.executemany(
+                "INSERT INTO dividend_payments (ticker, profile_id, payment_date, amount, source) VALUES (?, 2, ?, ?, ?)",
+                [("ABC", self.days[40].isoformat(), 75.0, "schwab"),
+                 ("ABC", self.days[50].isoformat(), 60.0, "estimate")])  # an estimate is not received
+            conn.commit()
+        finally:
+            conn.close()
+        path = (f"/api/total-return/attribution?profile_id=2&period=custom"
+                f"&start_date={self.days[0]}&end_date={self.days[-1]}")
+        data = self.client.get(path).get_json()
+        self.assertTrue(data["available"], data)
+        lines = {line["key"]: line["amount"] for line in data["lines"]}
+        self.assertEqual(lines["deposits"], 500)
+        self.assertEqual(lines["withdrawals"], 0, "withheld tax is not a withdrawal")
+        self.assertEqual(lines["taxes"], -35)
+        self.assertEqual(lines["fees"], -12)
+        self.assertEqual(lines["interest"], 4)
+        self.assertEqual(lines["distributions"], 75)
+        self.assertEqual(lines["options"], 0)
+        self.assertAlmostEqual(data["beginning"], round(self.nav.iloc[0], 2), places=2)
+        self.assertAlmostEqual(data["ending"], round(self.nav.iloc[-1], 2), places=2)
+        self.assertAlmostEqual(data["beginning"] + sum(lines.values()), data["ending"], places=1)
+        self.assertAlmostEqual(lines["market"], data["ending"] - data["beginning"] - 500 + 30 + 5 + 12 - 4 - 75,
+                               places=1)
+        self.assertAlmostEqual(data["investment_result"], data["change"] - 500, places=1)
+
+    def test_attribution_needs_imported_history(self):
+        self._seed(2, self.nav.values, covered=False)
+        data = self.client.get(
+            f"/api/total-return/attribution?profile_id=2&period=custom"
+            f"&start_date={self.days[0]}&end_date={self.days[-1]}").get_json()
+        self.assertFalse(data["available"])
+        self.assertEqual(data["reason"], "no_activity_history")
+
     def _alpha(self, profile_id):
         response = self.client.get(
             f"/api/account-alpha?profile_id={profile_id}&period=custom"

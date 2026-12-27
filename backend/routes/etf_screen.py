@@ -12,6 +12,7 @@ from flask import request
 import datetime
 import pandas as pd
 import re
+import sqlite3
 
 _app = None  # the app module (app.py), set by register_routes
 _routes = []
@@ -526,6 +527,9 @@ def _account_window(conn, profile_ids, is_aggregate, period, custom_start, custo
     base = {
         "period_key": period_range["key"],
         "period_label": period_range["label"],
+        # The range asked for; the window can start later when recorded values
+        # or imported history begin later.
+        "requested_start": period_start.isoformat(),
     }
 
     # Owner is a rollup: its deposits and withdrawals live on the member
@@ -1679,6 +1683,98 @@ def opportunity_cost():
                    review_items=window["review"],
                    account=ap.opportunity_metrics(window["index"], points[-1][1], income),
                    allocations=allocations, alternatives=alternatives)
+
+
+
+def _attribution_sums(conn, members, first, last):
+    """Recorded amounts strictly inside the window, for the member accounts."""
+    from distribution_analysis import ESTIMATE_SOURCES
+    import option_trade_tracker
+
+    marks = ",".join("?" * len(members))
+    window = [first.isoformat(), last.isoformat()]
+
+    def total(sql, args):
+        value = conn.execute(sql, args).fetchone()[0]
+        return float(value or 0.0)
+
+    activity = f"""SELECT SUM(base_amount) FROM account_activity
+                   WHERE profile_id IN ({marks}) AND activity_date > ? AND activity_date <= ?"""
+    withholding = "LOWER(COALESCE(raw_type, '')) LIKE '%withhold%'"
+    # Withholding is recorded either as an external flow (then it is already
+    # among the window's flows) or as an expense; both are taxes withheld.
+    taxes_flow = total(f"{activity} AND performance_treatment = 'EXTERNAL_FLOW' AND {withholding}",
+                       [*members, *window])
+    taxes_expense = total(f"{activity} AND performance_treatment = 'EXPENSE' AND {withholding}",
+                          [*members, *window])
+    fees = total(f"{activity} AND performance_treatment = 'EXPENSE' AND NOT {withholding}", [*members, *window])
+    # Dividends come from the dividend ledger below; an activity row that is
+    # also a dividend would count it twice.
+    interest = total(f"{activity} AND performance_treatment = 'INCOME' "
+                     "AND LOWER(COALESCE(raw_type, '')) NOT LIKE '%dividend%'", [*members, *window])
+    sources = ",".join("?" * len(ESTIMATE_SOURCES))
+    distributions = total(
+        f"""SELECT SUM(amount) FROM dividend_payments
+            WHERE profile_id IN ({marks}) AND payment_date > ? AND payment_date <= ?
+              AND LOWER(TRIM(COALESCE(source, ''))) NOT IN ({sources})
+              AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'""",
+        [*members, *window, *ESTIMATE_SOURCES])
+    try:
+        trades = option_trade_tracker.load_trades(conn, members)
+    except sqlite3.OperationalError:
+        trades = []
+    options = sum(
+        float(event.get("amount") or 0)
+        for trade in trades
+        for event in trade.get("realized_events") or []
+        if window[0] < str(event.get("date") or "")[:10] <= window[1]
+    )
+    return dict(taxes=taxes_flow + taxes_expense, taxes_flow=taxes_flow, fees=fees, interest=interest,
+                distributions=distributions, options=options)
+
+
+@_route("/api/total-return/attribution", methods=["GET"])
+def performance_attribution():
+    """Why the whole account's value changed over the selected range."""
+    import account_performance as ap
+
+    aggregate, ids = _app.get_profile_filter()
+    conn = _app.get_connection()
+    try:
+        window = _account_window(
+            conn, ids, aggregate, request.args.get("period", "1y").lower(),
+            request.args.get("start_date"), request.args.get("end_date"), 2)
+        if not window["available"]:
+            return jsonify(window)
+        points, flows = window["points"], window["flows"]
+        first, last = points[0][0], points[-1][0]
+        sums = _attribution_sums(conn, window["members"], first, last)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    finally:
+        conn.close()
+
+    # Withheld taxes are recorded as external flows too; keep them on their
+    # own line rather than among the withdrawals.
+    deposits = sum(value for _, value in flows if value > 0)
+    withdrawals = sum(value for _, value in flows if value < 0) - sums.pop("taxes_flow")
+    result = ap.attribution_lines(points[0][1], points[-1][1], {
+        "deposits": deposits,
+        "withdrawals": withdrawals,
+        **sums,
+    })
+    return jsonify(
+        available=True,
+        start=first.isoformat(),
+        end=last.isoformat(),
+        period_label=window["base"].get("period_label"),
+        requested_start=window["base"].get("requested_start"),
+        observations=len(points),
+        flows=len(flows),
+        review=len(window["review"]),
+        review_items=window["review"],
+        **result,
+    )
 
 
 def register_routes(app_module):
