@@ -36,6 +36,7 @@ import {
 import { prorateAnnualYield, returnVsYield } from '../utils/returnVsYield'
 import { useNavAssessment } from '../utils/navAssessment'
 import { formatGapPoints, fundUnderlyingReturn } from '../utils/fundUnderlyingReturn'
+import { useThresholdPerYear } from '../utils/overDistributionPreference'
 import { useTickerResearch } from '../context/TickerResearchContext'
 import { gradingSettingsQuery } from '../utils/gradingPreferences'
 import OpenLotsView from '../components/OpenLotsView'
@@ -2846,6 +2847,7 @@ export default function ManageHoldings() {
     () => Object.fromEntries((navAssessment?.results || []).map(row => [row.ticker, row])),
     [navAssessment],
   )
+  const [thresholdPerYear] = useThresholdPerYear()
   const sharedTrackerCharts = useSharedTrackerCharts({
     pf,
     profileQueryString,
@@ -3086,6 +3088,8 @@ export default function ManageHoldings() {
           lifetimeRange: isLifetimeRange,
           requestedStart: navAssessment?.requested_start,
           periodLabel: navAssessment?.period_label,
+          rangeEnd: navAssessment?.as_of,
+          thresholdPerYear,
         }),
         _risk: risk,
         _closure: closure,
@@ -3094,7 +3098,7 @@ export default function ManageHoldings() {
         grade,
       }
     })
-  ), [filteredHoldings, trackerPerformanceByTicker, totalCurrentValue, isLifetimeRange, tickerRisk, tickerGrades, tickerClosureRisk, rvyMode, coverageMeta, navAssessment])
+  ), [filteredHoldings, trackerPerformanceByTicker, totalCurrentValue, isLifetimeRange, tickerRisk, tickerGrades, tickerClosureRisk, rvyMode, coverageMeta, navAssessment, thresholdPerYear])
 
   // Same series Growth, Total Return cards, Dashboard PrRtn, and Gains & Losses
   // use: the portfolio replay for the shared range, including lots that closed

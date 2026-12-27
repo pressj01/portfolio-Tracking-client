@@ -13,6 +13,7 @@ import { desktopNotificationsAvailable, readNotificationLevel } from '../compone
 import { NOTIFICATION_LEVEL_KEY } from '../utils/desktopNotifications'
 import { readTickerTapeShown, writeTickerTapeShown } from '../utils/tickerTapePreference'
 import TickerTapeEditor from '../components/TickerTapeEditor'
+import OverDistributionThresholdSettings from '../components/OverDistributionThresholdSettings'
 import {
   loadGradingPreferences,
   resetGradingPreferences,
@@ -1730,6 +1731,8 @@ export default function Settings() {
           </button>
         </div>
       </div>
+
+      <OverDistributionThresholdSettings />
 
       <div className="card">
         <h2>Broker Symbol Mapping</h2>

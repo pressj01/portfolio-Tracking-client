@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatGapPoints, fundUnderlyingReturn, writesPuts } from './fundUnderlyingReturn.js'
+import {
+  cleanThresholdPerYear, formatGapPoints, fundUnderlyingReturn, rangeYears, thresholdForYears, writesPuts,
+} from './fundUnderlyingReturn.js'
 
 function row(underlying, extra = {}) {
   return {
@@ -196,4 +198,51 @@ test('a fund that does not write puts is not excused by a falling market', () =>
   ))
   assert.equal(result.overDistribution.marketDriven, false)
   assert.match(result.note, /^Over-distributing/)
+})
+
+const dip = (capital, dates) => row(
+  { fund_return: 0.05, underlying_return: 0.05, ratio: 1, ...dates },
+  { metrics: { capital_change_rate: capital, cash_total_return: 0.05 } },
+)
+
+test('the margin scales with the range length, never below 1 point', () => {
+  assert.ok(Math.abs(thresholdForYears(1) - 0.03) < 1e-12)
+  assert.ok(Math.abs(thresholdForYears(0.5) - 0.015) < 1e-12)
+  assert.ok(Math.abs(thresholdForYears(5) - 0.15) < 1e-12)
+  assert.equal(thresholdForYears(1 / 12), 0.01)
+  assert.ok(Math.abs(thresholdForYears(2, 0.02) - 0.04) < 1e-12)
+
+  const sixMonths = { start: '2026-04-27', end: '2026-10-27' }
+  const oneYear = { start: '2025-10-27', end: '2026-10-27' }
+  const oneMonth = { start: '2026-09-27', end: '2026-10-27' }
+  assert.ok(fundUnderlyingReturn(dip(-0.02, sixMonths)).overDistribution, '-2% beats 1.5 points on 6M')
+  assert.equal(fundUnderlyingReturn(dip(-0.02, oneYear)).overDistribution, null, '-2% is within 3 points on 1Y')
+  assert.equal(fundUnderlyingReturn(dip(-0.008, oneMonth)).overDistribution, null, '1M keeps the 1-point floor')
+  assert.ok(fundUnderlyingReturn(dip(-0.012, oneMonth)).overDistribution)
+  assert.match(fundUnderlyingReturn(dip(-0.02, sixMonths)).note, /margin for this range is 1\.5 points \(3 pts\/yr\)/)
+  assert.match(fundUnderlyingReturn(dip(-0.012, oneMonth)).note, /margin for this range is 1 point \(3 pts\/yr, at least 1\)/)
+})
+
+test('a custom rate per year moves the margin', () => {
+  const oneYear = { start: '2025-10-27', end: '2026-10-27' }
+  assert.ok(fundUnderlyingReturn(dip(-0.02, oneYear), { thresholdPerYear: 0.015 }).overDistribution)
+  assert.equal(fundUnderlyingReturn(dip(-0.04, oneYear), { thresholdPerYear: 0.05 }).overDistribution, null)
+})
+
+test('rate per year is clamped to its limits and defaults to 3', () => {
+  assert.equal(cleanThresholdPerYear(undefined), 0.03)
+  assert.equal(cleanThresholdPerYear('abc'), 0.03)
+  assert.equal(cleanThresholdPerYear(0.5), 0.10)
+  assert.equal(cleanThresholdPerYear(0), 0.005)
+  assert.equal(cleanThresholdPerYear('0.02'), 0.02)
+})
+
+test('falls back to the selected range dates when the fund has none', () => {
+  assert.ok(Math.abs(rangeYears('2025-12-24', '2026-12-24') - 1) < 0.01)
+  assert.equal(rangeYears(null, '2026-12-24'), null)
+  const result = fundUnderlyingReturn(row(
+    { fund_return: 0.05, underlying_return: 0.05, ratio: 1, start: null, end: null },
+    { metrics: { capital_change_rate: -0.02, cash_total_return: 0.05 } },
+  ), { requestedStart: '2026-06-27', rangeEnd: '2026-12-27' })
+  assert.ok(result.overDistribution, 'six months from the range dates: 1.5-point margin')
 })
