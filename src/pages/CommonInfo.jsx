@@ -468,10 +468,13 @@ function OverDistributionThreshold({ rows, options, perYear, onChange }) {
               <p className="ci-threshold-warn">Enter {pts(THRESHOLD_LIMITS.min)} to {pts(THRESHOLD_LIMITS.max)} pts/yr.</p>
             )}
             <p>
-              <strong>On {range}:</strong> the margin is {pointsLabel(margin)} and {now.length} holding{now.length === 1 ? ' is' : 's are'} flagged.
-              {changed && ` At ${pts(proposed)} pts/yr it would be ${pointsLabel(nextMargin)} and ${next.length} would be flagged (${next.length >= now.length ? '+' : ''}${next.length - now.length}).`}
+              <strong>On {range}:</strong> the margin is {pointsLabel(margin)}
+              {!rows.length
+                ? '. Holdings are still loading, so the flag count will appear in a moment.'
+                : ` and ${now.length} holding${now.length === 1 ? ' is' : 's are'} flagged.`}
+              {changed && rows.length > 0 && ` At ${pts(proposed)} pts/yr it would be ${pointsLabel(nextMargin)} and ${next.length} would be flagged (${next.length >= now.length ? '+' : ''}${next.length - now.length}).`}
             </p>
-            {changed && (
+            {changed && rows.length > 0 && (
               <>
                 <TickerList label="Would lose the badge" tickers={removed} />
                 <TickerList label="Would gain the badge" tickers={added} />
