@@ -145,7 +145,7 @@ const COLUMN_HELP = {
   estimatedYield: 'Column: forward yield estimate based on next-12-month dividends and current value.',
   dividendGrowth: 'Column: five-year dividend growth when available from the source data.',
   totalProfit: 'Column: current price gain or loss plus dividends received plus realized profit from sold shares. Dividends and realized profit both count from when your oldest remaining lot was bought, so an earlier position you sold out of before buying back does not carry over.',
-  trVsUnd: 'Column: TR/Und is the fund total return divided by its underlying\'s total return over the Shared Performance Date Range, both with distributions reinvested and on the same dates. Changing YTD, 1Y, 5Y, or another market window recomputes it. 100% means the fund matched its underlying (QQQI vs QQQ, for example). The underlying is the fund\'s documented exposure (SOXX for CHPY, a semiconductor fund), not the NAV benchmark box; the box is used only for a fund with no known underlying. The hover says how close a match the underlying is. When the underlying fell or rose less than 2%, a ratio would flip sign or explode, so the cell shows the gap in points instead (+6.8 pts = the fund returned 6.8 points more). N/A with a hover note means the ETF has not been around long enough for that window. Blank for stocks, BDCs and mortgage REITs (companies, not funds tracking an underlying), skipped funds, and Open G/L. This is not Capture Ratio, which is upside vs downside against SPY. A red ▼ Over-distributing badge under the ratio means the fund paid out more than its total return, so its NAV fell by more than the margin for the range (3 pts/yr by default, scaled to the range length); funds that sell puts or covered calls get a grey Fell with market note instead when their underlying also fell and their total return kept up with it. See Field help for how it is calculated.',
+  trVsUnd: 'Column: TR/Und is the fund total return divided by its underlying\'s total return over the Shared Performance Date Range, both with distributions reinvested and on the same dates. Changing YTD, 1Y, 5Y, or another market window recomputes it. 100% means the fund matched its underlying (QQQI vs QQQ, for example). The underlying is the fund\'s documented exposure (SOXX for CHPY, a semiconductor fund), not the NAV benchmark box; the box is used only for a fund with no known underlying. The hover says how close a match the underlying is. When the underlying fell or rose less than 2%, a ratio would flip sign or explode, so the cell shows the gap in points instead (+6.8 pts = the fund returned 6.8 points more). N/A with a hover note means the ETF has not been around long enough for that window. Blank for stocks, BDCs and mortgage REITs (companies, not funds tracking an underlying), skipped funds, and Open G/L. This is not Capture Ratio, which is upside vs downside against SPY. A red ▼ Over-distributing badge under the ratio means the fund paid out more than its total return, so its NAV fell by more than the margin for the range (3 pts/yr by default, scaled to the range length); a fund gets a grey Fell with market note instead when its underlying also fell and its total return kept up with it. See Field help for how it is calculated.',
   dayChange: 'Column: how much the share price has moved today — live price minus yesterday’s close, per share. The lower line is what that move means for your position (change × shares held). Refreshes every 30 seconds while the market is open. The footer is the whole visible portfolio’s dollar move today. Sold rows show a dash.',
   dayChangePct: 'Column: today’s price move as a percent of yesterday’s close. Refreshes every 30 seconds while the market is open. The footer is the visible portfolio’s move today as a percent of its value at yesterday’s close. Sold rows show a dash.',
   shareOfPortfolio: 'Column: the holding current value as a percentage of the visible open portfolio value. Sold rows are 0%.',
@@ -179,10 +179,11 @@ const OVER_DISTRIBUTION_HELP = 'The red ▼ Over-distributing badge under TR/Und
   + 'How it is calculated: total return = NAV change + payouts, so payouts = total return − NAV change, and paying out more than the total return is the same as the NAV ending lower. '
   + 'The NAV change uses the fund\'s published NAV when the app has verified it; otherwise its market price, and the hover says it is an estimate. '
   + 'Example: paid out 13.75% while total return was +6.36%, so NAV fell 7.39%. '
-  + 'The threshold: a small NAV drop counts as break-even, so payout timing and pricing noise do not trip it. The margin is a rate per year scaled to the range you are viewing: at the default 3 pts/yr it is 1.5 points on 6M, 3 on 1Y and 15 on 5Y, and never below 1 point, so one ex-dividend drop on a 1M or 3M range does not count. Switching ranges moves it with you. '
+  + 'The threshold: a small NAV drop counts as break-even, so payout timing and pricing noise do not trip it. The margin is a rate per year scaled to the range you are viewing: at the default 3 pts/yr it is 1.5 points on 6M, 3 on 1Y and 15 on 5Y, and never below 1 point or below one of the fund\'s payments (from its payment frequency), so an ex-dividend drop at either end of a 1M or 3M range does not count. Switching ranges moves it with you. '
   + 'Change the rate in Over-distribution threshold below Field help, or in Settings. The Dashboard panel previews which holdings would gain or lose the badge before you apply it. 1 to 5 pts/yr is the accurate range. Below 1, noise such as a market price sitting 1–2% from NAV gets flagged; above 5, real erosion goes unflagged (a fund losing 5% of NAV a year is down about 23% after 5 years). 2–3 suits most income funds. '
-  + 'Option writers: a fund that sells puts loses on them when the market falls, and a covered-call fund owns what it writes calls on (stocks, gold, bitcoin), so its NAV falls with it; the premium only cushions part of the drop. Either way the NAV can drop with a sustainable payout. For these funds the badge turns red only when the underlying named under the ratio was flat (within 1 point) or up; covered-call funds that lose NAV in a rising market, where their upside is capped, are still flagged. If the underlying fell more than 1 point and the fund\'s own total return (distributions reinvested) kept up with it, within 1 point, a grey Fell with market note appears instead. A fund that did worse than its falling market stays red: the market does not explain all of its loss. '
-  + 'What a fund sells comes from your answer in its NAV check, then its disclosed holdings. Without either, a put writer is recognised from the app\'s strategy label (such as an SPX put-spread overlay) or family (every Overlay Shares fund, plus ISEM), and a covered-call writer from the app\'s covered-call check. Answering No options in the NAV check turns this off for a fund. '
+  + 'Falling markets: a fund\'s NAV falls with its market whatever it pays out. A plain fund owns what its underlying tracks, a put writer also loses on its puts, and a covered-call fund owns what it writes calls on (stocks, gold, bitcoin), with the premium only cushioning part of the drop. So when the underlying named under the ratio fell and the fund\'s own total return (distributions reinvested) kept up with it, a grey Fell with market note appears instead of the red badge. A fund that did worse than its falling market stays red, and so does one that lost NAV while its market was flat or up (for a covered-call fund, where its upside is capped). '
+  + 'The market margins grow with the square root of the range, as random swings do: the underlying counts as falling when it lost more than 1 point over a year (0.5 over 3M, 2.2 over 5Y, never below a quarter point), and the fund counts as keeping up when it was no further behind than that, or than 5% of the market\'s fall when the market fell hard (2.3 points when it fell 46%). '
+  + 'The hover names what the fund sells (from your answer in its NAV check, its holdings, the app\'s strategy label or covered-call check, or family: every Overlay Shares fund) and gives the month-by-month count: in how many complete months it paid out and its price still fell. It also says what the NAV column found. The two can disagree because they ask different questions: the badge asks whether the fund paid out more than it earned over the range; the NAV column asks whether it kept less capital than its reference after both paid the same cash, in repeated months while the reference was flat or up. '
   + 'Hover the badge for this fund\'s numbers. Not shown for funds younger than the range, or for Open G/L.'
 
 const HELP_ITEMS = [
@@ -387,7 +388,7 @@ function flaggedTickers(rows, options, perYear) {
   return rows
     .filter(row => row.navMeta)
     .filter(row => {
-      const over = fundUnderlyingReturn(row.navMeta, { ...options, thresholdPerYear: perYear }).overDistribution
+      const over = fundUnderlyingReturn(row.navMeta, { ...options, thresholdPerYear: perYear, divFrequency: row.divFrequency }).overDistribution
       return over && !over.marketDriven
     })
     .map(row => row.ticker)
@@ -431,7 +432,7 @@ function OverDistributionThreshold({ rows, options, perYear, onChange }) {
       <div className="ci-threshold-body">
         <p>
           The red ▼ Over-distributing badge appears when a fund&apos;s NAV fell by more than this margin over the range you are viewing.
-          The margin grows with the range: the rate per year × the range length, never below {pts(SHORT_RANGE_FLOOR)} point,
+          The margin grows with the range: the rate per year × the range length, never below {pts(SHORT_RANGE_FLOOR)} point or one of the fund&apos;s payments,
           so one ex-dividend drop on a short range does not trip it. Switch ranges and it follows.
         </p>
         {options.lifetimeRange ? (
@@ -487,7 +488,7 @@ function OverDistributionThreshold({ rows, options, perYear, onChange }) {
               After 5 years that is about {pts(fiveYearLoss)}% of its NAV gone, and its payouts shrink with it.
               The accurate range is {pts(THRESHOLD_LIMITS.accurateLow)}–{pts(THRESHOLD_LIMITS.accurateHigh)} pts/yr; 2–3 suits most income funds.
             </p>
-            <p className="ci-muted">Saved on this computer and used on the Dashboard and Manage Holdings; also in Settings. Funds that sell puts or covered calls still get the grey Fell with market note in a falling market when their total return kept up with it.</p>
+            <p className="ci-muted">Saved on this computer and used on the Dashboard and Manage Holdings; also in Settings. A fund whose total return kept up with its falling market gets the grey Fell with market note instead.</p>
           </>
         )}
       </div>
@@ -789,6 +790,7 @@ function activeRow(holding, categoryLookup, totalActiveValue, dividendGrowth) {
     nextPaymentEstimated: !!holding.div_pay_date_estimated,
     exDividend: holding.ex_div_date || '',
     frequency: FREQ_LABELS[String(holding.div_frequency || '').toUpperCase()] || holding.div_frequency || '--',
+    divFrequency: holding.div_frequency || null,
     nav_erosion_scope: holding.nav_erosion_scope || 'auto',
     nav_benchmark_override: holding.nav_benchmark_override || '',
   }
@@ -1581,7 +1583,7 @@ export function CommonInfoPanel({
         navMeta: meta,
         navStatus,
         onNavScope: updateNavScope,
-        trVsUnd: fundUnderlyingReturn(meta, { ...trUndOptions, thresholdPerYear }),
+        trVsUnd: fundUnderlyingReturn(meta, { ...trUndOptions, thresholdPerYear, divFrequency: row.divFrequency }),
       }
     }
     const rows = showSold ? [...openRows, ...closedRows] : openRows

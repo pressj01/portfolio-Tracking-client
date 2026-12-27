@@ -3090,6 +3090,7 @@ export default function ManageHoldings() {
           periodLabel: navAssessment?.period_label,
           rangeEnd: navAssessment?.as_of,
           thresholdPerYear,
+          divFrequency: holding.div_frequency,
         }),
         _risk: risk,
         _closure: closure,

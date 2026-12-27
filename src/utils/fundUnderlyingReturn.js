@@ -129,25 +129,52 @@ export function pointsLabel(value) {
   const n = points(value)
   return `${n} point${n === '1' ? '' : 's'}`
 }
-// The market counts as flat within 1 point; below that it fell.
-const MARKET_FELL = -0.01
-// An option writer is excused in a falling market only if its total return
-// (distributions reinvested) was no more than 1 point worse than the market's.
-export const KEPT_UP_TOLERANCE = 0.01
+// The market test's margins grow with the square root of the range length, as
+// random swings do: 1 point over a year, 0.5 over 3M, 2.2 over 5Y, never below
+// a quarter point. The underlying "fell" when it lost more than this.
+export const MARKET_MARGIN_PER_SQRT_YEAR = 0.01
+export const MARKET_MARGIN_FLOOR = 0.0025
+// A fund tracking a market that fell hard drifts further from it, so "kept up"
+// also allows 5% of the market's fall (2.3 points when it fell 46%).
+export const KEPT_UP_SHARE = 0.05
+
+export function marketMargin(years) {
+  const y = finite(years)
+  return Math.max(MARKET_MARGIN_FLOOR, MARKET_MARGIN_PER_SQRT_YEAR * Math.sqrt(y != null && y > 0 ? y : 1))
+}
+
+export function keptUpTolerance(years, marketReturn) {
+  return Math.max(marketMargin(years), KEPT_UP_SHARE * Math.abs(finite(marketReturn) ?? 0))
+}
+
+const PAYMENTS_PER_YEAR = { W: 52, 52: 52, M: 12, Q: 4, SA: 2, S: 2, A: 1 }
+
+// Payments a year from a holding's frequency code, or null when unknown.
+export function paymentsPerYear(freq) {
+  return PAYMENTS_PER_YEAR[String(freq ?? '').trim().toUpperCase()] ?? null
+}
+
+// One distribution as a fraction of price: the range's payouts split over the
+// payments it held. A range that starts or ends on the wrong side of an
+// ex-dividend date can show a price drop this size with nothing wrong.
+export function onePayment(paidOut, years, freq) {
+  const perYear = paymentsPerYear(freq)
+  const y = finite(years)
+  const paid = finite(paidOut)
+  if (!perYear || y == null || y <= 0 || paid == null || paid <= 0) return null
+  return paid / Math.max(1, Math.round(y * perYear))
+}
 
 // Every Overlay Shares fund sells S&P 500 put spreads over its core holdings,
 // even before its disclosed holdings show the written puts.
 const PUT_WRITER_FAMILIES = [/^overlay shares\b/i]
-// Put writers whose holdings and name do not show it yet.
-const KNOWN_PUT_WRITERS = new Set(['ISEM'])
 
 function putSignals(meta) {
   const guidance = meta?.guidance || {}
   const label = `${guidance.screen_strategy?.label || ''} ${guidance.family || ''}`
   if (/\bputs?\b/i.test(label) && !/protective/i.test(label)) return true
   const name = String(meta?.description || '').trim()
-  if (PUT_WRITER_FAMILIES.some(pattern => pattern.test(name))) return true
-  return KNOWN_PUT_WRITERS.has(String(meta?.ticker || '').toUpperCase())
+  return PUT_WRITER_FAMILIES.some(pattern => pattern.test(name))
 }
 
 // The app marks a fund eligible for its covered-call check when it sells calls
@@ -158,7 +185,7 @@ function callSignals(meta) {
 
 // Which options the fund sells: 'puts', 'calls', 'both', or null for none.
 // Your own answer wins, then the fund's disclosed holdings; only when neither
-// says do the app's strategy label, the fund family and known tickers decide.
+// says do the app's strategy label and the fund family decide.
 export function optionStrategy(meta) {
   const guidance = meta?.guidance || {}
   const stated = guidance.strategy_answer || guidance.holdings_strategy
@@ -179,11 +206,39 @@ export function writesCalls(meta) {
   return strategy === 'calls' || strategy === 'both'
 }
 
-// Why a falling market drags an option writer's NAV down, by what it sells.
+// Why a falling market drags a fund's NAV down, by what it sells.
 const MARKET_LOSS = {
   puts: 'a put writer loses on its puts when the market falls',
   calls: 'a covered-call fund owns what it writes calls on, so its NAV falls with it; the call premium only cushions part of the drop',
   both: 'a fund that sells calls and puts loses on its holdings and its puts when the market falls',
+  none: 'the fund owns what its underlying tracks, so its NAV falls with it',
+}
+
+// The same months the NAV column judges: complete calendar months in the
+// range, on market prices, where the fund paid out and its price still fell.
+function monthEvidence(meta) {
+  const windows = meta?.price_screen?.persistence?.windows
+  if (!Array.isArray(windows) || !windows.length) return null
+  const fell = windows.filter(w => w?.payouts_exceed_fund_return === true).length
+  return { fell, months: windows.length }
+}
+
+// What the NAV column found, and why the two can differ: it asks whether the
+// fund kept less capital than its reference after both paid the same cash, in
+// repeated months while the reference was flat or up; the badge asks whether
+// the fund paid out more than it earned over the whole range.
+function navColumnNote(meta) {
+  const finding = meta?.finding
+  const label = String(finding?.label || '').trim()
+  if (!label) return ''
+  const ref = String(meta?.reference?.selected || '').trim() || 'its reference'
+  if (['neg', 'warn'].includes(finding.tone)) return ` The NAV column agrees: "${label}".`
+  // NAV lag: a covered-call fund's price trailing its underlying's, which the
+  // NAV column treats as capped upside, not erosion.
+  if (finding.code === 'nav_lag' || /^NAV lag\b/i.test(label)) {
+    return ` The NAV column says "${label}": the fund's price trailed ${ref}'s because it sells calls and pays the premium out, which that column treats as capped upside, not erosion. The badge counts any NAV fall after payouts, so it can still be red.`
+  }
+  return ` The NAV column says "${label}". It asks a different question, whether the fund kept less capital than ${ref} after both paid the same cash, in repeated months while ${ref} was flat or up, so the two can disagree.`
 }
 
 export function overDistribution(meta, options = {}) {
@@ -199,35 +254,50 @@ export function overDistribution(meta, options = {}) {
   const paidOut = totalReturn - capitalChange
   const perYear = cleanThresholdPerYear(options.thresholdPerYear)
   const years = windowYears(meta, options)
-  const threshold = thresholdForYears(years, perYear)
+  const scaled = thresholdForYears(years, perYear)
+  // Never below one payment: an ex-dividend date at either end of the range
+  // can move the price that much on its own.
+  const payment = onePayment(paidOut, years, options.divFrequency)
+  const threshold = payment != null && payment > scaled ? payment : scaled
   if (paidOut <= 0 || capitalChange >= -threshold) return null
   const basis = navChange != null ? 'NAV' : 'price'
   const estimate = navChange != null ? 'published NAV' : 'market price estimate; NAV not verified'
-  const margin = `the margin for this range is ${pointsLabel(threshold)} (${points(perYear)} pts/yr${threshold === SHORT_RANGE_FLOOR && perYear * (years || 1) < SHORT_RANGE_FLOOR ? ', at least 1' : ''})`
+  const raisedToPayment = threshold !== scaled
+  const atFloor = !raisedToPayment && scaled === SHORT_RANGE_FLOOR && perYear * (years || 1) < SHORT_RANGE_FLOOR
+  const how = raisedToPayment
+    ? `raised from ${pointsLabel(scaled)} to one payment, ${pointsLabel(threshold)}`
+    : `${points(perYear)} pts/yr${atFloor ? ', at least 1' : ''}`
+  const margin = `the margin for this range is ${pointsLabel(threshold)} (${how})`
   const facts = `paid out ${signedPct(paidOut).replace('+', '')} but total return was ${signedPct(totalReturn)}, so ${basis} fell ${signedPct(capitalChange)} over ${windowLabel(options.periodLabel)} (${estimate}); ${margin}`
-  // An option writer's NAV drops with a falling market whatever it pays out, so
-  // a falling NAV in a falling market is market loss, not proof the payout is
-  // too high, but only if the fund's own total return kept up with the market's.
-  // A fund that did worse than its market lost more than the market explains.
+  // A fund's NAV drops with a falling market whatever it pays out, so a falling
+  // NAV in a falling market is market loss, not proof the payout is too high,
+  // but only if the fund's own total return kept up with the market's. A fund
+  // that did worse than its market lost more than the market explains.
   const und = meta?.underlying?.status === 'available' ? meta.underlying : null
   const marketReturn = finite(und?.underlying_return)
   const fundReturn = finite(und?.fund_return)
   const strategy = optionStrategy(meta)
-  const marketFell = strategy != null && marketReturn != null && marketReturn < MARKET_FELL
-  const keptUp = marketFell && fundReturn != null && fundReturn >= marketReturn - KEPT_UP_TOLERANCE
+  const fellBy = marketMargin(years)
+  const slack = keptUpTolerance(years, marketReturn)
+  const marketFell = marketReturn != null && marketReturn < -fellBy
+  const keptUp = marketFell && fundReturn != null && fundReturn >= marketReturn - slack
   const marketDriven = marketFell && keptUp
   const market = String(und?.selected || '').trim() || 'its underlying'
   const fundTr = fundReturn == null ? null : signedPct(fundReturn)
   let why = ''
   if (marketDriven) {
-    why = ` ${market} fell ${signedPct(marketReturn)} too, the fund's total return of ${fundTr} kept up with it, and ${MARKET_LOSS[strategy]}, so this is not counted as over-distributing.`
+    why = ` ${market} fell ${signedPct(marketReturn)} too, the fund's total return of ${fundTr} kept up with it (within ${pointsLabel(slack)}), and ${MARKET_LOSS[strategy || 'none']}, so this is not counted as over-distributing.`
   } else if (marketFell && fundReturn != null) {
-    why = ` ${market} fell ${signedPct(marketReturn)}, but the fund's total return was ${fundTr}, more than ${pointsLabel(KEPT_UP_TOLERANCE)} worse, so the market does not explain it all.`
+    why = ` ${market} fell ${signedPct(marketReturn)}, but the fund's total return was ${fundTr}, more than ${pointsLabel(slack)} worse, so the market does not explain it all.`
   } else if (marketFell) {
     why = ` ${market} fell ${signedPct(marketReturn)}, but the fund's own total return is not known, so it cannot be checked against the market.`
-  } else if (strategy && marketReturn != null) {
+  } else if (marketReturn != null) {
     why = ` ${market} was ${signedPct(marketReturn)}, so the market does not explain it.`
   }
+  const months = monthEvidence(meta)
+  const monthly = months
+    ? ` Month by month (market price), it paid out and its price still fell in ${months.fell} of ${months.months} complete months.`
+    : ''
   return {
     paidOut,
     totalReturn,
@@ -235,13 +305,19 @@ export function overDistribution(meta, options = {}) {
     basis,
     years,
     threshold,
+    scaledThreshold: scaled,
+    onePayment: payment,
     optionStrategy: strategy,
     putWriter: strategy === 'puts' || strategy === 'both',
     callWriter: strategy === 'calls' || strategy === 'both',
     marketFell,
+    marketMargin: fellBy,
+    keptUpTolerance: slack,
     keptUp,
     marketDriven,
-    note: marketDriven ? `Fell with market: ${facts}.${why}` : `Over-distributing: ${facts}.${why}`,
+    monthsFell: months?.fell ?? null,
+    months: months?.months ?? null,
+    note: `${marketDriven ? 'Fell with market' : 'Over-distributing'}: ${facts}.${why}${monthly}${navColumnNote(meta)}`,
   }
 }
 
