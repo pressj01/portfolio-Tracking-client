@@ -366,7 +366,7 @@ test('the margin is never below one payment', () => {
     { metrics: { capital_change_rate: -0.04, cash_total_return: -0.01 } },
   ), { divFrequency: 'M' })
   assert.ok(drop.overDistribution)
-  assert.match(drop.note, /margin for this range is 3 points \(raised from 1 point to one payment, 3 points\)/)
+  assert.match(drop.note, /margin for this range is 3 points \(raised from 1 point to one payment, 3 points; this range holds only that one payment, so a longer range tells you more\)/)
 })
 
 test('the market margins grow with the square root of the range', () => {
@@ -422,4 +422,35 @@ test('a NAV-lag finding is explained as capped upside, not the capital test', ()
   ))
   assert.match(result.note, /The NAV column says "NAV lag — not erosion": the fund's price trailed SPY's because it sells calls/)
   assert.doesNotMatch(result.note, /kept less capital/)
+})
+
+test('the month count is context only: it never changes the badge', () => {
+  const windows = changes => changes.map(change => ({ price_change_rate: change, payouts_exceed_fund_return: change < 0 }))
+  const result = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: 0.04, underlying_return: 0.08, ratio: 0.5 },
+    { metrics: { capital_change_rate: -0.06, cash_total_return: 0.04 }, price_screen: { status: 'available', persistence: { windows: windows([0.004, -0.09, 0.003, 0.002]) } } },
+  ))
+  assert.equal(result.overDistribution.kind, 'over')
+  assert.equal(result.overDistribution.counted, true)
+  assert.match(result.note, /fell in 1 of 4 complete months\./)
+})
+
+test('a falling Include (manual) benchmark never excuses a fall', () => {
+  const result = fundUnderlyingReturn(row(
+    { selected: 'QQQ', source: 'manual', fit: 'Your Include (manual) benchmark', why: null, fund_return: -0.115, underlying_return: -0.12, ratio: null },
+    { metrics: { capital_change_rate: -0.15, cash_total_return: -0.115 } },
+  ))
+  assert.equal(result.overDistribution.manualRef, true)
+  assert.equal(result.overDistribution.marketDriven, false)
+  assert.equal(result.overDistribution.kind, 'over')
+  assert.match(result.note, /QQQ fell -12\.00%, but it is your Include \(manual\) benchmark, used because the fund has no documented underlying/)
+})
+
+test('badge kinds: market and over', () => {
+  const market = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: -0.115, underlying_return: -0.12, ratio: null },
+    { metrics: { capital_change_rate: -0.15, cash_total_return: -0.115 } },
+  ))
+  assert.equal(market.overDistribution.kind, 'market')
+  assert.equal(market.overDistribution.counted, false)
 })

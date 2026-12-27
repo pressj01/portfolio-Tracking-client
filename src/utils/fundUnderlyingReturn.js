@@ -259,13 +259,18 @@ export function overDistribution(meta, options = {}) {
   // can move the price that much on its own.
   const payment = onePayment(paidOut, years, options.divFrequency)
   const threshold = payment != null && payment > scaled ? payment : scaled
+  // With a single payment in the range (a quarterly payer on 3M, a monthly
+  // payer on 1M) the margin is the whole payout: an ex-dividend date at one end
+  // cannot be told apart from over-distributing, so only a negative total
+  // return is flagged and the hover points to a longer range.
+  const singlePayment = payment != null && payment === threshold && Math.abs(payment - paidOut) < 1e-12
   if (paidOut <= 0 || capitalChange >= -threshold) return null
   const basis = navChange != null ? 'NAV' : 'price'
   const estimate = navChange != null ? 'published NAV' : 'market price estimate; NAV not verified'
   const raisedToPayment = threshold !== scaled
   const atFloor = !raisedToPayment && scaled === SHORT_RANGE_FLOOR && perYear * (years || 1) < SHORT_RANGE_FLOOR
   const how = raisedToPayment
-    ? `raised from ${pointsLabel(scaled)} to one payment, ${pointsLabel(threshold)}`
+    ? `raised from ${pointsLabel(scaled)} to one payment, ${pointsLabel(threshold)}${singlePayment ? '; this range holds only that one payment, so a longer range tells you more' : ''}`
     : `${points(perYear)} pts/yr${atFloor ? ', at least 1' : ''}`
   const margin = `the margin for this range is ${pointsLabel(threshold)} (${how})`
   const facts = `paid out ${signedPct(paidOut).replace('+', '')} but total return was ${signedPct(totalReturn)}, so ${basis} fell ${signedPct(capitalChange)} over ${windowLabel(options.periodLabel)} (${estimate}); ${margin}`
@@ -281,11 +286,16 @@ export function overDistribution(meta, options = {}) {
   const slack = keptUpTolerance(years, marketReturn)
   const marketFell = marketReturn != null && marketReturn < -fellBy
   const keptUp = marketFell && fundReturn != null && fundReturn >= marketReturn - slack
-  const marketDriven = marketFell && keptUp
+  // The Include (manual) benchmark stands in only when a fund has no documented
+  // underlying and can be unrelated to it, so it never excuses a fall.
+  const manualRef = und?.source === 'manual'
+  const marketDriven = marketFell && keptUp && !manualRef
   const market = String(und?.selected || '').trim() || 'its underlying'
   const fundTr = fundReturn == null ? null : signedPct(fundReturn)
   let why = ''
-  if (marketDriven) {
+  if (marketFell && manualRef) {
+    why = ` ${market} fell ${signedPct(marketReturn)}, but it is your Include (manual) benchmark, used because the fund has no documented underlying, so a falling market is not used to excuse it.`
+  } else if (marketDriven) {
     why = ` ${market} fell ${signedPct(marketReturn)} too, the fund's total return of ${fundTr} kept up with it (within ${pointsLabel(slack)}), and ${MARKET_LOSS[strategy || 'none']}, so this is not counted as over-distributing.`
   } else if (marketFell && fundReturn != null) {
     why = ` ${market} fell ${signedPct(marketReturn)}, but the fund's total return was ${fundTr}, more than ${pointsLabel(slack)} worse, so the market does not explain it all.`
@@ -295,9 +305,17 @@ export function overDistribution(meta, options = {}) {
     why = ` ${market} was ${signedPct(marketReturn)}, so the market does not explain it.`
   }
   const months = monthEvidence(meta)
+  // Shown for context only. Tested as a rule (red only when the shortfall
+  // shows in most months, or survives dropping the worst month), it relabelled
+  // steady over-distributors: monthly price swings dwarf a few points a year of
+  // over-distribution. Telling a steady shortfall from a one-off needs each
+  // month compared with the reference, which is what the NAV column does.
   const monthly = months
     ? ` Month by month (market price), it paid out and its price still fell in ${months.fell} of ${months.months} complete months.`
     : ''
+  const counted = !marketDriven
+  const kind = marketDriven ? 'market' : 'over'
+  const lead = marketDriven ? 'Fell with market' : 'Over-distributing'
   return {
     paidOut,
     totalReturn,
@@ -307,6 +325,7 @@ export function overDistribution(meta, options = {}) {
     threshold,
     scaledThreshold: scaled,
     onePayment: payment,
+    singlePayment,
     optionStrategy: strategy,
     putWriter: strategy === 'puts' || strategy === 'both',
     callWriter: strategy === 'calls' || strategy === 'both',
@@ -315,9 +334,12 @@ export function overDistribution(meta, options = {}) {
     keptUpTolerance: slack,
     keptUp,
     marketDriven,
+    manualRef,
     monthsFell: months?.fell ?? null,
     months: months?.months ?? null,
-    note: `${marketDriven ? 'Fell with market' : 'Over-distributing'}: ${facts}.${why}${monthly}${navColumnNote(meta)}`,
+    counted,
+    kind,
+    note: `${lead}: ${facts}.${why}${monthly}${navColumnNote(meta)}`,
   }
 }
 
