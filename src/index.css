@@ -15464,3 +15464,5 @@ td.fv-target, td.fv-intrinsic { font-weight: 800; }
 .mh-trund-value{font-weight:600}
 .mh-trund-ref{color:var(--text-dim);font-size:.78em}
 .mh-trund .ci-over-dist{margin-top:.15rem}
+/* The badge is never cut short: if it still does not fit (larger text size), it wraps. */
+.mh-trund>span.ci-over-dist{overflow:visible;text-overflow:clip;white-space:normal;text-align:center;line-height:1.25}
