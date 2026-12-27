@@ -90,6 +90,29 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return response.get_json()
 
+    def test_financial_impact_and_scoped_deferrals_expire_and_restore(self):
+        action = "complete-dividend-metadata"
+        def defer(when):
+            return self.client.post("/api/action-center/defer?profile_id=1", json={"id": action, "when": when})
+        before = self._action_center()
+        alert = next(r for r in before["items"] if r["id"] == action)
+        self.assertEqual(alert["impact"], 1000)
+        self.assertEqual(alert["tickers"], ["META"])
+        self.assertEqual(defer("8").status_code, 400)
+        self.assertEqual(defer("7").status_code, 200)
+        after = self._action_center()
+        self.assertNotIn(action, [r["id"] for r in after["items"]])
+        self.assertEqual(after["deferred_items"][0]["resume_on"], (date.today()+timedelta(days=7)).isoformat())
+        conn = self._get_connection()
+        conn.execute("UPDATE action_deferrals SET resume_on=?", (date.today().isoformat(),))
+        conn.commit()
+        conn.close()
+        self.assertIn(action, [r["id"] for r in self._action_center()["items"]])
+        defer("later")
+        self.assertIsNone(self._action_center()["deferred_items"][0]["resume_on"])
+        defer("restore")
+        self.assertFalse(self._action_center()["deferred_items"])
+
     def test_completed_item_moves_out_of_active_list_and_can_be_restored(self):
         before = self._action_center()
         item = next(
@@ -516,3 +539,39 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ForecastGapRowsTest(unittest.TestCase):
+    """Forecast vs receipts: the latest complete month, material misses only."""
+
+    def setUp(self):
+        from routes import accrual
+        self.rows = accrual._forecast_gap_rows
+
+    def test_latest_complete_month_material_misses_only(self):
+        report = {"months": [
+            {"month": "2026-12", "status": "open", "rows": [
+                {"ticker": "OPEN", "expected": [["2026-12-20", 50000]], "received": [], "trades": []}]},
+            {"month": "2026-11", "status": "complete", "rows": [
+                # $300 forecast, $85 received: a material miss.
+                {"ticker": "AAA", "expected": [["2026-11-15", 30000]], "received": [["2026-11-15", 8500]], "trades": []},
+                # $100 forecast, $140 received: material in the other direction.
+                {"ticker": "BBB", "expected": [["2026-11-20", 10000]], "received": [["2026-11-20", 14000]], "trades": []},
+                # $8 short of $500: under 10% and so not material.
+                {"ticker": "CCC", "expected": [["2026-11-25", 50000]], "received": [["2026-11-25", 49200]], "trades": []},
+                # $5 short on $20: 25%, but under the $10 minimum.
+                {"ticker": "DDD", "expected": [["2026-11-05", 2000]], "received": [["2026-11-05", 1500]], "trades": []},
+                # Sold after the forecast: the forecast no longer applied.
+                {"ticker": "EEE", "expected": [["2026-11-10", 20000]], "received": [], "trades": [["2026-11-02", "SELL", 10]]},
+            ]},
+        ]}
+        month, rows = self.rows(report)
+        self.assertEqual(month["month"], "2026-11")
+        self.assertEqual([r["ticker"] for r in rows], ["AAA", "BBB"])
+        self.assertAlmostEqual(rows[0]["diff"], -215.0)
+        self.assertAlmostEqual(rows[1]["diff"], 40.0)
+
+    def test_no_complete_month_gives_nothing(self):
+        self.assertEqual(self.rows({"months": [{"month": "2026-12", "status": "open", "rows": []}]}), (None, []))
+        self.assertEqual(self.rows({}), (None, []))
+

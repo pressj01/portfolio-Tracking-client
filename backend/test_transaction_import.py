@@ -359,7 +359,7 @@ class TransactionImportParserTest(unittest.TestCase):
                 # Options trade inside the account.
                 ("OPTION_TRADE", "OUT", "NEUTRAL"),
                 # A sweep to a separate futures account is left for a decision.
-                ("OTHER", "OUT", "REVIEW"),
+                ("FUTURES_SWEEP", "OUT", "REVIEW"),
             ],
         )
         self.assertEqual(result["account_activity"][1]["base_amount"], 3000.0)

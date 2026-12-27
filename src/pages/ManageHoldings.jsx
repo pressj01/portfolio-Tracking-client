@@ -3824,7 +3824,7 @@ export default function ManageHoldings() {
                 {!measured ? (unavailable ? 'N/A' : '—') : ratio != null ? `${(ratio * 100).toFixed(2)}%` : formatGapPoints(capture.gap)}
               </span>
               {capture.reference && measured && <span className="mh-trund-ref">vs {capture.reference}</span>}
-              <OverDistributionBadge over={capture.overDistribution} />
+              <OverDistributionBadge over={capture.overDistribution} ticker={h.ticker} title={capture.note} />
             </div>
           </td>
         )

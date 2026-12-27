@@ -290,6 +290,23 @@ def _assistant_message_sources(conn):
     conn.execute("ALTER TABLE assistant_messages ADD COLUMN sources TEXT")
 
 
+def _activity_review(conn):
+    """Keep explicit decisions on re-import. Futures coverage varies by account."""
+    conn.execute("ALTER TABLE account_activity ADD COLUMN reviewed_at TEXT")
+    conn.execute("""ALTER TABLE profiles ADD COLUMN futures_sweep_treatment TEXT
+                    NOT NULL DEFAULT 'REVIEW'
+                    CHECK(futures_sweep_treatment IN ('REVIEW','EXTERNAL_FLOW','NEUTRAL'))""")
+
+
+def _action_deferrals(conn):
+    conn.execute("""CREATE TABLE action_deferrals (
+        scope_key TEXT NOT NULL,
+        action_id TEXT NOT NULL,
+        resume_on TEXT,
+        PRIMARY KEY(scope_key, action_id)
+    )""")
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -307,6 +324,8 @@ MIGRATIONS = [
     Migration(14, "broker_cusip_symbols", _broker_cusip_symbols),
     Migration(15, "assistant_conversations", _assistant_conversations),
     Migration(16, "assistant_message_sources", _assistant_message_sources),
+    Migration(17, "activity_review", _activity_review),
+    Migration(18, "action_deferrals", _action_deferrals),
 ]
 
 

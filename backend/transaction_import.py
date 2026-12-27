@@ -2847,6 +2847,22 @@ def _schwab_parse_date_field(raw):
     return _parse_date_str(date_part)
 
 
+def is_schwab_futures_sweep(row):
+    return (str(row.get("raw_type") or "").strip().casefold() == "futures mm sweep"
+            and not row.get("quantity") and row.get("base_amount") not in (None, 0))
+
+
+def apply_schwab_activity_rules(row, sweep_treatment="REVIEW"):
+    """Recognize noncash rights and respect the portfolio boundary for sweeps."""
+    if (str(row.get("raw_type") or "").strip().casefold() == "dist rights trans"
+            and row.get("quantity") and not row.get("amount") and not row.get("base_amount")):
+        row.update(activity_type="CORPORATE_ACTION", direction="NONE", performance_treatment="NEUTRAL")
+    elif is_schwab_futures_sweep(row):
+        direction = "IN" if row["base_amount"] > 0 else "OUT"
+        row.update(activity_type="FUTURES_SWEEP", direction=direction,
+                   performance_treatment=sweep_treatment)
+
+
 def parse_schwab_transactions_csv(file_path, filename):
     """Parse a Schwab Transactions CSV/XLSX export.
 
@@ -3013,6 +3029,7 @@ def parse_schwab_transactions_csv(file_path, filename):
             description=row.get("Description"),
         )
         if activity_row is not None:
+            apply_schwab_activity_rules(activity_row)
             account_activity.append(activity_row)
             continue
 

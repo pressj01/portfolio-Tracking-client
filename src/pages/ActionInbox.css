@@ -1,0 +1,7 @@
+.ac-review, .ac-symbols { display:flex; flex-wrap:wrap; gap:.55rem; align-items:center; margin:.65rem 0 }
+.ac-review span { margin-left:auto; color:var(--text-dim); font-size:.85rem }
+.action-center-page select { color:var(--text); background:var(--surface); border:1px solid var(--border); padding:.55rem; border-radius:.4rem }
+.ac-item-top strong { color:var(--accent); font-size:.86rem }
+.ac-item-main summary { margin-top:.5rem; cursor:pointer; color:var(--text-dim) }
+.ac-symbols button { font-size:.8rem }
+.ac-item-main { min-width:0; overflow-wrap:anywhere }

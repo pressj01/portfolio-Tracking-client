@@ -80,6 +80,39 @@ class AccountActivityImportEndpointTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, payload)
         return payload
 
+    def test_resolve_schwab_and_remember_only_for_selected_member(self):
+        csv = (b"Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount\n"
+               b"09/03/2026,Futures MM Sweep,,Sweep to Futures,,,,-$42.00\n"
+               b"09/04/2026,Dist Rights Trans,,New rights,30,,,\n")
+        def upload(contents):
+            response = self.client.post("/api/import/transactions?profile_id=2", data={
+                "file": (io.BytesIO(contents), "Schwab_Transactions.csv"), "format": "schwab_transactions"})
+            self.assertEqual(response.status_code, 200, response.get_json())
+        upload(csv)
+        conn = self._get_connection()
+        conn.execute("UPDATE profiles SET owner_active=1 WHERE id=1")
+        conn.commit()
+        rows = conn.execute("SELECT * FROM account_activity ORDER BY activity_date").fetchall()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["performance_treatment"], "REVIEW")
+        self.assertEqual(rows[1]["activity_type"], "CORPORATE_ACTION")
+        self.assertEqual(rows[1]["performance_treatment"], "NEUTRAL")
+        url = f"/api/account-activity/{rows[0]['id']}/review?profile_id=1"
+        payload = dict(profile_id=2, classification="external", remember=True)
+        self.assertEqual(self.client.post(url, json={**payload, "profile_id": 999}).status_code, 403)
+        self.assertEqual(self.client.post(url, json={**payload, "classification": "corporate"}).status_code, 400)
+        self.assertEqual(self.client.post(url, json=payload).status_code, 200)
+        self.assertEqual(self.client.post(url, json=payload).status_code, 409)
+        upload(csv + b"09/05/2026,Futures MM Sweep,,Sweep from Futures,,,,$12.00\n")
+        rows = conn.execute("SELECT * FROM account_activity ORDER BY activity_date").fetchall()
+        self.assertEqual(len(rows), 3)
+        self.assertIsNotNone(rows[0]["reviewed_at"])
+        self.assertEqual([(r["direction"],r["performance_treatment"]) for r in rows],
+                         [("OUT","EXTERNAL_FLOW"),("NONE","NEUTRAL"),("IN","EXTERNAL_FLOW")])
+        self.assertEqual(conn.execute("SELECT futures_sweep_treatment FROM profiles WHERE id=1").fetchone()[0], "REVIEW")
+        self.assertEqual(conn.execute("SELECT count(*) FROM transactions").fetchone()[0], 0)
+        conn.close()
+
     def test_import_records_each_signed_flow_once(self):
         first = self._import()
         second = self._import()
@@ -397,6 +430,51 @@ class AccountAlphaEndpointTest(unittest.TestCase):
             conn.commit()
         finally:
             conn.close()
+
+    def test_opportunity_matches_external_flows_and_handles_missing_benchmark(self):
+        self._seed(2, self.nav.values, flows=[(self.days[10], 500)])
+        app_module._chunked_yf_download = lambda *a, **kw: pd.DataFrame({
+            ("Close", "SPY"): self.spy * 0 + 100,
+            ("Dividends", "SPY"): self.spy * 0,
+        })
+        path = (f"/api/total-return/opportunity?profile_id=2&period=custom"
+                f"&start_date={self.days[0]}&end_date={self.days[-1]}")
+        data = self.client.get(path).get_json()
+        self.assertTrue(data["available"], data)
+        self.assertEqual(data["alternatives"]["SPY"]["ending"], 100500)
+        self.assertIn("error", data["alternatives"]["SCHD"])
+        self.assertIn("error", data["alternatives"]["Blend"])
+        self.assertEqual(data["net"], 500)
+        self.assertIsNone(data["account"]["income"])
+        self.assertEqual(self.client.get(path + "&spy=101").status_code, 400)
+
+    def test_opportunity_custom_allocations_and_cash_distributions(self):
+        self._seed(2, self.nav.values)
+        path = (f"/api/total-return/opportunity?profile_id=2&period=custom"
+                f"&start_date={self.days[0]}&end_date={self.days[-1]}")
+        for invalid in ("A:6000&fund=B:3000", "A:5000&fund=a:5000", "A:-1", "A!:10000",
+                        "A:10001", "A:100.0", ":10000", "A:10000" + "&fund=B:0" * 20):
+            self.assertEqual(self.client.get(path + "&fund=" + invalid).status_code, 400)
+        self.assertEqual(self.download_calls, 0)
+        prices = {}
+        for i, ticker in enumerate(("SCHD", "JEPI", "JEPQ", "VOO")):
+            prices["Close", ticker] = self.spy * 0 + 100
+            prices["Dividends", ticker] = self.spy * 0
+            prices["Dividends", ticker].iloc[-1] = i + 1
+        app_module._chunked_yf_download = lambda *a, **kw: pd.DataFrame(prices)
+        data = self.client.get(path + "&fund=SCHD:3000&fund=JEPI:2500&fund=JEPQ:2500&fund=VOO:2000").get_json()
+        rows = data["alternatives"]
+        self.assertEqual(set(rows), {"SCHD", "JEPI", "JEPQ", "VOO", "Blend"})
+        self.assertEqual(rows["Blend"]["income"], 2350)
+        self.assertEqual(rows["Blend"]["ending"], 102350)
+        self.assertEqual(rows["VOO"]["ending"], 104000)
+        missing = self.client.get(path + "&fund=VOO:10000&fund=XYZ:0").get_json()["alternatives"]
+        self.assertIn("error", missing["XYZ"])
+        self.assertEqual(missing["Blend"], missing["VOO"])
+        app_module._chunked_yf_download = lambda *a, **kw: pd.DataFrame({
+            "Close": self.spy * 0 + 100, "Dividends": self.spy * 0})
+        single = self.client.get(path + "&fund=VOO:10000").get_json()["alternatives"]
+        self.assertEqual(single["VOO"]["ending"], 100000)
 
     def _alpha(self, profile_id):
         response = self.client.get(

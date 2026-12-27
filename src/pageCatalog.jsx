@@ -63,6 +63,7 @@ const Correlation = screen(() => import('./pages/Correlation'))
 const Analytics = screen(() => import('./pages/Analytics'))
 const PortfolioBuilder = screen(() => import('./pages/PortfolioBuilder'))
 const ReplacementAnalyzer = screen(() => import('./pages/ReplacementAnalyzer'))
+const WhatIf = screen(() => import('./pages/WhatIf'))
 const TradePreview = screen(() => import('./pages/TradePreview'))
 const AskPortfolio = screen(() => import('./pages/AskPortfolio'))
 const AssignmentCalendar = screen(() => import('./pages/AssignmentCalendar'))
@@ -231,6 +232,7 @@ export const PAGE_GROUPS = [
       { path: '/growth-income-freedom', label: 'Growth & Income Freedom', element: <GrowthIncomeFreedom /> },
       { path: '/portfolio-builder', label: 'Portfolio Builder', element: <PortfolioBuilder /> },
       { path: '/replacement-analyzer', label: 'Portfolio Replacement Analyzer', element: <ReplacementAnalyzer /> },
+      { path: '/what-if', label: 'Portfolio What-If Sandbox', element: <WhatIf /> },
       { path: '/trade-preview', label: 'How does my account change if I buy this?', element: <TradePreview /> },
       { path: '/portfolio-tester', label: 'Portfolio Tester', element: <PortfolioTester /> },
       { path: '/rebalance-wizard', label: 'Rebalance Wizard', element: <RebalanceWizard /> },

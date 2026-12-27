@@ -404,8 +404,46 @@ def distribution_health_report():
 
     _, pids = _app.get_profile_filter()
     rows, today = _app._distribution_health_rows(pids)
-    _log_distribution_health(rows, today)
-    return jsonify(funds=rows, summary=dh.summarize(rows), as_of=today.isoformat())
+    if request.args.get("preview") != "1":
+        _log_distribution_health(rows, today)
+    extra = {}
+    if request.args.get("quality") == "1":
+        conn = _app.get_connection()
+        try:
+            holdings = conn.execute(
+                f"SELECT DISTINCT UPPER(ticker) AS ticker FROM all_account_info "
+                f"WHERE quantity > 0 AND profile_id IN ({','.join('?' for _ in pids)})", pids)
+            extra = _quality_history(conn, holdings, today)
+        finally:
+            conn.close()
+    return jsonify(funds=rows, summary=dh.summarize(rows), as_of=today.isoformat(), **extra)
+
+
+def _quality_history(conn, rows, today):
+    """Latest observed health each month and recent saved DRIP studies."""
+    import json
+    tickers = {r["ticker"] for r in rows}
+    history, drip = {}, {}
+    for ticker, day, status, reasons in conn.execute(
+        "SELECT ticker, observed_on, status, reasons FROM distribution_health_log "
+        "WHERE observed_on BETWEEN ? AND ? ORDER BY observed_on",
+        ((today - datetime.timedelta(days=400)).isoformat(), today.isoformat()),
+    ):
+        if ticker in tickers:
+            history.setdefault(ticker, {})[day[:7]] = dict(
+                day=day, status=status, reasons=json.loads(reasons))
+    cutoff = (today - datetime.timedelta(days=90)).isoformat()
+    for run_at, payload in conn.execute(
+        "SELECT run_at, rows_json FROM drip_score_runs WHERE run_at >= ? ORDER BY run_at DESC",
+        (cutoff,),
+    ):
+        for row in json.loads(payload).get("rows", []):
+            end = str(row.get("effective_end") or "")[:10]
+            score = row.get("opportunity")
+            if (row.get("ticker") in tickers and cutoff <= end <= today.isoformat() and isinstance(score, (int, float))
+                    and 0 <= score <= 100):
+                drip.setdefault(row["ticker"], dict(score=score, end=end))
+    return dict(history=history, drip=drip)
 
 
 def _log_distribution_health(rows, today):

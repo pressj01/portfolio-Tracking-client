@@ -1,3 +1,4 @@
+import OpportunityCost from './OpportunityCost'
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
@@ -1267,13 +1268,17 @@ export default function TotalReturn() {
         </div>
         <p className="tracker-help-footer">
           The Categories filter and the Shared Performance Date Range both apply to every card, chart,
-          and table on this page.
+          and table except Opportunity Cost, which requires the whole account.
         </p>
       </details>
 
       {/* Reported once for the whole page: every data source below stands down
           on the same condition, so per-source alerts would just repeat it. */}
       {rangeError && <div className="alert alert-error">{rangeError}</div>}
+
+      {!rangeError && <OpportunityCost key={JSON.stringify([profileQueryString, dashboardPeriod, customStart, customEnd])}
+        period={dashboardPeriod} start={customStart} end={customEnd} lifetime={lifetimeView}
+        filtered={Boolean(categories.length || subcategories.length)} />}
 
       {/* Summary cards */}
       {summaryLoading && !lifetimeView && <div style={{ textAlign: 'center', padding: '2rem' }}><span className="spinner" /></div>}

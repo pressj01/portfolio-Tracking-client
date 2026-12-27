@@ -234,6 +234,32 @@ def _action_item(items, kind, priority, title, detail, route, **extra):
     })
 
 
+# A forecast differs materially from receipts when the month's payments miss
+# it by at least this much in dollars and as a share of the larger amount.
+FORECAST_GAP_MIN = 10.0
+FORECAST_GAP_SHARE = 0.10
+
+
+def _forecast_gap_rows(report):
+    """The latest complete Forecast Accuracy month, and its tickers whose
+    receipts differ materially from the saved forecast. A ticker bought or sold
+    after the forecast was saved is left out: the forecast no longer applied."""
+    month = next((m for m in report.get("months", []) if m.get("status") == "complete"), None)
+    if not month:
+        return None, []
+    rows = []
+    for row in month.get("rows", []):
+        if row.get("trades"):
+            continue
+        expected = sum(cents for _, cents in row.get("expected", [])) / 100
+        received = sum(cents for _, cents in row.get("received", [])) / 100
+        diff = received - expected
+        if abs(diff) >= max(FORECAST_GAP_MIN, FORECAST_GAP_SHARE * max(expected, received)):
+            rows.append({"ticker": row["ticker"], "expected": expected, "received": received, "diff": diff})
+    rows.sort(key=lambda r: (-abs(r["diff"]), r["ticker"]))
+    return month, rows
+
+
 def _action_center_profile_info(conn):
     is_agg, pids = _app.get_profile_filter()
     placeholders = ",".join("?" * len(pids))
@@ -535,7 +561,7 @@ def _visit_signals(conn, holdings, events, drift_rows, rolls, rules):
 def action_center():
     """Return prioritized portfolio follow-up items assembled from existing data."""
     today = datetime.date.today()
-    limit = max(1, min(50, int(request.args.get("limit", 50))))
+    limit = None if request.args.get("inbox") == "1" else max(1, min(50, int(request.args.get("limit", 50))))
     conn = _app.get_connection()
     try:
         is_agg, pids, profile_names, profile_name = _action_center_profile_info(conn)
@@ -566,6 +592,14 @@ def action_center():
             pass
         total_value = sum(float(h.get("current_value") or 0) for h in holdings)
         total_monthly_income = sum(float(h.get("approx_monthly_income") or 0) for h in holdings)
+
+        def affected(rows, annual=False):
+            symbols = sorted({str(r["ticker"]).upper() for r in rows if r.get("ticker")})
+            key = "estim_payment_per_year" if annual else "current_value"
+            value = sum(float(h.get(key) or 0) for h in holdings
+                        if str(h["ticker"]).upper() in symbols)
+            return dict(tickers=symbols, impact=round(value, 2),
+                        impact_label="Annual income" if annual else "Position value")
 
         refresh_pids = _action_center_refresh_profile_ids(conn, is_agg, pids)
         action_read_pids = list(dict.fromkeys([*pids, *refresh_pids]))
@@ -704,6 +738,7 @@ def action_center():
                     cta="Open Assignment Calendar",
                     metric=metric,
                     id=item_id,
+                    **(dict(impact=metric, impact_label="Cash shortfall") if item_id == "option-put-cash-shortfall" else {}),
                 )
         except Exception:
             _app.app.logger.warning("Action Center could not read the assignment calendar", exc_info=True)
@@ -730,7 +765,40 @@ def action_center():
                 cta="Open Dividend Ledger",
                 metric=len(past_estimates),
                 id="estimated-dividends-unconfirmed",
+                impact=total_amt, impact_label="Unconfirmed payments", tickers=sorted({r["ticker"] for r in past_estimates}),
             )
+
+        # Distribution forecasts that missed what was actually received in the
+        # latest complete month of Forecast Accuracy.
+        try:
+            import income_forecasts
+            forecast_ids = _app._cash_profile_ids_for_read(conn, is_agg, pids)
+            report = income_forecasts.report(conn, forecast_ids, today, _app._distribution_coverage_contains_window)
+            gap_month, gap_rows = _forecast_gap_rows(report)
+            if gap_rows:
+                combined = round(sum(abs(r["diff"]) for r in gap_rows), 2)
+                top = gap_rows[0]
+                label = datetime.date.fromisoformat(gap_month["month"] + "-01").strftime("%B %Y")
+                count = len(gap_rows)
+                _action_item(
+                    items,
+                    "income",
+                    "info",
+                    f"{count} distribution forecast{'s' if count != 1 else ''} "
+                    f"differ{'' if count != 1 else 's'} materially from receipts",
+                    f"{label}: combined monthly difference of ${combined:,.2f}. Largest: {top['ticker']} "
+                    f"received ${top['received']:,.2f} against a ${top['expected']:,.2f} forecast.",
+                    "/distributions?tab=forecast-accuracy",
+                    cta="Open Forecast Accuracy",
+                    metric=count,
+                    impact=combined,
+                    impact_label="Monthly difference",
+                    tickers=[r["ticker"] for r in gap_rows],
+                    id=f"forecast-receipts-{gap_month['month']}",
+                    can_complete=True,
+                )
+        except Exception:
+            _app.app.logger.warning("Action Center could not compare forecasts with receipts", exc_info=True)
 
         assets, discounts = {}, {}
         closure_rows = _action_center_etf_closure_rows(conn, holdings, assets)
@@ -764,6 +832,7 @@ def action_center():
                 cta="Open Dashboard",
                 metric=len(serious) or len(closure_rows),
                 id="etf-closure-risk",
+                **affected(closure_rows),
             )
 
         cef_rows = _action_center_cef_discount_rows(holdings, discounts)
@@ -786,6 +855,7 @@ def action_center():
                 cta="Open NAV Erosion",
                 metric=max(abs(row["premium_discount"]) for row in cef_rows),
                 id="cef-discount-review",
+                **affected(cef_rows),
             )
 
         nav_rows = _action_center_nav_erosion_rows(holdings, action_read_pids)
@@ -806,6 +876,7 @@ def action_center():
                 cta="Review NAV assessment",
                 metric=len(nav_rows),
                 id="nav-erosion-high",
+                **affected(nav_rows, annual=True),
             )
 
         # Income funds whose Distribution Health status got worse in the last
@@ -827,6 +898,7 @@ def action_center():
                     "/distributions?tab=health",
                     cta="Open Distribution Health",
                     ticker=ch["ticker"],
+                    **affected([ch], annual=True),
                     metric=_dh.STATUS_RANK[ch["to"]],
                     id=f"distribution-health-{re.sub(r'[^a-z0-9]+', '-', ch['ticker'].lower()).strip('-')}-{ch['on']}",
                     can_complete=True,
@@ -861,6 +933,7 @@ def action_center():
                 metric=full_proceeds["count"],
                 can_complete=True,
                 id="recalculate-realized-gains",
+                impact=abs(full_proceeds["proceeds"]), impact_label="Sale proceeds",
             )
 
         upcoming = []
@@ -890,6 +963,7 @@ def action_center():
                 ticker=ev["ticker"],
                 date=ev["date"],
                 metric=ev["days"],
+                impact=ev["payment"], impact_label="Estimated payment",
                 id=f"dividend-payment-{ev['profile_id']}-{ev['ticker']}-{ev['date']}",
             )
 
@@ -917,6 +991,7 @@ def action_center():
                 cta="Review holdings",
                 metric=len(missing_meta),
                 id="complete-dividend-metadata",
+                **affected(missing_meta),
                 can_complete=True,
             )
 
@@ -938,6 +1013,7 @@ def action_center():
                     "/dividends",
                     ticker=top_income["ticker"],
                     metric=top_income_pct,
+                    impact=top_income_value * 12, impact_label="Annual income",
                     id=f"income-concentration-{top_income['profile_id']}-{top_income['ticker']}",
                     can_complete=True,
                 )
@@ -981,6 +1057,7 @@ def action_center():
                     cta="Assign categories",
                     metric=unallocated_value,
                     id="assign-unallocated-holdings",
+                    impact=unallocated_value, impact_label="Unallocated value",
                 )
             for _, drift, category, actual, target, value in sorted(drift_rows, reverse=True)[:4]:
                 direction = "over" if drift > 0 else "under"
@@ -993,6 +1070,7 @@ def action_center():
                     "/rebalance-wizard",
                     cta="Open Rebalance Wizard",
                     metric=abs(drift),
+                    impact=round(abs(drift) * total_value / 100, 2), impact_label="Gap to target",
                     id=f"allocation-drift-{re.sub(r'[^a-z0-9]+', '-', category.lower()).strip('-')}",
                     can_complete=True,
                 )
@@ -1017,6 +1095,7 @@ def action_center():
                 "/tax-report",
                 ticker=h["ticker"],
                 metric=days_left,
+                impact=h.get("current_value"), impact_label="Position value",
                 id=f"long-term-status-{h['profile_id']}-{h['ticker']}-{purchase_iso}",
             )
 
@@ -1041,6 +1120,7 @@ def action_center():
                 "/tax-report",
                 cta="Open Tax Report",
                 metric=abs(realized),
+                impact=abs(realized), impact_label="Absolute realized result",
                 id=f"review-realized-gains-{today.year}",
                 can_complete=True,
             )
@@ -1105,6 +1185,7 @@ def action_center():
                 "/tax-loss",
                 cta="Open Tax-Loss Harvest",
                 metric=tax_saved,
+                ticker=pr["ticker"], impact=tax_saved, impact_label="Estimated tax savings",
                 plan_id=pr["id"],
                 id=f"tax-loss-plan-{pr['id']}",
                 can_complete=True,
@@ -1161,10 +1242,15 @@ def action_center():
                 id="all-clear",
             )
 
-        items.sort(key=lambda item: (item["priority_rank"], -float(item.get("metric") or 0), item["title"]))
+        items.sort(key=lambda item: (item["priority_rank"], -abs(item.get("impact") or 0),
+                                     -float(item.get("metric") or 0), item["title"]))
         for item in items:
             item.pop("priority_rank", None)
 
+        deferred = {r["action_id"]: r["resume_on"] for r in conn.execute(
+            """SELECT action_id, resume_on FROM action_deferrals
+               WHERE scope_key=? AND (resume_on IS NULL OR resume_on>?)""",
+            (scope_key, today.isoformat()))}
         completed_rows = conn.execute(
             """SELECT action_id, completed_at
                FROM action_center_completions
@@ -1181,6 +1267,9 @@ def action_center():
             item for item in items
             if not (item["can_complete"] and item["id"] in completed_at)
         ]
+        deferred_items = [dict(item, resume_on=deferred[item["id"]]) for item in items
+                          if item["id"] in deferred]
+        items = [item for item in items if item["id"] not in deferred]
         counts = {}
         for item in items:
             counts[item["priority"]] = counts.get(item["priority"], 0) + 1
@@ -1204,7 +1293,33 @@ def action_center():
             "rule_tickers": sorted({h["ticker"].strip().upper() for h in holdings if h["ticker"]}),
             "items": items[:limit],
             "completed_items": completed_items[:limit],
+            "deferred_items": deferred_items[:limit],
         })
+    finally:
+        conn.close()
+
+
+@_route("/api/action-center/defer", methods=["POST"])
+def action_center_defer():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.:_^-]{0,199}", str(data.get("id") or "")):
+        return jsonify(error="A valid action ID is required."), 400
+    choice = data.get("when")
+    if choice not in ("7", "14", "30", "later", "restore"):
+        return jsonify(error="Choose a valid reminder interval."), 400
+    scope = _action_center_scope_key(*_app.get_profile_filter())
+    conn = _app.get_connection()
+    try:
+        if choice == "restore":
+            conn.execute("DELETE FROM action_deferrals WHERE scope_key=? AND action_id=?",
+                         (scope, data["id"]))
+        else:
+            resume = None if choice == "later" else (datetime.date.today() + datetime.timedelta(days=int(choice))).isoformat()
+            conn.execute("""INSERT INTO action_deferrals(scope_key,action_id,resume_on) VALUES (?,?,?)
+                            ON CONFLICT(scope_key,action_id) DO UPDATE SET resume_on=excluded.resume_on""",
+                         (scope, data["id"], resume))
+        conn.commit()
+        return jsonify(ok=True)
     finally:
         conn.close()
 

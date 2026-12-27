@@ -13,7 +13,7 @@ import { Overview, PrivacyModeHelp, ActionCenterHelp, DashboardHelp } from './he
 import { NavErosionHelp, NavScreenerHelp, DripScoreHelp, IncomeSimHelp, IncomeGrowthHelp } from './help/IncomeRiskTopics'
 import { FinancialNewsHelp, MacroHistoryHelp, CommoditiesHelp, MarketSnapshotHelp } from './help/MarketsTopics'
 import { OptionsHelp, OptionDashboardHelp, OptionTradesHelp, OptionAssignmentCalendarHelp, GeneralOptionScannerHelpEntry, OptionProbabilityCalculatorHelp } from './help/OptionsTopics'
-import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp, ReplacementAnalyzerHelp, TradePreviewHelp } from './help/PlanningTopics'
+import { PortfolioBuilderHelp, PortfolioTesterHelp, GrowthIncomeFreedomHelp, RebalanceWizardHelp, ReplacementAnalyzerHelp, TradePreviewHelp, WhatIfHelp } from './help/PlanningTopics'
 import { HoldingsHelp, MonthlyReportHelp, TimeMachineHelp, AskPortfolioHelp, ReinvestmentImpactHelp, CategoriesHelp, GrowthHelp, TotalReturnHelp, GainsLossesHelp, SafeWithdrawalHelp, WatchlistHelp, RetirementReadinessHelp, CashFlowCalendarHelp, CashFlowHelp, HoldingTargetsHelp } from './help/PortfolioTopics'
 import { DecisionJournalHelp } from './help/PortfolioTopics'
 import { SecurityResearchHelp, ETFScreenHelp, DistCompareHelp, ETFComparerHelp, EtfOverlapHelp, StockComparerHelp, StockValuationHelp } from './help/ResearchTopics'
@@ -95,6 +95,7 @@ const CONTENT_MAP = {
   analytics: AnalyticsHelp,
   'portfolio-builder': PortfolioBuilderHelp,
   'replacement-analyzer': ReplacementAnalyzerHelp,
+  'what-if': WhatIfHelp,
   'trade-preview': TradePreviewHelp,
   'portfolio-tester': PortfolioTesterHelp,
   'cash-flow': CashFlowHelp,

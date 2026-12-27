@@ -8829,8 +8829,20 @@ def _import_account_activity_rows(conn, profile_id, rows, source_format):
     duplicates = 0
     occurrences = {}
     source = str(source_format or "").strip()
+    if source == "schwab_transactions":
+        from transaction_import import apply_schwab_activity_rules
+        # Migration 17 adds the column; a database built without migrations
+        # (an older copy, a test fixture) leaves sweeps for review, the default.
+        try:
+            setting = conn.execute("SELECT futures_sweep_treatment FROM profiles WHERE id = ?",
+                                   (profile_id,)).fetchone()
+        except sqlite3.OperationalError:
+            setting = None
+        sweep_treatment = setting[0] if setting and setting[0] else "REVIEW"
     for raw_row in rows or []:
         values = _account_activity_values(profile_id, raw_row)
+        if source == "schwab_transactions":
+            apply_schwab_activity_rules(values, sweep_treatment)
         if not values["date"]:
             continue
         identity_json = _account_activity_identity_json(values)
@@ -8849,7 +8861,7 @@ def _import_account_activity_rows(conn, profile_id, rows, source_format):
                SET activity_type = ?, direction = ?, performance_treatment = ?,
                    base_amount = ?, price_per_share = ?, fees = ?
                WHERE profile_id = ? AND dedupe_hash = ?
-                 AND raw_type = ? AND description = ?""",
+                 AND raw_type = ? AND description = ? AND reviewed_at IS NULL""",
             (
                 values["activity_type"], values["direction"],
                 values["performance_treatment"], values["base_amount"],

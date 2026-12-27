@@ -83,5 +83,33 @@ class FlowValueTest(unittest.TestCase):
         self.assertIsNone(ap.flow_value(row, lambda ticker, day: None))
 
 
+class OpportunityTest(unittest.TestCase):
+    def setUp(self):
+        self.days = [D(2026, 1, day) for day in (2, 5, 6)]
+        self.points = [(self.days[0], 100), (self.days[-1], 110)]
+        self.quotes = {"A": dict(zip(self.days, [(10, 1), (10, 1), (12, 0)])),
+                       "B": dict(zip(self.days, [(10, 0), (10, 0), (10, 0)]))}
+
+    def replay(self, flows, weights, reinvest=True):
+        return ap.replay_benchmark(self.points, flows, self.days, self.quotes, weights, reinvest)
+
+    def test_first_payout_excluded_weekend_deposit_after_payout_and_sales(self):
+        result = self.replay([(D(2026, 1, 4), 50), (self.days[-1], -20)], {"A": 1})
+        self.assertEqual(result["income"], 10)
+        self.assertEqual(result["ending"], 172)
+        self.assertAlmostEqual(result["total_return"], .32)
+
+    def test_blend_uses_cash_before_sales(self):
+        result = self.replay([(self.days[1], -4)], {"A": .5, "B": .5}, False)
+        self.assertEqual(result["ending"], 111)
+        self.assertEqual(result["income"], 5)
+
+    def test_exhaustion_and_gaps_are_unavailable(self):
+        with self.assertRaisesRegex(ValueError, "exhaust"):
+            self.replay([(self.days[1], -110)], {"A": 1})
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            self.replay([], {"C": 1})
+
+
 if __name__ == "__main__":
     unittest.main()

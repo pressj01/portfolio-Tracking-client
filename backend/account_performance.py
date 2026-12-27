@@ -148,3 +148,69 @@ def time_weighted_index(nav_points, flows):
         level *= 1.0 + period_return
         levels.append(level)
     return pd.Series(levels, index=pd.DatetimeIndex(dates)), None
+
+def opportunity_metrics(levels, ending, income):
+    peak, drawdown = 1.0, 0.0
+    for level in levels:
+        peak = max(peak, level)
+        drawdown = min(drawdown, level / peak - 1)
+    return dict(ending=round(ending, 2), income=None if income is None else round(income, 2),
+                drawdown=drawdown, total_return=level - 1)
+
+
+def replay_benchmark(points, flows, sessions, quotes, weights, reinvest=True):
+    """Buy at the first close. Apply net flows at the next session close.
+
+    quotes maps symbols to dates to (split-adjusted price, cash per share).
+    Allocate deposits at target weights and sell proportionally for withdrawals.
+    Sample the return index only on account observation dates for drawdown.
+    """
+    import math
+    daily = {}
+    for day, amount in flows:
+        day = as_date(day)
+        daily[day] = daily.get(day, 0) + amount
+    pending = sorted(daily.items(), reverse=True)
+    observations = {day for day, _ in points}
+    shares = dict.fromkeys(weights, 0.0)
+    cash = income = 0.0
+    value = points[0][1]
+    level, levels = 1.0, []
+    for day in sessions:
+        prices = {}
+        for symbol in weights:
+            price, payout = quotes.get(symbol, {}).get(day, (None, None))
+            if price is None or not math.isfinite(price) or price <= 0:
+                raise ValueError(f"Missing {symbol} close on {day}.")
+            prices[symbol] = price
+            if payout is None or not math.isfinite(payout):
+                raise ValueError(f"Missing {symbol} distribution data.")
+            payment = shares[symbol] * payout
+            income += payment
+            if reinvest:
+                shares[symbol] += payment / price
+            else:
+                cash += payment
+        if day == points[0][0]:
+            shares = {s: value * w / prices[s] for s, w in weights.items()}
+        else:
+            invested = sum(shares[s] * prices[s] for s in weights)
+            level *= (invested + cash) / value
+            flow = 0.0
+            while pending and pending[-1][0] <= day:
+                flow += pending.pop()[1]
+            value = invested + cash + flow
+            if value <= 0:
+                raise ValueError(f"Withdrawals exhaust this alternative on {day}.")
+            if flow < 0:
+                used = min(cash, -flow)
+                cash -= used
+                flow += used
+            for s, weight in weights.items():
+                if flow < 0:
+                    shares[s] *= 1 + flow / invested
+                else:
+                    shares[s] += flow * weight / prices[s]
+        if day in observations:
+            levels.append(level)
+    return opportunity_metrics(levels, value, income)

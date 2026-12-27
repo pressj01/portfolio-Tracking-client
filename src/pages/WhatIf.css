@@ -1,0 +1,16 @@
+.wi .card { margin: 1rem 0; padding: 1.15rem }
+.wi .wi-line, .wi .wi-change { display:flex; flex-wrap:wrap; align-items:end; gap:.8rem; margin:.85rem 0 }
+.wi h1 { margin:0 auto 0 0 }
+.wi .wi-change { border:1px solid var(--border); border-radius:.6rem; padding:.9rem; background:color-mix(in srgb,var(--accent) 3%,transparent) }
+.wi label { display:grid; gap:.35rem; font-size:.85rem; color:var(--text-dim) }
+.wi input, .wi select { font:inherit; font-size:.94rem; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:.35rem; padding:.6rem; max-width:min(24rem,75vw) }
+.wi .wi-change input, .wi input[type=number] { width:9rem }
+.wi .wi-change small { flex-basis:100%; color:var(--text-dim) }
+.wi .wi-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.75rem; margin:1rem 0 }
+.wi .wi-cards div { display:grid; gap:.4rem; background:color-mix(in srgb,var(--accent) 7%,transparent); border-radius:.55rem; padding:1rem }
+.wi .wi-cards strong { font-size:1.2rem }
+.wi p, .wi .wi-cards span { font-size:.9rem; line-height:1.5; color:var(--text-dim) }
+.wi p[role=alert], .wi p[role=status] { color:var(--p-ff9800) }
+.wi td, .wi th { text-align:right; font-variant-numeric:tabular-nums }
+.wi th:first-child { text-align:left }
+.wi td:last-child { color:var(--accent) }

@@ -114,8 +114,21 @@ export function ActionCenterHelp() {
         <li><strong>Needs Review</strong> — shows only warning-priority items that need action.</li>
         <li><strong>Watch</strong> — shows info-priority items to monitor.</li>
         <li><strong>Clear</strong> — shows success-priority items that are in good shape.</li>
+        <li><strong>New or changed</strong> — items that are new, or whose priority, dollar amount, title or detail changed since your last <strong>Mark reviewed</strong>. Open <strong>Previous review</strong> on a card to see what it said then.</li>
+        <li><strong>Cleared</strong> — items from your last review that no longer appear because the condition no longer applies. Nothing to do: they resolved themselves.</li>
+        <li><strong>Investigate later</strong> — items you snoozed or set aside, with the date each one returns.</li>
         <li><strong>Completed</strong> — shows reviewable items you marked complete; use Restore to return one to the active list.</li>
         <li><strong>My Rules</strong> lets you set personal guardrails for the selected portfolio or aggregate. Built-in checks continue to run independently.</li>
+      </ul>
+
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Ranking, snoozing and reviews</h3>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9' }}>
+        <li><strong>Financial impact.</strong> Most cards show the dollars involved, such as the annual income of the affected holdings, a cash shortfall, a gap to an allocation target or the combined difference between distribution forecasts and receipts. This is the amount at stake, not a predicted loss. <strong>Sort by</strong> ranks by severity first and dollars second (the default), or by dollars alone.</li>
+        <li><strong>Open the holding.</strong> The ticker buttons on a card open that holding&apos;s research panel directly. With more than five, pick one from the list.</li>
+        <li><strong>Remind me…</strong> snoozes a card for 7, 14 or 30 days, or sets it aside under Investigate later until you return it. A snooze is saved for the selected portfolio or aggregate and ends on its own; <strong>Return to inbox</strong> ends it early.</li>
+        <li><strong>Mark reviewed</strong> saves the current list on this computer. The next visit compares against it, which is what fills New or changed and Cleared.</li>
+        <li><strong>Forecasts vs receipts.</strong> The Action Center compares the latest complete month in Forecast Accuracy with what was actually paid. A fund counts when the two differ by at least $10 and at least 10%; funds bought or sold after the forecast was saved are left out.</li>
+        <li>Conditions are rechecked every time the page loads, so a card disappears by itself once its condition no longer applies.</li>
       </ul>
 
       <h3>My Rules</h3>
