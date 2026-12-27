@@ -82,7 +82,123 @@ function underlyingNote(und, reference) {
   return why ? `${lead}. ${why}` : `${lead}.`
 }
 
+// Over-distributing: over the same window the fund paid out more than it
+// earned, so its NAV (or, unverified, its market price) ended lower. Total
+// return = capital change + payouts, so payouts beat total return exactly when
+// capital fell. A small dip is break-even noise: the margin is a rate per year
+// scaled by the range length (3 pts/yr is 1.5 points over 6M, 15 over 5Y),
+// never below 1 point, so one ex-dividend drop or a price-vs-NAV gap on a short
+// range does not trip it. Users can change the rate per year.
+export const DEFAULT_THRESHOLD_PER_YEAR = 0.03
+export const SHORT_RANGE_FLOOR = 0.01
+// Inputs outside these are refused. 1 to 5 pts/yr is the accurate band: below
+// it, noise gets flagged; above it, real erosion goes unflagged.
+export const THRESHOLD_LIMITS = Object.freeze({ min: 0.005, max: 0.10, accurateLow: 0.01, accurateHigh: 0.05 })
+const YEAR_MS = 365.25 * 24 * 3600 * 1000
+
+export function cleanThresholdPerYear(value) {
+  const n = finite(value)
+  if (n == null) return DEFAULT_THRESHOLD_PER_YEAR
+  return Math.min(THRESHOLD_LIMITS.max, Math.max(THRESHOLD_LIMITS.min, n))
+}
+
+// The margin, in NAV points (as a fraction), for a range of this many years.
+export function thresholdForYears(years, perYear = DEFAULT_THRESHOLD_PER_YEAR) {
+  const y = finite(years)
+  return Math.max(SHORT_RANGE_FLOOR, cleanThresholdPerYear(perYear) * (y != null && y > 0 ? y : 1))
+}
+
+// Years between two ISO dates, or null.
+export function rangeYears(start, end) {
+  const ms = Date.parse(String(end || '').slice(0, 10)) - Date.parse(String(start || '').slice(0, 10))
+  return Number.isFinite(ms) && ms > 0 ? ms / YEAR_MS : null
+}
+
+// The range this fund was measured over: its own dates, else the selected range.
+function windowYears(meta, options) {
+  const price = meta?.price_screen
+  const und = meta?.underlying
+  return rangeYears(price?.start || und?.start || options.requestedStart, price?.end || und?.end || options.rangeEnd)
+}
+
+function points(value) {
+  return `${(value * 100).toFixed(1).replace(/\.0$/, '')}`
+}
+
+export function pointsLabel(value) {
+  const n = points(value)
+  return `${n} point${n === '1' ? '' : 's'}`
+}
+// The market counts as flat within 1 point; below that it fell.
+const MARKET_FELL = -0.01
+
+// Every Overlay Shares fund sells S&P 500 put spreads over its core holdings,
+// even before its disclosed holdings show the written puts.
+const PUT_WRITER_FAMILIES = [/^overlay shares\b/i]
+// Put writers whose holdings and name do not show it yet.
+const KNOWN_PUT_WRITERS = new Set(['ISEM'])
+
+// Your own answer wins, then the fund's disclosed holdings, then the app's
+// strategy label (e.g. "SPX put-spread overlay"), then family and known tickers.
+export function writesPuts(meta) {
+  const guidance = meta?.guidance || {}
+  const strategy = guidance.strategy_answer || guidance.holdings_strategy
+  if (strategy) return strategy === 'puts' || strategy === 'both'
+  const label = `${guidance.screen_strategy?.label || ''} ${guidance.family || ''}`
+  if (/\bputs?\b/i.test(label) && !/protective/i.test(label)) return true
+  const name = String(meta?.description || '').trim()
+  if (PUT_WRITER_FAMILIES.some(pattern => pattern.test(name))) return true
+  return KNOWN_PUT_WRITERS.has(String(meta?.ticker || '').toUpperCase())
+}
+
+export function overDistribution(meta, options = {}) {
+  const metrics = meta?.metrics
+  const price = meta?.price_screen?.status === 'available' ? meta.price_screen : null
+  // A fund younger than the window would be judged on a few weeks labelled as the full window.
+  if (meta?.underlying?.shorter_history || price?.shorter_history) return null
+  const navChange = finite(metrics?.capital_change_rate)
+  const source = navChange != null ? metrics : price
+  const capitalChange = navChange ?? finite(price?.price_change_rate)
+  const totalReturn = finite(source?.cash_total_return)
+  if (capitalChange == null || totalReturn == null) return null
+  const paidOut = totalReturn - capitalChange
+  const perYear = cleanThresholdPerYear(options.thresholdPerYear)
+  const years = windowYears(meta, options)
+  const threshold = thresholdForYears(years, perYear)
+  if (paidOut <= 0 || capitalChange >= -threshold) return null
+  const basis = navChange != null ? 'NAV' : 'price'
+  const estimate = navChange != null ? 'published NAV' : 'market price estimate; NAV not verified'
+  const margin = `the margin for this range is ${pointsLabel(threshold)} (${points(perYear)} pts/yr${threshold === SHORT_RANGE_FLOOR && perYear * (years || 1) < SHORT_RANGE_FLOOR ? ', at least 1' : ''})`
+  const facts = `paid out ${signedPct(paidOut).replace('+', '')} but total return was ${signedPct(totalReturn)}, so ${basis} fell ${signedPct(capitalChange)} over ${windowLabel(options.periodLabel)} (${estimate}); ${margin}`
+  // A put writer loses on its puts when the market falls, so a falling NAV in
+  // a falling market is market loss, not proof the payout is too high.
+  const und = meta?.underlying?.status === 'available' ? meta.underlying : null
+  const marketReturn = finite(und?.underlying_return)
+  const putWriter = writesPuts(meta)
+  const marketDriven = putWriter && marketReturn != null && marketReturn < MARKET_FELL
+  const market = String(und?.selected || '').trim() || 'its underlying'
+  return {
+    paidOut,
+    totalReturn,
+    capitalChange,
+    basis,
+    years,
+    threshold,
+    putWriter,
+    marketDriven,
+    note: marketDriven
+      ? `Fell with market: ${facts}. ${market} fell ${signedPct(marketReturn)} too, and a put writer loses on its puts when the market falls, so this is not counted as over-distributing.`
+      : `Over-distributing: ${facts}.${putWriter && marketReturn != null ? ` ${market} was ${signedPct(marketReturn)}, so the market does not explain it.` : ''}`,
+  }
+}
+
 export function fundUnderlyingReturn(meta, options = {}) {
+  const result = underlyingCapture(meta, options)
+  const over = result.lifetimeRange || result.insufficientHistory ? null : overDistribution(meta, options)
+  return { ...result, overDistribution: over, note: over ? `${over.note}\n${result.note}` : result.note }
+}
+
+function underlyingCapture(meta, options = {}) {
   if (options.lifetimeRange) {
     return blank({
       lifetimeRange: true,

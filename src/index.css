@@ -15433,3 +15433,28 @@ td.fv-target, td.fv-intrinsic { font-weight: 800; }
 .fv-other-lead { margin: 0 0 0.5rem; color: var(--text-strong); font-size: 0.92rem; line-height: 1.55; }
 .fv-other-list { margin: 0; padding-left: 1.2rem; color: var(--text); font-size: 0.9rem; line-height: 1.6; }
 .fv-other-list li { margin-bottom: 0.35rem; }
+
+/* TR/Und: fund paid out more than its total return, so NAV fell */
+.ci-over-dist,.ci-stack .ci-over-dist{display:inline-block;margin-top:.25rem;padding:.08rem .4rem;border-radius:999px;background:color-mix(in srgb,var(--neg) 18%,transparent);border:1px solid color-mix(in srgb,var(--neg) 55%,transparent);color:var(--neg);font-size:.68rem;font-weight:700;letter-spacing:.01em;white-space:nowrap;cursor:help}
+.ci-over-dist.ci-over-dist--market,.ci-stack .ci-over-dist.ci-over-dist--market{background:transparent;border-color:color-mix(in srgb,var(--text-dim) 55%,transparent);color:var(--text-dim);font-weight:600}
+.ci-threshold summary{font-weight:600}
+.ci-threshold-body{display:grid;gap:.45rem;padding:.6rem .2rem .2rem;font-size:.84rem;line-height:1.45;color:var(--text)}
+.ci-threshold-body p{margin:0}
+.ci-threshold-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.ci-threshold-controls label{display:flex;align-items:center;gap:.4rem;font-weight:600}
+.ci-threshold-controls input{width:5.5rem}
+.ci-threshold-controls input[aria-invalid="true"]{border-color:var(--neg)}
+.ci-threshold-warn{color:var(--warn,#f0b429)}
+.ci-threshold-ok{color:var(--pos)}
+.od-settings-lead,.od-settings-note{color:var(--text-dim-2);font-size:.9rem;margin:0 0 .75rem}
+.od-settings-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-bottom:.75rem}
+.od-settings-controls label{display:flex;align-items:center;gap:.4rem;font-weight:600}
+.od-settings-controls input{width:6rem}
+.od-settings-controls input[aria-invalid="true"]{border-color:var(--neg)}
+.od-settings-saved{color:var(--pos);font-size:.85rem}
+.od-settings-warn{color:var(--warn,#f0b429);font-size:.9rem;margin:0 0 .75rem}
+.od-settings-ok{color:var(--pos);font-size:.9rem;margin:0 0 .75rem}
+.od-settings-table{border-collapse:collapse;margin:0 0 .75rem;font-size:.85rem}
+.od-settings-table caption{text-align:left;color:var(--text-dim);font-size:.78rem;margin-bottom:.25rem}
+.od-settings-table th,.od-settings-table td{padding:.25rem .9rem .25rem 0;text-align:left;border-bottom:1px solid var(--border,rgba(255,255,255,.08))}
+.od-settings-table thead th{color:var(--text-dim);font-weight:600}
