@@ -131,6 +131,9 @@ export function pointsLabel(value) {
 }
 // The market counts as flat within 1 point; below that it fell.
 const MARKET_FELL = -0.01
+// An option writer is excused in a falling market only if its total return
+// (distributions reinvested) was no more than 1 point worse than the market's.
+export const KEPT_UP_TOLERANCE = 0.01
 
 // Every Overlay Shares fund sells S&P 500 put spreads over its core holdings,
 // even before its disclosed holdings show the written puts.
@@ -138,17 +141,49 @@ const PUT_WRITER_FAMILIES = [/^overlay shares\b/i]
 // Put writers whose holdings and name do not show it yet.
 const KNOWN_PUT_WRITERS = new Set(['ISEM'])
 
-// Your own answer wins, then the fund's disclosed holdings, then the app's
-// strategy label (e.g. "SPX put-spread overlay"), then family and known tickers.
-export function writesPuts(meta) {
+function putSignals(meta) {
   const guidance = meta?.guidance || {}
-  const strategy = guidance.strategy_answer || guidance.holdings_strategy
-  if (strategy) return strategy === 'puts' || strategy === 'both'
   const label = `${guidance.screen_strategy?.label || ''} ${guidance.family || ''}`
   if (/\bputs?\b/i.test(label) && !/protective/i.test(label)) return true
   const name = String(meta?.description || '').trim()
   if (PUT_WRITER_FAMILIES.some(pattern => pattern.test(name))) return true
   return KNOWN_PUT_WRITERS.has(String(meta?.ticker || '').toUpperCase())
+}
+
+// The app marks a fund eligible for its covered-call check when it sells calls
+// (TSPY, TDAQ, KYLD and others with no holdings strategy recorded).
+function callSignals(meta) {
+  return meta?.price_screen?.covered_call_eligible === true
+}
+
+// Which options the fund sells: 'puts', 'calls', 'both', or null for none.
+// Your own answer wins, then the fund's disclosed holdings; only when neither
+// says do the app's strategy label, the fund family and known tickers decide.
+export function optionStrategy(meta) {
+  const guidance = meta?.guidance || {}
+  const stated = guidance.strategy_answer || guidance.holdings_strategy
+  if (stated) return ['puts', 'calls', 'both'].includes(stated) ? stated : null
+  const puts = putSignals(meta)
+  const calls = callSignals(meta)
+  if (puts && calls) return 'both'
+  return puts ? 'puts' : calls ? 'calls' : null
+}
+
+export function writesPuts(meta) {
+  const strategy = optionStrategy(meta)
+  return strategy === 'puts' || strategy === 'both'
+}
+
+export function writesCalls(meta) {
+  const strategy = optionStrategy(meta)
+  return strategy === 'calls' || strategy === 'both'
+}
+
+// Why a falling market drags an option writer's NAV down, by what it sells.
+const MARKET_LOSS = {
+  puts: 'a put writer loses on its puts when the market falls',
+  calls: 'a covered-call fund owns what it writes calls on, so its NAV falls with it; the call premium only cushions part of the drop',
+  both: 'a fund that sells calls and puts loses on its holdings and its puts when the market falls',
 }
 
 export function overDistribution(meta, options = {}) {
@@ -170,13 +205,29 @@ export function overDistribution(meta, options = {}) {
   const estimate = navChange != null ? 'published NAV' : 'market price estimate; NAV not verified'
   const margin = `the margin for this range is ${pointsLabel(threshold)} (${points(perYear)} pts/yr${threshold === SHORT_RANGE_FLOOR && perYear * (years || 1) < SHORT_RANGE_FLOOR ? ', at least 1' : ''})`
   const facts = `paid out ${signedPct(paidOut).replace('+', '')} but total return was ${signedPct(totalReturn)}, so ${basis} fell ${signedPct(capitalChange)} over ${windowLabel(options.periodLabel)} (${estimate}); ${margin}`
-  // A put writer loses on its puts when the market falls, so a falling NAV in
-  // a falling market is market loss, not proof the payout is too high.
+  // An option writer's NAV drops with a falling market whatever it pays out, so
+  // a falling NAV in a falling market is market loss, not proof the payout is
+  // too high, but only if the fund's own total return kept up with the market's.
+  // A fund that did worse than its market lost more than the market explains.
   const und = meta?.underlying?.status === 'available' ? meta.underlying : null
   const marketReturn = finite(und?.underlying_return)
-  const putWriter = writesPuts(meta)
-  const marketDriven = putWriter && marketReturn != null && marketReturn < MARKET_FELL
+  const fundReturn = finite(und?.fund_return)
+  const strategy = optionStrategy(meta)
+  const marketFell = strategy != null && marketReturn != null && marketReturn < MARKET_FELL
+  const keptUp = marketFell && fundReturn != null && fundReturn >= marketReturn - KEPT_UP_TOLERANCE
+  const marketDriven = marketFell && keptUp
   const market = String(und?.selected || '').trim() || 'its underlying'
+  const fundTr = fundReturn == null ? null : signedPct(fundReturn)
+  let why = ''
+  if (marketDriven) {
+    why = ` ${market} fell ${signedPct(marketReturn)} too, the fund's total return of ${fundTr} kept up with it, and ${MARKET_LOSS[strategy]}, so this is not counted as over-distributing.`
+  } else if (marketFell && fundReturn != null) {
+    why = ` ${market} fell ${signedPct(marketReturn)}, but the fund's total return was ${fundTr}, more than ${pointsLabel(KEPT_UP_TOLERANCE)} worse, so the market does not explain it all.`
+  } else if (marketFell) {
+    why = ` ${market} fell ${signedPct(marketReturn)}, but the fund's own total return is not known, so it cannot be checked against the market.`
+  } else if (strategy && marketReturn != null) {
+    why = ` ${market} was ${signedPct(marketReturn)}, so the market does not explain it.`
+  }
   return {
     paidOut,
     totalReturn,
@@ -184,11 +235,13 @@ export function overDistribution(meta, options = {}) {
     basis,
     years,
     threshold,
-    putWriter,
+    optionStrategy: strategy,
+    putWriter: strategy === 'puts' || strategy === 'both',
+    callWriter: strategy === 'calls' || strategy === 'both',
+    marketFell,
+    keptUp,
     marketDriven,
-    note: marketDriven
-      ? `Fell with market: ${facts}. ${market} fell ${signedPct(marketReturn)} too, and a put writer loses on its puts when the market falls, so this is not counted as over-distributing.`
-      : `Over-distributing: ${facts}.${putWriter && marketReturn != null ? ` ${market} was ${signedPct(marketReturn)}, so the market does not explain it.` : ''}`,
+    note: marketDriven ? `Fell with market: ${facts}.${why}` : `Over-distributing: ${facts}.${why}`,
   }
 }
 

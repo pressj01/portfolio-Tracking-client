@@ -93,7 +93,7 @@ export default function OverDistributionThresholdSettings() {
       <p className="od-settings-note">
         To see which of your holdings would gain or lose the badge before changing it, use <strong>Over-distribution threshold</strong> above
         the holdings table on the Dashboard. Saved on this computer; the Dashboard and Manage Holdings both use it.
-        Put writers in a falling market get the grey Fell with market note whatever the margin.
+        Funds that sell puts or covered calls get the grey Fell with market note in a falling market when their total return kept up with it, whatever the margin.
       </p>
     </div>
   )
