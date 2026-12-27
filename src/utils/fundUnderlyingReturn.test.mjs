@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  cleanThresholdPerYear, formatGapPoints, fundUnderlyingReturn, rangeYears, thresholdForYears, writesPuts,
+  cleanThresholdPerYear, formatGapPoints, fundUnderlyingReturn, optionStrategy, rangeYears, thresholdForYears,
+  writesCalls, writesPuts,
 } from './fundUnderlyingReturn.js'
 
 function row(underlying, extra = {}) {
@@ -191,13 +192,59 @@ test('a put writer whose NAV fell while the market rose stays over-distributing'
   assert.match(result.note, /^Over-distributing: .*SPY was \+8\.40%, so the market does not explain it/)
 })
 
-test('a fund that does not write puts is not excused by a falling market', () => {
-  const result = fundUnderlyingReturn(row(
+test('a fund that sells no options is not excused by a falling market', () => {
+  for (const guidance of [{ strategy_answer: 'none' }, { screen_strategy: { label: 'Dividend/growth equity' } }]) {
+    const result = fundUnderlyingReturn(row(
+      { selected: 'SPY', fund_return: -0.01, underlying_return: -0.12, ratio: null },
+      { ...fellNav, guidance, price_screen: { status: 'available', covered_call_eligible: false } },
+    ))
+    assert.equal(result.overDistribution.optionStrategy, null)
+    assert.equal(result.overDistribution.marketDriven, false)
+    assert.match(result.note, /^Over-distributing/)
+  }
+})
+
+test('a covered-call fund whose NAV fell with a falling market is marked market-driven', () => {
+  const fromHoldings = fundUnderlyingReturn(row(
     { selected: 'QQQ', fund_return: -0.01, underlying_return: -0.12, ratio: null },
     { ...fellNav, guidance: { holdings_strategy: 'calls' } },
   ))
+  assert.equal(fromHoldings.overDistribution.callWriter, true)
+  assert.equal(fromHoldings.overDistribution.marketDriven, true)
+  assert.match(fromHoldings.note, /^Fell with market: .*QQQ fell -12\.00% too, the fund's total return of -1\.00% kept up with it, and a covered-call fund owns what it writes calls on/)
+
+  // TSPY-style: no holdings strategy, but the app's covered-call check applies.
+  const fromCheck = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: -0.01, underlying_return: -0.08, ratio: null },
+    { ...fellNav, guidance: { screen_strategy: { label: 'S&P 500 exposure + daily option income' } }, price_screen: { status: 'available', covered_call_eligible: true } },
+  ))
+  assert.equal(fromCheck.overDistribution.optionStrategy, 'calls')
+  assert.equal(fromCheck.overDistribution.marketDriven, true)
+})
+
+test('a covered-call fund that lost NAV while the market rose stays over-distributing', () => {
+  const result = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: 0.05, underlying_return: 0.084, ratio: 0.6 },
+    { metrics: { capital_change_rate: -0.05, cash_total_return: 0.05 }, guidance: { holdings_strategy: 'calls' } },
+  ))
   assert.equal(result.overDistribution.marketDriven, false)
-  assert.match(result.note, /^Over-distributing/)
+  assert.match(result.note, /^Over-distributing: .*SPY was \+8\.40%, so the market does not explain it/)
+})
+
+test('sells calls and puts: holdings say both, or a put label plus the covered-call check', () => {
+  assert.equal(optionStrategy({ guidance: { holdings_strategy: 'both' } }), 'both')
+  assert.equal(optionStrategy({
+    guidance: { screen_strategy: { label: 'Nasdaq Composite equity + blended call/put strategies' } },
+    price_screen: { covered_call_eligible: true },
+  }), 'both')
+  assert.equal(writesCalls({ guidance: { holdings_strategy: 'puts' } }), false)
+  // Your answer beats the covered-call check.
+  assert.equal(optionStrategy({ guidance: { strategy_answer: 'none' }, price_screen: { covered_call_eligible: true } }), null)
+  const both = fundUnderlyingReturn(row(
+    { selected: 'SLV', fund_return: -0.01, underlying_return: -0.2, ratio: null },
+    { ...fellNav, guidance: { holdings_strategy: 'both' } },
+  ))
+  assert.match(both.note, /loses on its holdings and its puts/)
 })
 
 const dip = (capital, dates) => row(
@@ -245,4 +292,37 @@ test('falls back to the selected range dates when the fund has none', () => {
     { metrics: { capital_change_rate: -0.02, cash_total_return: 0.05 } },
   ), { requestedStart: '2026-06-27', rangeEnd: '2026-12-27' })
   assert.ok(result.overDistribution, 'six months from the range dates: 1.5-point margin')
+})
+
+test('an option writer that did worse than its falling market stays over-distributing', () => {
+  const lagged = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: -0.18, underlying_return: -0.12, ratio: null },
+    { metrics: { capital_change_rate: -0.28, cash_total_return: -0.18 }, guidance: { holdings_strategy: 'calls' } },
+  ))
+  assert.equal(lagged.overDistribution.marketFell, true)
+  assert.equal(lagged.overDistribution.keptUp, false)
+  assert.equal(lagged.overDistribution.marketDriven, false)
+  assert.match(lagged.note, /^Over-distributing: .*SPY fell -12\.00%, but the fund's total return was -18\.00%, more than 1 point worse, so the market does not explain it all/)
+})
+
+test('keeping up allows 1 point of slack below the market', () => {
+  const close = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: -0.125, underlying_return: -0.12, ratio: null },
+    { metrics: { capital_change_rate: -0.2, cash_total_return: -0.125 }, guidance: { holdings_strategy: 'puts' } },
+  ))
+  assert.equal(close.overDistribution.marketDriven, true)
+  const behind = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: -0.135, underlying_return: -0.12, ratio: null },
+    { metrics: { capital_change_rate: -0.2, cash_total_return: -0.135 }, guidance: { holdings_strategy: 'puts' } },
+  ))
+  assert.equal(behind.overDistribution.marketDriven, false)
+})
+
+test('with no fund total return to compare, a falling market does not excuse it', () => {
+  const result = fundUnderlyingReturn(row(
+    { selected: 'SPY', fund_return: null, underlying_return: -0.12, ratio: null },
+    { ...fellNav, guidance: { holdings_strategy: 'calls' } },
+  ))
+  assert.equal(result.overDistribution.marketDriven, false)
+  assert.match(result.note, /fund's own total return is not known/)
 })
