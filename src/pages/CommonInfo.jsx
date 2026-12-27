@@ -141,7 +141,7 @@ const COLUMN_HELP = {
   estimatedYield: 'Column: forward yield estimate based on next-12-month dividends and current value.',
   dividendGrowth: 'Column: five-year dividend growth when available from the source data.',
   totalProfit: 'Column: current price gain or loss plus dividends received plus realized profit from sold shares. Dividends and realized profit both count from when your oldest remaining lot was bought, so an earlier position you sold out of before buying back does not carry over.',
-  trVsUnd: 'Column: TR/Und is the fund total return divided by its underlying\'s total return over the Shared Performance Date Range, both with distributions reinvested and on the same dates. Changing YTD, 1Y, 5Y, or another market window recomputes it. 100% means the fund matched its underlying (QQQI vs QQQ, for example). The underlying is the fund\'s documented exposure (SOXX for CHPY, a semiconductor fund), not the NAV benchmark box; the box is used only for a fund with no known underlying. The hover says how close a match the underlying is. When the underlying fell or rose less than 2%, a ratio would flip sign or explode, so the cell shows the gap in points instead (+6.8 pts = the fund returned 6.8 points more). N/A with a hover note means the ETF has not been around long enough for that window. Blank for stocks, BDCs and mortgage REITs (companies, not funds tracking an underlying), skipped funds, and Open G/L. This is not Capture Ratio, which is upside vs downside against SPY.',
+  trVsUnd: 'Column: TR/Und is the fund total return divided by its underlying\'s total return over the Shared Performance Date Range, both with distributions reinvested and on the same dates. Changing YTD, 1Y, 5Y, or another market window recomputes it. 100% means the fund matched its underlying (QQQI vs QQQ, for example). The underlying is the fund\'s documented exposure (SOXX for CHPY, a semiconductor fund), not the NAV benchmark box; the box is used only for a fund with no known underlying. The hover says how close a match the underlying is. When the underlying fell or rose less than 2%, a ratio would flip sign or explode, so the cell shows the gap in points instead (+6.8 pts = the fund returned 6.8 points more). N/A with a hover note means the ETF has not been around long enough for that window. Blank for stocks, BDCs and mortgage REITs (companies, not funds tracking an underlying), skipped funds, and Open G/L. This is not Capture Ratio, which is upside vs downside against SPY. A red ▼ Over-distributing badge under the ratio means the fund paid out more than its total return, so its NAV fell more than 3 points; put writers get a grey Fell with market note instead when their underlying also fell. See Field help for how it is calculated.',
   dayChange: 'Column: how much the share price has moved today — live price minus yesterday’s close, per share. The lower line is what that move means for your position (change × shares held). Refreshes every 30 seconds while the market is open. The footer is the whole visible portfolio’s dollar move today. Sold rows show a dash.',
   dayChangePct: 'Column: today’s price move as a percent of yesterday’s close. Refreshes every 30 seconds while the market is open. The footer is the visible portfolio’s move today as a percent of its value at yesterday’s close. Sold rows show a dash.',
   shareOfPortfolio: 'Column: the holding current value as a percentage of the visible open portfolio value. Sold rows are 0%.',
@@ -171,6 +171,15 @@ const REALIZED_FOOTER_HELP = {
   realizedAllTime: REALIZED_FOOTER_TEXT,
 }
 
+const OVER_DISTRIBUTION_HELP = 'The red ▼ Over-distributing badge under TR/Und means that over the selected range the fund paid out more than it earned. '
+  + 'How it is calculated: total return = NAV change + payouts, so payouts = total return − NAV change, and paying out more than the total return is the same as the NAV ending lower. '
+  + 'The NAV change uses the fund\'s published NAV when the app has verified it; otherwise its market price, and the hover says it is an estimate. '
+  + 'Example: paid out 13.75% while total return was +6.36%, so NAV fell 7.39%. '
+  + 'The threshold: a NAV drop of up to 3 points over the range counts as break-even and is not flagged, so small swings from payout timing and pricing noise do not trip it. A fund is flagged only when its NAV fell by more than 3%. '
+  + 'Put writers: a fund that sells puts loses on them when the market falls, so its NAV can drop with a sustainable payout. For these funds the badge turns red only when the underlying named under the ratio was flat (within 1 point) or up. If the underlying fell more than 1 point, a grey Fell with market note appears instead. '
+  + 'A fund counts as a put writer from your answer in its NAV check, then its disclosed holdings, then the app\'s strategy label (such as an SPX put-spread overlay), then family: every Overlay Shares fund, plus ISEM. '
+  + 'Hover the badge for this fund\'s numbers. Not shown for funds younger than the range, or for Open G/L.'
+
 const HELP_ITEMS = [
   { kind: 'Summary card', label: 'Value', body: SUMMARY_HELP.value.replace('Summary card: ', '') },
   { kind: 'Summary card', label: 'Total profit', body: SUMMARY_HELP.totalProfit.replace('Summary card: ', '') },
@@ -191,6 +200,7 @@ const HELP_ITEMS = [
   { kind: 'Table column', label: 'Dividend growth (5Y)', body: COLUMN_HELP.dividendGrowth.replace('Column: ', '') },
   { kind: 'Table column', label: 'Total profit', body: COLUMN_HELP.totalProfit.replace('Column: ', '') },
   { kind: 'Table column', label: 'TR/Und', body: COLUMN_HELP.trVsUnd.replace('Column: ', '') },
+  { kind: 'TR/Und badge', label: 'Over-distributing', body: OVER_DISTRIBUTION_HELP },
   { kind: 'Table column', label: 'Day change $', body: COLUMN_HELP.dayChange.replace('Column: ', '') },
   { kind: 'Table column', label: 'Day change %', body: COLUMN_HELP.dayChangePct.replace('Column: ', '') },
   { kind: 'Table column', label: 'Share in portfolio', body: COLUMN_HELP.shareOfPortfolio.replace('Column: ', '') },
@@ -897,21 +907,27 @@ const COLUMN_DEFS = {
       const capture = row.trVsUnd || {}
       const ratio = finite(capture.ratio)
       const gap = finite(capture.gap)
+      const over = capture.overDistribution
+      const flag = over
+        ? (over.marketDriven
+          ? <span className="ci-over-dist ci-over-dist--market" title={capture.note}>Fell with market</span>
+          : <span className="ci-over-dist" title={capture.note}>▼ Over-distributing</span>)
+        : null
       if (ratio === null && gap === null) {
         const unavailable = capture.insufficientHistory || capture.lifetimeRange
         return (
-          <span className="ci-muted" title={capture.note}>
-            {unavailable ? 'N/A' : '--'}
-          </span>
+          <div className="ci-stack" title={capture.note}>
+            <span className="ci-muted">{unavailable ? 'N/A' : '--'}</span>
+            {flag}
+          </div>
         )
       }
       return (
-        <StackValue
-          primary={ratio === null ? formatGapPoints(gap) : pct(ratio)}
-          secondary={capture.reference ? `vs ${capture.reference}` : 'vs underlying'}
-          tone={valueTone(gap)}
-          title={capture.note}
-        />
+        <div className="ci-stack" title={capture.note}>
+          <strong className={valueTone(gap)}>{ratio === null ? formatGapPoints(gap) : pct(ratio)}</strong>
+          <span>{capture.reference ? `vs ${capture.reference}` : 'vs underlying'}</span>
+          {flag}
+        </div>
       )
     },
   },

@@ -82,7 +82,75 @@ function underlyingNote(und, reference) {
   return why ? `${lead}. ${why}` : `${lead}.`
 }
 
+// Over-distributing: over the same window the fund paid out more than it
+// earned, so its NAV (or, unverified, its market price) ended lower. Total
+// return = capital change + payouts, so payouts beat total return exactly when
+// capital fell. A dip within 3 points is treated as break-even noise.
+export const OVER_DISTRIBUTION_TOLERANCE = 0.03
+// The market counts as flat within 1 point; below that it fell.
+const MARKET_FELL = -0.01
+
+// Every Overlay Shares fund sells S&P 500 put spreads over its core holdings,
+// even before its disclosed holdings show the written puts.
+const PUT_WRITER_FAMILIES = [/^overlay shares\b/i]
+// Put writers whose holdings and name do not show it yet.
+const KNOWN_PUT_WRITERS = new Set(['ISEM'])
+
+// Your own answer wins, then the fund's disclosed holdings, then the app's
+// strategy label (e.g. "SPX put-spread overlay"), then family and known tickers.
+export function writesPuts(meta) {
+  const guidance = meta?.guidance || {}
+  const strategy = guidance.strategy_answer || guidance.holdings_strategy
+  if (strategy) return strategy === 'puts' || strategy === 'both'
+  const label = `${guidance.screen_strategy?.label || ''} ${guidance.family || ''}`
+  if (/\bputs?\b/i.test(label) && !/protective/i.test(label)) return true
+  const name = String(meta?.description || '').trim()
+  if (PUT_WRITER_FAMILIES.some(pattern => pattern.test(name))) return true
+  return KNOWN_PUT_WRITERS.has(String(meta?.ticker || '').toUpperCase())
+}
+
+export function overDistribution(meta, options = {}) {
+  const metrics = meta?.metrics
+  const price = meta?.price_screen?.status === 'available' ? meta.price_screen : null
+  // A fund younger than the window would be judged on a few weeks labelled as the full window.
+  if (meta?.underlying?.shorter_history || price?.shorter_history) return null
+  const navChange = finite(metrics?.capital_change_rate)
+  const source = navChange != null ? metrics : price
+  const capitalChange = navChange ?? finite(price?.price_change_rate)
+  const totalReturn = finite(source?.cash_total_return)
+  if (capitalChange == null || totalReturn == null) return null
+  const paidOut = totalReturn - capitalChange
+  if (paidOut <= 0 || capitalChange >= -OVER_DISTRIBUTION_TOLERANCE) return null
+  const basis = navChange != null ? 'NAV' : 'price'
+  const estimate = navChange != null ? 'published NAV' : 'market price estimate; NAV not verified'
+  const facts = `paid out ${signedPct(paidOut).replace('+', '')} but total return was ${signedPct(totalReturn)}, so ${basis} fell ${signedPct(capitalChange)} over ${windowLabel(options.periodLabel)} (${estimate})`
+  // A put writer loses on its puts when the market falls, so a falling NAV in
+  // a falling market is market loss, not proof the payout is too high.
+  const und = meta?.underlying?.status === 'available' ? meta.underlying : null
+  const marketReturn = finite(und?.underlying_return)
+  const putWriter = writesPuts(meta)
+  const marketDriven = putWriter && marketReturn != null && marketReturn < MARKET_FELL
+  const market = String(und?.selected || '').trim() || 'its underlying'
+  return {
+    paidOut,
+    totalReturn,
+    capitalChange,
+    basis,
+    putWriter,
+    marketDriven,
+    note: marketDriven
+      ? `Fell with market: ${facts}. ${market} fell ${signedPct(marketReturn)} too, and a put writer loses on its puts when the market falls, so this is not counted as over-distributing.`
+      : `Over-distributing: ${facts}.${putWriter && marketReturn != null ? ` ${market} was ${signedPct(marketReturn)}, so the market does not explain it.` : ''}`,
+  }
+}
+
 export function fundUnderlyingReturn(meta, options = {}) {
+  const result = underlyingCapture(meta, options)
+  const over = result.lifetimeRange || result.insufficientHistory ? null : overDistribution(meta, options)
+  return { ...result, overDistribution: over, note: over ? `${over.note}\n${result.note}` : result.note }
+}
+
+function underlyingCapture(meta, options = {}) {
   if (options.lifetimeRange) {
     return blank({
       lifetimeRange: true,

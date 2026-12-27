@@ -3819,6 +3819,9 @@ export default function ManageHoldings() {
             {capture.reference && measured && (
               <span style={{ color: 'var(--text-dim)', fontSize: '0.8em', marginLeft: 3 }}>vs {capture.reference}</span>
             )}
+            {capture.overDistribution && (capture.overDistribution.marketDriven
+              ? <span className="ci-over-dist ci-over-dist--market" style={{ display: 'block' }}>Fell with market</span>
+              : <span className="ci-over-dist" style={{ display: 'block' }}>▼ Over-distributing</span>)}
           </td>
         )
       }

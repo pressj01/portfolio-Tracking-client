@@ -15433,3 +15433,7 @@ td.fv-target, td.fv-intrinsic { font-weight: 800; }
 .fv-other-lead { margin: 0 0 0.5rem; color: var(--text-strong); font-size: 0.92rem; line-height: 1.55; }
 .fv-other-list { margin: 0; padding-left: 1.2rem; color: var(--text); font-size: 0.9rem; line-height: 1.6; }
 .fv-other-list li { margin-bottom: 0.35rem; }
+
+/* TR/Und: fund paid out more than its total return, so NAV fell */
+.ci-over-dist,.ci-stack .ci-over-dist{display:inline-block;margin-top:.25rem;padding:.08rem .4rem;border-radius:999px;background:color-mix(in srgb,var(--neg) 18%,transparent);border:1px solid color-mix(in srgb,var(--neg) 55%,transparent);color:var(--neg);font-size:.68rem;font-weight:700;letter-spacing:.01em;white-space:nowrap;cursor:help}
+.ci-over-dist.ci-over-dist--market,.ci-stack .ci-over-dist.ci-over-dist--market{background:transparent;border-color:color-mix(in srgb,var(--text-dim) 55%,transparent);color:var(--text-dim);font-weight:600}
