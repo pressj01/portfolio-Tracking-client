@@ -110,6 +110,7 @@ export const NAVIGATION_ITEMS = [
         link('portfolio-analytics', 'Portfolio Analytics', '/analytics'),
         link('diversification', 'Diversification', '/diversification', { end: true }),
         link('sector-exposure', 'Sector Exposure', '/diversification/sectors'),
+        link('income-concentration', 'Income Concentration', '/diversification/income'),
         link('fund-definitions', 'Fund Definitions', '/fund-definitions'),
         link('correlation-matrix', 'Correlation Matrix', '/correlation'),
         link('consolidation-analysis', 'Consolidation Analysis', '/consolidation'),

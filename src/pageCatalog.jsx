@@ -223,6 +223,7 @@ export const PAGE_GROUPS = [
       { path: '/analytics', label: 'Portfolio Analytics', element: <Analytics /> },
       { path: '/diversification', label: 'Diversification', element: <Diversification key="holdings" /> },
       { path: '/diversification/sectors', label: 'Sector Exposure', element: <Diversification key="sectors" initialTab="sectors" /> },
+      { path: '/diversification/income', label: 'Income Concentration', element: <Diversification key="income" initialTab="income" /> },
       // No menu entry of its own: the Income Floor stress test links here.
       { path: '/diversification/stress', label: 'Stress Test', element: <Diversification key="stress" initialTab="stress" /> },
       { path: '/fund-definitions', label: 'Fund Definitions', element: <FundDefinitions /> },

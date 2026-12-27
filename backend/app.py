@@ -141,6 +141,7 @@ from diversification import (
     register_routes as register_diversification_routes,
 )
 from sector_exposure import register_routes as register_sector_exposure_routes
+from income_concentration import register_routes as register_income_concentration_routes
 from financial_news import register_routes as register_financial_news_routes
 from etf_overlap import register_routes as register_etf_overlap_routes
 from consolidation import (
@@ -19593,6 +19594,8 @@ register_option_dashboard_routes(
 register_diversification_routes(app)
 
 register_sector_exposure_routes(app)
+
+register_income_concentration_routes(app)
 
 register_financial_news_routes(app, get_profile_filter=get_profile_filter)
 

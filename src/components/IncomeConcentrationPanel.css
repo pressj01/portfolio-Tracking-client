@@ -1,0 +1,21 @@
+.ic .ic-help { margin-bottom: 1rem }
+.ic .ic-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .75rem; margin-bottom: 1rem }
+.ic .ic-cards .card { display: grid; gap: .3rem; margin: 0; padding: 1rem }
+.ic .ic-cards span, .ic .ic-stats span { color: var(--text-dim); font-size: .82rem }
+.ic .ic-cards strong { font-size: 1.35rem }
+.ic .ic-cards small, .ic .ic-stats small { color: var(--text-dim); font-size: .78rem; overflow-wrap: anywhere }
+.ic .ic-dimensions { display: flex; flex-wrap: wrap; gap: .4rem }
+.ic .ic-note { color: var(--text-dim); font-size: .88rem; margin: .7rem 0 }
+.ic .ic-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .6rem; margin: .5rem 0 1rem }
+.ic .ic-stats div { display: grid; gap: .2rem; padding: .7rem .8rem; border-radius: .5rem; background: color-mix(in srgb, var(--accent) 7%, transparent) }
+.ic .ic-stats strong { font-size: 1.15rem }
+.ic .ic-warn { color: var(--warn, #f0b429); font-size: .88rem }
+.ic .ic-table td, .ic .ic-table th { text-align: right; font-variant-numeric: tabular-nums }
+.ic .ic-table th:first-child, .ic .ic-table tbody th { text-align: left; background: transparent; color: var(--text); font-weight: 600 }
+.ic .ic-row { cursor: pointer }
+.ic .ic-caret { display: inline-block; width: 1.1em; color: var(--text-dim) }
+.ic .ic-bar-col { width: 30%; min-width: 100px }
+.ic .ic-bar { display: block; height: .6rem; border-radius: .3rem; background: var(--accent); opacity: .75 }
+.ic .ic-table { width: 100% }
+.ic .ic-detail td { text-align: left; color: var(--text-dim); font-size: .85rem; white-space: normal }
+.ic .ic-detail span { display: inline-block; margin: .15rem 1.1rem .15rem 0 }
