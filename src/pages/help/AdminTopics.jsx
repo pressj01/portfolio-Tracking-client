@@ -362,13 +362,13 @@ export function ImportHelp() {
       <h3 style={{ color: 'var(--accent)', marginTop: '1.25rem', marginBottom: '0.5rem' }}>Database Backups &amp; Restore</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A database backup is created automatically before every import (positions, transactions, and spreadsheet imports) and before applying dividend repair.
-        The last 5 backups are kept; older ones are pruned automatically.
+        The latest five backups are kept per profile, with separate histories for all-profile backups and recovery snapshots.
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
         <li>Backups appear in the <strong>Database Backups</strong> section at the bottom of the Import page.</li>
-        <li>Each backup shows the date/time and file size.</li>
-        <li>Click <strong>Restore</strong> on any backup to replace the current database with that snapshot. A confirmation dialog appears first.</li>
-        <li>After restoring, refresh your browser to see the restored data.</li>
+        <li>Choose <strong>Preview</strong> to verify the backup and compare holdings and transactions for every profile. The list shows when each backup last passed verification.</li>
+        <li><strong>Restore all profiles</strong> replaces the entire database, including settings, even when the backup was triggered by one profile.</li>
+        <li>The app verifies a recovery snapshot before restoring. Reload the restored data. To undo the restore, preview and restore the matching <strong>Before restore</strong> snapshot.</li>
         <li>You can navigate away and come back — backups persist across sessions.</li>
       </ul>
 

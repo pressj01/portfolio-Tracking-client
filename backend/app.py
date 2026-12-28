@@ -70,6 +70,7 @@ import alpha_vantage
 import fred_provider
 from license_manager import register_routes as register_license_routes
 from database import ensure_tables_exist, expand_owner_rollup_profile_ids
+from backup_preview import publish_verified, verify_backup
 from db_backup import remove_sidecars, sqlite_backup, sqlite_restore
 from snowball_assign import apply_snowball_assignment, ensure_snowball_category
 from transaction_identity import (
@@ -7292,7 +7293,12 @@ def _create_import_backup(profile_id=None):
         fname = f"{_BACKUP_PREFIX}{ts}.db"
     backup_path = os.path.join(_BACKUP_DIR, fname)
     try:
-        sqlite_backup(DB_PATH, backup_path)
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory(dir=_BACKUP_DIR, ignore_cleanup_errors=True) as folder:
+            candidate = os.path.join(folder, "automatic.db")
+            sqlite_backup(DB_PATH, candidate)
+            verify_backup(candidate)
+            publish_verified(candidate, backup_path)
     except Exception:
         return None
 
@@ -7301,6 +7307,8 @@ def _create_import_backup(profile_id=None):
     # backups.
     groups = {}
     for bp in _database_backup_paths(reverse=True):
+        if _routes_import_backup.is_recovery(os.path.basename(bp)):
+            continue
         parsed = _parse_backup_filename(os.path.basename(bp))
         key = parsed[0] if parsed else "unknown"
         groups.setdefault(key, []).append(bp)
@@ -7311,6 +7319,7 @@ def _create_import_backup(profile_id=None):
             except OSError:
                 pass
             remove_sidecars(old)
+            _routes_import_backup.remove_verification(old)
 
     return backup_path
 
