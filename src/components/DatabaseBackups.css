@@ -1,0 +1,21 @@
+.database-backups { margin-top: 1.5rem; }
+.database-backups p { margin: .75rem 0; line-height: 1.5; }
+.database-backups .backup-scroll { overflow-x: auto; }
+.database-backups .data-table { font-size: .85rem; font-variant-numeric: tabular-nums; }
+.database-backups dialog {
+  width: min(46rem, 94vw);
+  max-height: 90vh;
+  margin: auto;
+  padding: 1.5rem;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .8rem;
+  overflow-wrap: anywhere;
+}
+.database-backups dialog::backdrop { background: rgb(0 0 0 / 60%); }
+.database-backups dialog td { white-space: nowrap; }
+.database-backups .backup-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .75rem; }
+.database-backups .backup-verified { color: var(--pos); }
+.database-backups .backup-warning { color: var(--neg); }
+

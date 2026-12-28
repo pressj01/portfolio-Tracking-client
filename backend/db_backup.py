@@ -10,7 +10,9 @@ the destination atomically and drop leftover -wal/-shm files.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import sqlite3
+import tempfile
 
 
 _SIDECARS = ("-wal", "-shm")
@@ -113,14 +115,30 @@ def sqlite_restore(backup_path, dest_path):
     if dest_dir:
         os.makedirs(dest_dir, exist_ok=True)
 
-    tmp_path = dest_path + ".restore_tmp"
-    remove_sidecars(tmp_path)
-    try:
-        os.remove(tmp_path)
-    except FileNotFoundError:
-        pass
+    with tempfile.TemporaryDirectory(dir=dest_dir, ignore_cleanup_errors=True) as folder:
+        staged = os.path.join(folder, "selected.db")
+        stage_restore(backup_path, staged)
+        return install_staged_restore(staged, dest_path)
 
-    # Flush the live database so the upcoming replace is not racing a writer.
+
+def stage_restore(backup_path, staged):
+    """Copy a read-only SQLite snapshot, including WAL pages, for review."""
+    uri = Path(backup_path).resolve().as_uri() + "?mode=ro"
+    src = sqlite3.connect(uri, uri=True)
+    try:
+        dst = _connect(staged)
+        try:
+            src.backup(dst)
+            _checkpoint(dst, "TRUNCATE", require_complete=True)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    remove_sidecars(staged)
+
+
+def install_staged_restore(staged, dest_path):
+    """Consume only a private, checkpointed staging file, never the user's backup."""
     if os.path.exists(dest_path):
         live = _connect(dest_path)
         try:
@@ -129,36 +147,20 @@ def sqlite_restore(backup_path, dest_path):
             live.close()
         remove_sidecars(dest_path)
 
-    src = _connect(backup_path)
     try:
-        dst = _connect(tmp_path)
-        try:
-            src.backup(dst)
-            _checkpoint(dst, "TRUNCATE", require_complete=True)
-        finally:
-            dst.close()
-    finally:
-        src.close()
-
-    remove_sidecars(tmp_path)
-    try:
-        os.replace(tmp_path, dest_path)
+        os.replace(staged, dest_path)
     except OSError:
-        # File is still locked (typical on Windows while Flask holds a handle).
-        # Copy into the live connection instead of replacing the file.
+        # Windows can hold the live file open. Use the same reviewed copy.
+        src = _connect(staged)
         try:
-            os.remove(tmp_path)
-        except OSError:
-            pass
-        remove_sidecars(tmp_path)
-        src = _connect(backup_path)
-        dst = _connect(dest_path)
-        try:
-            src.backup(dst)
-            _checkpoint(dst, "TRUNCATE", require_complete=True)
+            dst = _connect(dest_path)
+            try:
+                src.backup(dst)
+                _checkpoint(dst, "TRUNCATE", require_complete=True)
+            finally:
+                dst.close()
         finally:
             src.close()
-            dst.close()
 
     remove_sidecars(dest_path)
     return dest_path
