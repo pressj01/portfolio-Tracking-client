@@ -22,11 +22,16 @@ const labels = { stability: 'Amount stability', consistency: 'Payment consistenc
 const percent = value => value == null ? '—' : value.toFixed(1) + '%'
 const bands = ['High', 'Moderate', 'Low', 'Unscored']
 
+const lockedTitle = 'You chose this frequency by hand on the Manage Holdings screen, so the score uses it ' +
+  'instead of the schedule worked out from market data. Clear it there to let the app work it out again.'
+
 function LockNote({ row }) {
   if (!row.locked) return null
+  const what = 'Locked means you chose ' + row.frequency.toLowerCase() + ' by hand on the Manage Holdings screen, ' +
+    'so the score uses it instead of the schedule worked out from market data.'
   return <p>{row.lockMismatch
-    ? <><strong>Locked {row.frequency}, market data looks {row.detected}.</strong> The score uses the {row.frequency.toLowerCase()} schedule you picked on the holdings screen. If the fund has changed its schedule, update or clear the lock there.</>
-    : <>Frequency locked to {row.frequency} on the holdings screen{row.detected ? ', matching market data.' : '.'}</>}</p>
+    ? <><strong>Locked {row.frequency}, market data looks {row.detected}.</strong> {what} If the fund has changed its schedule, pick the new frequency there, or clear it to let the app work it out again.</>
+    : <><strong>Frequency locked to {row.frequency}.</strong> {what}{row.detected ? ' Market data agrees.' : ''}</>}</p>
 }
 
 function Explanation({ row }) {
@@ -109,7 +114,7 @@ export default function DividendReliability({ rows, total, asOf, model, loading 
               {r.score == null ? 'Unscored' : r.score + ' · ' + r.band}</strong>
               {r.overdue > 0 ? <small className="reliability-note">Check timing</small> : r.limited && <small className="reliability-note">Short history</small>}
               {r.lockMismatch && <small className="reliability-note" title={'Locked ' + r.frequency + ', market data looks ' + r.detected}>Check locked frequency</small>}</td>
-            <td>{r.frequency ? r.frequency + (r.locked ? ' · locked' : '') : '—'}
+            <td>{r.frequency || '—'}{r.locked && <> · <abbr title={lockedTitle}>locked</abbr></>}
               {r.lockMismatch && <small className="reliability-note">Market data: {r.detected}</small>}</td><td>{r.count}</td><td>{r.variation == null ? '—' : percent(100 * r.variation)}</td>
             <td>{r.missing ?? '—'}</td><td>{r.cuts ?? '—'}</td><td>{percent(r.schedule)}</td>
             <td>{percent(r.forecast)}</td><td>{r.last || '—'}</td>
