@@ -60,3 +60,31 @@ test('daily cadence counts Friday to Monday as one interval', () => {
   assert.equal(result.missing, 0)
   assert.equal(result.schedule, 100)
 })
+
+test('a special paid where a regular payout was due counts for timing but not amounts', () => {
+  // October skipped, then a year-end payout that combines November's regular
+  // amount with gains. November was paid, so nothing is overdue in December.
+  const events = [...monthly.slice(0, 9), { date: '2025-11-10', special: true, amount: 14 }]
+  const result = score(events, '2025-12-05')
+  assert.equal(result.overdue, 0)
+  assert.equal(result.missing, 1)
+  assert.equal(result.cap, 100)
+  assert.equal(result.variation, 0)
+  assert.equal(result.count, 9)
+  // An extra special between two regular payouts is not a payout slot.
+  const extra = score([...monthly, { date: '2025-11-25', special: true, amount: 5 }])
+  assert.equal(extra.overdue, 0)
+  assert.equal(extra.schedule, 100)
+  // Before the change, the year-end special was ignored and two payouts looked overdue.
+  assert.equal(score(monthly.slice(0, 9), '2025-12-05').cap, 49)
+})
+
+test('a locked frequency is flagged when market data shows a different schedule', () => {
+  const base = { ...row, frequency_locked: true }
+  const flagged = dividendReliability({ ...base, detected_frequency: 'Weekly' }, '2025-01-01', '2025-12-20')
+  assert.deepEqual([flagged.locked, flagged.detected, flagged.lockMismatch], [true, 'Weekly', true])
+  assert.equal(flagged.score, 100)  // still scored on the locked schedule
+  assert.equal(dividendReliability({ ...base, detected_frequency: 'Monthly' }, '2025-01-01', '2025-12-20').lockMismatch, false)
+  assert.equal(dividendReliability({ ...row, detected_frequency: 'Weekly' }, '2025-01-01', '2025-12-20').lockMismatch, false)
+  assert.equal(dividendReliability({ ...base, status: 'unavailable' }, '2025-01-01', '2025-12-20').lockMismatch, false)
+})

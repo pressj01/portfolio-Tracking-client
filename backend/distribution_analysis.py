@@ -190,6 +190,10 @@ def _number(value):
         return None
 
 
+# Provider listings needed before their own schedule is reported.
+MIN_LISTINGS_FOR_SCHEDULE = 4
+
+
 def _cadence(gaps):
     if not gaps:
         return None
@@ -275,7 +279,7 @@ def _special_payouts(pay_days, payouts):
     return specials
 
 
-def analyze_distribution_market(market, today=None, frequency_hint=None):
+def analyze_distribution_market(market, today=None, frequency_hint=None, frequency_locked=None):
     """Use split-consistent cash/share and the strictly pre-ex-date close.
 
     Annualize each regular payout at its observed cadence (the latest three
@@ -283,6 +287,12 @@ def analyze_distribution_market(market, today=None, frequency_hint=None):
     rather than retroactively applying a fund's current weekly/monthly schedule
     to a different historical cadence. Specials are listed but not annualized,
     and stay in the trailing-12-month cash.
+
+    ``frequency_locked`` is a cadence the user picked by hand on the holdings
+    screen. It sets the current schedule even when recent spacing says
+    otherwise (duplicate or late provider listings can make a monthly fund
+    look weekly). Past payouts keep their observed cadence. ``frequency_hint``
+    is only a fallback when there is too little history to measure.
     """
     today = today or date.today()
     if not market or not market.get("prices"):
@@ -318,8 +328,17 @@ def analyze_distribution_market(market, today=None, frequency_hint=None):
     regular_days = [d for d in pay_days if d not in specials] or pay_days
     regular_index = {d: i for i, d in enumerate(regular_days)}
     gaps = [(b - a).days for a, b in zip(regular_days, regular_days[1:])]
-    current_code = _cadence(gaps[-3:]) or (frequency_hint if frequency_hint in CADENCES else None)
+    current_code = (frequency_locked if frequency_locked in CADENCES else None) or _cadence(gaps[-3:]) or \
+        (frequency_hint if frequency_hint in CADENCES else None)
     current_frequency, per_year = CADENCES.get(current_code, (None, None))
+    # The schedule the provider's own listings show (broker-recorded payouts
+    # left out), so a locked frequency can be checked against market data.
+    recorded = {d.get("date") for d in market.get("recorded_distributions") or []}
+    listed = [d for d in regular_days if d.isoformat() not in recorded]
+    # Three gaps at least: with fewer, one listing the provider has not
+    # published yet (common for a new fund) turns weekly into biweekly.
+    detected_code = (_cadence([(b - a).days for a, b in zip(listed, listed[1:])][-3:])
+                     if len(listed) >= MIN_LISTINGS_FOR_SCHEDULE else None)
     events = []
     for day in pay_days:
         idx = bisect_left(days, day) - 1
@@ -357,6 +376,8 @@ def analyze_distribution_market(market, today=None, frequency_hint=None):
     down_avg, up_avg = (mean(down) if down else None), (mean(up) if up else None)
     return {
         **provider, "status": "ok", "frequency": current_frequency, "payments_per_year": per_year,
+        "frequency_locked": frequency_locked in CADENCES,
+        "detected_frequency": CADENCES.get(detected_code, (None, None))[0],
         "last_close": prices[last_day],
         "low": min(rates) if rates else None, "average": mean(rates) if rates else None,
         "median": median(rates) if rates else None, "high": max(rates) if rates else None,
