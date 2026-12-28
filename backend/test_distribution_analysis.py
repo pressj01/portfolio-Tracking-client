@@ -260,3 +260,41 @@ def test_analyzer_api_preserves_individual_market_errors(connection, monkeypatch
     rows = response.get_json()["rows"]
     assert [(r["ticker"], r["status"]) for r in rows] == [("QQQI", "ok"), ("FAIL", "unavailable")]
     assert client.get("/api/portfolio-distributions/analyzer").status_code == 400
+
+
+def test_a_locked_frequency_sets_the_current_schedule():
+    # Listings a week apart make a monthly fund's latest gaps look weekly.
+    # A frequency picked by hand on the holdings screen wins, and the
+    # schedule the market data shows is still reported so a stale lock shows.
+    payouts = REGULAR[:-1] + [("2026-06-17", 0.1), ("2026-06-24", 0.1), ("2026-07-01", 0.1)]
+    market = monthly_market(payouts)
+    assert analyze_distribution_market(market, TODAY)["frequency"] == "Weekly"
+    result = analyze_distribution_market(market, TODAY, "W", frequency_locked="M")
+    assert (result["frequency"], result["payments_per_year"], result["frequency_locked"]) == ("Monthly", 12, True)
+    assert result["detected_frequency"] == "Weekly"
+    # Broker-recorded payouts are not market data: they do not change what the provider shows.
+    recorded = {**market, "recorded_distributions": [{"date": d} for d in ("2026-06-17", "2026-06-24", "2026-07-01")]}
+    assert analyze_distribution_market(recorded, TODAY, frequency_locked="M")["detected_frequency"] == "Monthly"
+    # A new weekly fund with two listings a fortnight apart (the provider has
+    # not published the week between) shows no market schedule to compare.
+    new_fund = monthly_market([("2026-07-16", 0.05), ("2026-07-29", 0.055)])
+    assert analyze_distribution_market(new_fund, TODAY, frequency_locked="W")["detected_frequency"] is None
+    # An unrecognised locked value is ignored, and a hint never overrides spacing.
+    assert analyze_distribution_market(market, TODAY, "M", frequency_locked="?")["frequency"] == "Weekly"
+    assert analyze_distribution_market(market, TODAY, "M")["frequency_locked"] is False
+
+
+def test_analyzer_api_uses_a_locked_holdings_frequency(connection, monkeypatch):
+    monkeypatch.setattr(app_module, "_nav_screen_market_history", lambda ticker, start, end: market_fixture())
+    conn = connection
+    conn.executemany("INSERT INTO all_account_info (ticker, profile_id, quantity, div_frequency, div_frequency_locked)"
+                     " VALUES (?, ?, ?, ?, ?)", [("QQQI", 2, 10, "Q", 1), ("QQQI", 3, 5, "W", 0)])
+    conn.commit()
+    client = app_module.app.test_client()
+    [row] = client.get("/api/portfolio-distributions/analyzer?tickers=QQQI&profile_id=2").get_json()["rows"]
+    assert (row["frequency"], row["payments_per_year"], row["frequency_locked"]) == ("Quarterly", 4, True)
+    assert row["detected_frequency"] == "Monthly"
+    conn.execute("UPDATE all_account_info SET div_frequency_locked = 0")
+    conn.commit()
+    [row] = client.get("/api/portfolio-distributions/analyzer?tickers=QQQI&profile_id=2").get_json()["rows"]
+    assert (row["frequency"], row["frequency_locked"]) == ("Monthly", False)

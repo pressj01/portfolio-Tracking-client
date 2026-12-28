@@ -44,14 +44,34 @@ function interval(a, b, frequency) {
   return weekdays
 }
 
+// A special that lands where a regular payout was due (a year-end payout that
+// combines the regular amount with gains) still shows the fund paid on time.
+// Use its date for timing but never its amount. A special between two
+// regular payouts, or just before the next one, is an extra and is skipped.
+function onSchedule(regular, specials, perYear) {
+  const dates = regular.map(e => e.date)
+  for (const special of specials) {
+    const previous = dates.filter(d => d < special.date).at(-1)
+    const next = regular.find(e => e.date > special.date)?.date
+    if (previous && interval(previous, special.date, perYear) >= .75 &&
+        (!next || interval(special.date, next, perYear) >= .75)) dates.push(special.date)
+  }
+  return [...new Set(dates)].sort()
+}
+
 export function dividendReliability(row, start, asOf, evidence) {
-  const events = (row.events || []).filter(e => !e.special && e.amount > 0 &&
-    e.date >= start && e.date <= asOf).sort((a, b) => a.date.localeCompare(b.date))
+  const inWindow = (row.events || []).filter(e => e.amount > 0 && e.date >= start && e.date <= asOf)
+    .sort((a, b) => a.date.localeCompare(b.date))
+  const events = inWindow.filter(e => !e.special)
   const count = events.length
   const perYear = row.payments_per_year
   const base = { ticker: row.ticker, count, frequency: row.frequency, score: null,
     first: events[0]?.date, last: events.at(-1)?.date, forecastMonths: evidence?.count || 0,
-    recorded: row.recorded_dates?.filter(d => d >= start && d <= asOf).length || 0 }
+    recorded: row.recorded_dates?.filter(d => d >= start && d <= asOf).length || 0,
+    // A frequency locked on the holdings screen is used for scoring; flag it
+    // when the provider's own listings show a different schedule.
+    locked: !!row.frequency_locked, detected: row.detected_frequency || null,
+    lockMismatch: !!row.frequency_locked && !!row.detected_frequency && row.detected_frequency !== row.frequency }
   if (row.status !== 'ok') return { ...base, reason: row.message || 'Market history unavailable' }
   if (count < 4 || !(perYear > 0)) return { ...base,
     reason: count < 4 ? 'Need four regular payouts in this period' : 'Unknown payout frequency' }
@@ -59,7 +79,6 @@ export function dividendReliability(row, start, asOf, evidence) {
   const average = mean(events.map(e => e.amount))
   const variation = Math.sqrt(mean(events.map(e => (e.amount - average) ** 2))) / average
   let cuts = 0, largestCut = 0, omitted = 0, onTime = 0
-  const gaps = count - 1
   for (let i = 1; i < count; i++) {
     const previous = events[i - 1], current = events[i]
     const cut = (previous.amount - current.amount) / previous.amount
@@ -67,16 +86,20 @@ export function dividendReliability(row, start, asOf, evidence) {
       cuts++
       largestCut = Math.max(largestCut, cut)
     }
-    const spacing = interval(previous.date, current.date, perYear)
+  }
+  const paid = onSchedule(events, inWindow.filter(e => e.special), perYear)
+  const gaps = paid.length - 1
+  for (let i = 1; i < paid.length; i++) {
+    const spacing = interval(paid[i - 1], paid[i], perYear)
     omitted += Math.max(0, Math.round(spacing) - 1)
     if (Math.abs(spacing - 1) <= .2) onTime++
   }
-  const overdue = Math.max(0, Math.floor(interval(base.last, asOf, perYear) - .25))
+  const overdue = Math.max(0, Math.floor(interval(paid.at(-1), asOf, perYear) - .25))
   const missing = omitted + overdue
   const factors = {
     stability: clamp(100 * (1 - variation)),
-    consistency: 100 * count / (count + missing),
-    reductions: clamp(100 * (1 - cuts / gaps - largestCut)),
+    consistency: 100 * paid.length / (paid.length + missing),
+    reductions: clamp(100 * (1 - cuts / (count - 1) - largestCut)),
     schedule: 100 * onTime / (gaps + overdue),
     forecast: evidence?.count >= 3 ? evidence.accuracy : null,
   }
