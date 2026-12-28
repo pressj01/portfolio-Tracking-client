@@ -48,6 +48,18 @@ class BaselineTests(_DbCase):
         self.assertEqual(self.conn.execute("SELECT futures_sweep_treatment FROM profiles LIMIT 1").fetchone(), ('REVIEW',))
         self.assertEqual(sm.run_migrations(self.conn), [])
 
+    def test_theses_are_opt_in_for_existing_decisions(self):
+        from unittest.mock import patch
+        with patch.object(sm, "MIGRATIONS", sm.MIGRATIONS[:18]):
+            database.ensure_tables_exist(self.conn)
+        self.conn.execute("""INSERT INTO investment_decisions
+            (scope_type, scope_id, kind, decided, review, original, chosen, cents, rationale, expectations, notes)
+            VALUES ('profile', 1, 'Purchase', '2025-01-01', '2025-02-01', '', 'ABC', 100, 'test', 'test', '')""")
+        self.assertIn(19, sm.run_migrations(self.conn))
+        self.assertEqual(self.conn.execute("SELECT chosen,thesis_json FROM investment_decisions").fetchone(),
+                         ("ABC", None))
+        self.assertEqual(sm.run_migrations(self.conn), [])
+
     def test_deferrals_are_unique_per_portfolio(self):
         database.ensure_tables_exist(self.conn)
         add = "INSERT INTO action_deferrals VALUES (?, 'metadata', NULL)"

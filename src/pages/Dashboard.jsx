@@ -3,6 +3,8 @@ import VisitSummary from './dashboard/VisitSummary'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { API_BASE } from '../config'
 import { marketPolling } from '../utils/marketPolling'
+import { dependencyHelp } from '../utils/thesisHelp'
+import { incomeDependency } from '../utils/incomeConcentration'
 import { NavLink } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useMarketRefresh } from '../context/MarketRefreshContext'
@@ -1461,6 +1463,7 @@ export default function Dashboard() {
   // monthly and before tax, so the line reads the same as the card above it.
   const expenseCoverage = expenseCoverageFor(cashFlowSummary, totals.monthlyIncome)
 
+  const dependency = useMemo(() => incomeDependency(enrichedHoldings), [enrichedHoldings])
   const concentration = useMemo(() => {
     const total = enrichedHoldings.reduce((sum, h) => sum + (Number(h.current_value) || 0), 0)
     if (!(total > 0) || enrichedHoldings.length < 6) return null
@@ -1506,6 +1509,7 @@ export default function Dashboard() {
       {incomeTrend?.available && (
         <Glance label="vs last year" value={signedPct(incomeTrend.change_pct, 1)} tone={signTone(incomeTrend.change_pct)} />
       )}
+      {dependency.map(d => <Glance key={d.n} label={`Top ${d.n} income`} title={dependencyHelp(d.n)} value={pct(d.share)} />)}
       <Glance label="Reinvested" value={pct(totals.reinvestPct)} />
       <Glance label="Yield on cost" value={pct(totals.avgYoc)} />
     </>
@@ -2151,6 +2155,11 @@ export default function Dashboard() {
             sub={totals.incomeFromCalendar ? 'Next 12 months on the calendar / 12' : 'Annual estimate / 12'}
             title={totals.incomeFromCalendar ? FORWARD_INCOME_TITLE : undefined}
           />
+          {dependency.map(d => <SummaryCard key={d.n} label={`Top ${d.n} Income Dependency`}
+            value={pct(d.share)}
+            title={dependencyHelp(d.n)}
+            sub={d.count ? `${fmt(d.annual)} per year from ${d.count} ticker${d.count === 1 ? '' : 's'}` : 'No positive income estimates'}
+            action={<NavLink to="/diversification/income">Income Concentration</NavLink>} />)}
           <SummaryCard label="Avg Yield on Cost" value={pct(totals.avgYoc)} />
           <SummaryCard label="Current Yield" value={pct(totals.currentYield)} />
           <SummaryCard label="Est. Mo$ Reinvested" value={fmt(totals.monthlyReinvested)} color="var(--accent-bright)" sub={forwardIncomeSub} />

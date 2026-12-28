@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { effectiveCount, groupIncome, headline, holdingsForShare } from './incomeConcentration.js'
+import { incomeDependency, effectiveCount, groupIncome, headline, holdingsForShare } from './incomeConcentration.js'
 
 const positions = [
   { ticker: 'SPYI', income: 600, value: 5000, issuer: 'NEOS Investments', frequency: 'M', sectors: { Technology: 0.3, Financials: 0.7 } },
@@ -78,4 +78,14 @@ test('headline: holdings, how few pay half, and the biggest shared strategy', ()
   assert.equal(h.topShare, 1)
   assert.deepEqual(h.strategy, { label: 'Broad equity with income overlay', share: 0.9, funds: 2 })
   assert.equal(headline(positions, null).strategy, null)
+})
+
+test('income dependency groups tickers before ranking and excludes closed positions', () => {
+  const row = (ticker, annual, quantity = 1) => ({ ticker, estim_payment_per_year: annual, quantity })
+  const holdings = Array.from({ length: 10 }, (_, i) => row(String(i), 10))
+  const [five, ten] = incomeDependency([...holdings, row('A', 12), row(' a ', 8), row('B', 500, 0), row('', 20)])
+  assert.equal(five.share, 60 / 120)
+  assert.equal(ten.share, 110 / 120)
+  assert.equal(incomeDependency([row('A', 0)])[0].share, null)
+  assert.deepEqual(incomeDependency([row('A', 1)])[1], { n: 10, count: 1, annual: 1, share: 1 })
 })

@@ -8,6 +8,7 @@ import { useTickerResearch } from '../context/TickerResearchContext'
 import { changesSince, reviewSnapshot } from '../utils/actionInbox'
 import './ActionInbox.css'
 import MyRules from './MyRules'
+import { thesisHelp } from '../utils/thesisHelp'
 
 const PRIORITY_LABEL = {
   all: 'All',
@@ -22,6 +23,7 @@ const PRIORITY_LABEL = {
 
 const KIND_LABEL = {
   guardrail: 'My Rules',
+  thesis: 'Investment thesis',
   allocation: 'Allocation',
   data: 'Data',
   dividend: 'Dividend',
@@ -66,7 +68,10 @@ function ActionItem({ item, onDefer, changes, onComplete, onRestore, onRefresh, 
           {item.completed && <span className="ac-complete-status">Completed</span>}
         </div>
         <h2>{convertMoneyText(item.title)}</h2>
-        <p>{convertMoneyText(item.detail)}</p>
+        <p>{item.kind === 'thesis' ? item.detail.split(' · ').map((part, index) =>
+          <span key={part} title={thesisHelp(part)} style={{ cursor: 'help' }}>
+            {index > 0 && ' · '}{part} ⓘ
+          </span>) : convertMoneyText(item.detail)}</p>
         {previous && <details><summary>Previous review</summary><p>{PRIORITY_LABEL[previous.priority]} · {convertMoneyText(previous.title)}
           {previous.impact != null && ' · ' + formatMoney(previous.impact)}</p><p>{convertMoneyText(previous.detail)}</p></details>}
         {symbols.length > 0 && <div className="ac-symbols">

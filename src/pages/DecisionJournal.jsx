@@ -5,6 +5,8 @@ import { formatMoney } from '../utils/money'
 import DecisionTradeFields from './DecisionTradeFields'
 import DecisionSources from './DecisionSources'
 import { GroupEditor, GroupGain, GroupSummary } from './DecisionGroup'
+import { useSearchParams } from 'react-router-dom'
+import { ThesisFields, thesisFromForm, ThesisReport } from './InvestmentThesis'
 import './DecisionJournal.css'
 
 const api = '/api/decisions'
@@ -43,7 +45,7 @@ function Editor({ entry, accounts, onCancel, onSave, busy }) {
   function submit(event) {
     event.preventDefault()
     const values = Object.fromEntries(new FormData(event.currentTarget))
-    onSave({ ...values, kind, decided: day, review, reviewed: Boolean(values.reviewed),
+    onSave({ ...values, thesis: thesisFromForm(values), kind, decided: day, review, reviewed: Boolean(values.reviewed),
       account_id: accounts.length > 1 ? account : undefined,
       transaction_ids: selection?.map(r => r.id),
       cents: values.amount ? Math.round(Number(values.amount) * 100) : undefined })
@@ -83,6 +85,7 @@ function Editor({ entry, accounts, onCancel, onSave, busy }) {
       <label>Why did you make this decision?<textarea name="rationale" required maxLength={4000} defaultValue={entry.rationale} /></label>
       <label>What do you expect to happen?<textarea name="expectations" required maxLength={4000} defaultValue={entry.expectations} /></label>
     </div>
+    {['Purchase', 'Replacement'].includes(kind) && <ThesisFields rules={entry.thesis} />}
     {entry.id && <>
       <label>Review notes<textarea name="notes" maxLength={4000} defaultValue={entry.notes} /></label>
       <label><input type="checkbox" name="reviewed" defaultChecked={!!entry.reviewed} /> Review complete</label>
@@ -187,6 +190,10 @@ function Journal() {
   const pf = useProfileFetch()
   const { currentProfileName } = useProfile()
   const { displayCurrency } = useCurrency()
+  const [params] = useSearchParams()
+  const focus = Number(params.get('entry'))
+  const [reports, setReports] = useState(null)
+  const [check, setCheck] = useState(0)
   const [entries, setEntries] = useState(null)
   const [accounts, setAccounts] = useState([])
   const [editor, setEditor] = useState(null)
@@ -205,6 +212,17 @@ function Journal() {
       .catch(e => { if (!signal.aborted) setError(e.message) })
     return () => controller.abort()
   }, [pf, reload])
+
+  useEffect(() => {
+    setReports(null)
+    if (!entries?.some(item => item.thesis)) return
+    const controller = new AbortController()
+    const { signal } = controller
+    request(pf, '/theses', { signal }).then(data => {
+      if (!signal.aborted) setReports(Object.fromEntries(data.reports.map(r => [r.id, r])))
+    }).catch(() => { if (!signal.aborted) setReports(false) })
+    return () => controller.abort()
+  }, [pf, entries, check])
 
   async function change(id, values) {
     if (!values && !window.confirm('Delete this decision and its review notes?')) return
@@ -227,8 +245,10 @@ function Journal() {
   const now = today()
   const due = item => !item.reviewed && item.review <= now
   const list = entries || []
-  const visible = filter === 'All decisions' ? list : list.filter(item =>
+  const visible = filter === 'All decisions' ? [...list] : list.filter(item =>
+    filter === 'Monitored' ? item.thesis :
     filter === 'Due for review' ? due(item) : filter === 'Reviewed' ? item.reviewed : !item.reviewed && !due(item))
+  if (focus) visible.sort((a, b) => Number(b.id === focus) - Number(a.id === focus))
   return <div className="page decision-journal">
     <h1>Investment Decision Journal</h1>
     <p><span data-private="">{currentProfileName}</span> · {displayCurrency} · Review purchases, sales, replacements, short sales and options.</p>
@@ -240,8 +260,9 @@ function Journal() {
         <button className="btn btn-primary" disabled={busy} onClick={() => setEditor({})}>+ New decision</button>
         <button className="btn" disabled={busy} onClick={() => setPicking(true)}>From portfolio records</button>
         <select aria-label="Filter decisions" value={filter} onChange={e => setFilter(e.target.value)}>
-          {['All decisions', 'Due for review', 'Upcoming', 'Reviewed'].map(v => <option key={v}>{v}</option>)}
+          {['All decisions', 'Due for review', 'Upcoming', 'Reviewed', 'Monitored'].map(v => <option key={v}>{v}</option>)}
         </select>
+        {list.some(item => item.thesis) && <button className="btn" onClick={() => setCheck(n => n + 1)}>Check theses now</button>}
         <span>{list.length} total · {list.filter(due).length} due for review</span>
       </div>
       {!visible.length && <section className="dj-card">{list.length ? 'No matching decisions.' :
@@ -259,6 +280,7 @@ function Journal() {
           <div><b>Rationale</b><p data-private="">{item.rationale}</p></div>
           <div><b>Expectations</b><p data-private="">{item.expectations}</p></div>
         </div>
+        {item.thesis && <ThesisReport report={reports?.[item.id]} failed={reports === false} />}
         {item.notes && <><b>Review notes</b><p data-private="">{item.notes}</p></>}
         <div className="dj-bar">
           <button className="btn" aria-expanded={open === item.id} onClick={() => setOpen(open === item.id ? null : item.id)}>
