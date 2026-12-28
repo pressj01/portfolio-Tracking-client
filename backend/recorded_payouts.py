@@ -17,6 +17,10 @@ SAME_PAYMENT_DAYS = 3
 # Cash/share above this share of the pre-ex close points to a share count the
 # ledger has wrong, not a real payout.
 LARGEST_PLAUSIBLE = 0.25
+# So does cash/share far above the fund's recent published payouts. A real
+# special the provider has not listed yet waits for the provider instead.
+RECENT_PAYOUTS = 6
+LARGEST_VS_RECENT = 3.0
 
 
 def _day(value):
@@ -84,14 +88,36 @@ def recorded_payouts(conn, ticker, profile_ids, today=None):
         pay_day = _day(pay)
         if not pay_day or pay_day > today:
             continue
-        ex_day = _day(ex) or schedule.get(pay_day) or _weekday_before(pay_day)
+        known = _day(ex) or schedule.get(pay_day)
+        ex_day = known or _weekday_before(pay_day)
         held = sum(change for day, change in trades.get(pid, []) if day < ex_day)
         if held > 1e-6:
-            entry = by_ex.setdefault(ex_day, {"pay_date": pay_day, "per_share": []})
+            entry = by_ex.setdefault(ex_day, {"pay_date": pay_day, "per_share": [], "inferred": True})
             entry["per_share"].append(amount / held)
+            entry["inferred"] = entry["inferred"] and not known
     return [{"date": ex_day.isoformat(), "amount": round(median(entry["per_share"]), 6),
-             "pay_date": entry["pay_date"].isoformat()}
+             "pay_date": entry["pay_date"].isoformat(), "ex_date_inferred": entry["inferred"]}
             for ex_day, entry in sorted(by_ex.items())]
+
+
+def _covered_by_published(payout, published, gap, previous_pay):
+    """Whether the provider already lists this recorded payment.
+
+    A known ex-date matches a published one within a few days. A guessed
+    ex-date (the weekday before payment) can sit weeks after the real one,
+    so match the payment instead: a published ex-date after the previous
+    recorded payment, on or before this pay date, and less than one regular
+    gap before it. A payout the provider has not listed yet is further back
+    than that, so it is still filled in.
+    """
+    ex_day = _day(payout.get("date"))
+    if any(abs((d - ex_day).days) <= SAME_PAYMENT_DAYS for d in published):
+        return True
+    pay_day = _day(payout.get("pay_date"))
+    if not payout.get("ex_date_inferred") or not pay_day or not gap:
+        return False
+    return any(0 <= (pay_day - d).days < gap and (previous_pay is None or d > previous_pay)
+               for d in published)
 
 
 def with_recorded_payouts(market, recorded):
@@ -104,18 +130,32 @@ def with_recorded_payouts(market, recorded):
     if not market or not recorded or not market.get("prices"):
         return market
     prices = sorted((_day(p.get("date")), p.get("close")) for p in market["prices"] if _day(p.get("date")))
-    published = [_day(d.get("date")) for d in market.get("distributions") or []]
+    amounts = {}
+    for p in market.get("distributions") or []:
+        day = _day(p.get("date"))
+        if day and p.get("amount"):
+            amounts[day] = amounts.get(day, 0) + p["amount"]
+    published = sorted(amounts)
+    gaps = [(b - a).days for a, b in zip(published, published[1:])]
+    # The usual spacing of recent published payouts (a fund can change cadence).
+    gap = median(gaps[-6:]) if gaps else None
     splits = [_day(s.get("date")) for s in market.get("splits") or []]
     after = max([d for d in splits if d] or [date.min])
     added = []
-    for payout in recorded:
+    previous_pay = None
+    for payout in sorted(recorded, key=lambda p: str(p.get("pay_date") or p.get("date"))):
         ex_day = _day(payout.get("date"))
+        covered = ex_day and _covered_by_published(payout, published, gap, previous_pay)
+        previous_pay = _day(payout.get("pay_date")) or previous_pay
         if not ex_day or ex_day <= after or not prices or ex_day <= prices[0][0]:
             continue
-        if any(d and abs((d - ex_day).days) <= SAME_PAYMENT_DAYS for d in published):
+        if covered:
             continue
         before = [close for day, close in prices if day < ex_day and close]
         if not before or payout["amount"] > before[-1] * LARGEST_PLAUSIBLE:
+            continue
+        recent = [amounts[d] for d in published if d < ex_day][-RECENT_PAYOUTS:]
+        if len(recent) >= 3 and payout["amount"] > median(recent) * LARGEST_VS_RECENT:
             continue
         added.append({"date": ex_day.isoformat(), "amount": payout["amount"], "source": "recorded"})
     if not added:

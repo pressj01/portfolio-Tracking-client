@@ -399,10 +399,17 @@ def portfolio_distributions_analyzer():
     today = datetime.date.today()
     conn = _app.get_connection()
     try:
-        hints = {str(r["ticker"]).upper(): str(r["frequency"] or "").upper()
-                 for r in conn.execute(
-                     f"SELECT ticker, MAX(div_frequency) AS frequency FROM all_account_info "
-                     f"WHERE profile_id IN ({marks}) AND quantity > 0 GROUP BY ticker", pids)}
+        hints, locked = {}, {}
+        # A frequency picked by hand on the holdings screen is locked; it
+        # outranks the cadence read from payout spacing.
+        for r in conn.execute(
+                f"SELECT UPPER(TRIM(ticker)) AS ticker, MAX(div_frequency) AS frequency, "
+                f"MAX(CASE WHEN div_frequency_locked = 1 AND TRIM(COALESCE(div_frequency, '')) <> '' "
+                f"THEN div_frequency END) AS locked FROM all_account_info "
+                f"WHERE profile_id IN ({marks}) AND quantity > 0 GROUP BY UPPER(TRIM(ticker))", pids):
+            hints[r["ticker"]] = str(r["frequency"] or "").upper()
+            if r["locked"]:
+                locked[r["ticker"]] = str(r["locked"]).upper()
         recorded = _recorded_payouts_for(conn, pids, symbols, today)
     finally:
         conn.close()
@@ -415,8 +422,10 @@ def portfolio_distributions_analyzer():
             end = _app._distribution_market_end(market_symbol, today)
             market = _app._nav_screen_market_history(market_symbol, datetime.date(1900, 1, 1), end)
             market = with_recorded_payouts(market, recorded.get(symbol))
-            hint = hints.get(symbol)
-            result = _app.analyze_distribution_market(market, end, _app._distribution_frequency_code(hint) or hint)
+            hint, pinned = hints.get(symbol), locked.get(symbol)
+            result = _app.analyze_distribution_market(
+                market, end, _app._distribution_frequency_code(hint) or hint,
+                frequency_locked=(_app._distribution_frequency_code(pinned) or pinned) if pinned else None)
             result.update(_recorded_note(market))
         except Exception:
             _app.app.logger.warning("Distribution analyzer market history unavailable for %s", symbol, exc_info=True)

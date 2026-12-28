@@ -22,9 +22,22 @@ const labels = { stability: 'Amount stability', consistency: 'Payment consistenc
 const percent = value => value == null ? '—' : value.toFixed(1) + '%'
 const bands = ['High', 'Moderate', 'Low', 'Unscored']
 
+const lockedTitle = 'You chose this frequency by hand on the Manage Holdings screen, so the score uses it ' +
+  'instead of the schedule worked out from market data. Clear it there to let the app work it out again.'
+
+function LockNote({ row }) {
+  if (!row.locked) return null
+  const what = 'Locked means you chose ' + row.frequency.toLowerCase() + ' by hand on the Manage Holdings screen, ' +
+    'so the score uses it instead of the schedule worked out from market data.'
+  return <p>{row.lockMismatch
+    ? <><strong>Locked {row.frequency}, market data looks {row.detected}.</strong> {what} If the fund has changed its schedule, pick the new frequency there, or clear it to let the app work it out again.</>
+    : <><strong>Frequency locked to {row.frequency}.</strong> {what}{row.detected ? ' Market data agrees.' : ''}</>}</p>
+}
+
 function Explanation({ row }) {
-  if (row.reason) return <p>{row.reason}</p>
+  if (row.reason) return <><LockNote row={row} /><p>{row.reason}</p></>
   return <>
+    <LockNote row={row} />
     <p>{row.count} regular payouts from {row.first} to {row.last}. {row.onTime} of {row.gaps + row.overdue} intervals were on schedule, including any overdue intervals in the total.
       {' '}Largest qualifying cut {percent(100 * row.largestCut)}. {row.recorded > 0 && 'History includes broker-derived payouts.'}</p>
     {row.cap < 100 && <p><strong>Score capped at {row.cap}.</strong> {row.overdue
@@ -99,8 +112,10 @@ export default function DividendReliability({ rows, total, asOf, model, loading 
             </button></td>
             <td className="dist-highlight"><strong className={r.band === 'Low' ? 'dist-negative' : r.band === 'High' ? 'dist-positive' : ''}>
               {r.score == null ? 'Unscored' : r.score + ' · ' + r.band}</strong>
-              {r.overdue > 0 ? <small className="reliability-note">Check timing</small> : r.limited && <small className="reliability-note">Short history</small>}</td>
-            <td>{r.frequency || '—'}</td><td>{r.count}</td><td>{r.variation == null ? '—' : percent(100 * r.variation)}</td>
+              {r.overdue > 0 ? <small className="reliability-note">Check timing</small> : r.limited && <small className="reliability-note">Short history</small>}
+              {r.lockMismatch && <small className="reliability-note" title={'Locked ' + r.frequency + ', market data looks ' + r.detected}>Check locked frequency</small>}</td>
+            <td>{r.frequency || '—'}{r.locked && <> · <abbr title={lockedTitle}>locked</abbr></>}
+              {r.lockMismatch && <small className="reliability-note">Market data: {r.detected}</small>}</td><td>{r.count}</td><td>{r.variation == null ? '—' : percent(100 * r.variation)}</td>
             <td>{r.missing ?? '—'}</td><td>{r.cuts ?? '—'}</td><td>{percent(r.schedule)}</td>
             <td>{percent(r.forecast)}</td><td>{r.last || '—'}</td>
           </tr>
