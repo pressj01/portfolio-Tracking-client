@@ -43,10 +43,10 @@ export function DashSection({ id, title, summary, defaultOpen = false, children 
 }
 
 // One fact in a section header; tone colors the value.
-export function Glance({ label, value, tone }) {
+export function Glance({ label, value, tone, title }) {
   if (value == null || value === '') return null
   return (
-    <span className="dash-glance-item">
+    <span className="dash-glance-item" title={title}>
       {label && <span className="dash-glance-label">{label}</span>}
       <span data-privacy-public={label === 'Sharpe' ? '' : undefined}
         className={tone ? `dash-glance-value is-${tone}` : 'dash-glance-value'}>{value}</span>

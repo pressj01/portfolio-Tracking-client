@@ -11,6 +11,9 @@ from market_calendar import is_nyse_trading_day
 def unpack(row):
     entry = dict(row)
     entry.update(json.loads(entry.pop("trade_details", "{}")))
+    thesis = entry.pop("thesis_json", None)
+    if thesis:
+        entry["thesis"] = json.loads(thesis)
     return entry
 
 

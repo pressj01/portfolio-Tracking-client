@@ -113,6 +113,25 @@ export function holdingsForShare(positions, share = 0.5) {
 
 // The headline: how few holdings carry most of the income, and how much of
 // it shares one strategy.
+// Match Income Concentration by combining a ticker across accounts first.
+export function incomeDependency(holdings) {
+  const income = new Map()
+  for (const row of holdings) {
+    const ticker = String(row.ticker || '').trim().toUpperCase()
+    const annual = Number(row.estim_payment_per_year)
+    if (ticker && row.quantity > 1e-9 && Number.isFinite(annual)) {
+      income.set(ticker, (income.get(ticker) || 0) + annual)
+    }
+  }
+  const ranked = [...income.values()].map(v => Math.round(v * 100)).filter(v => v > 0).sort((a, b) => b - a)
+  const sum = values => values.reduce((a, b) => a + b, 0)
+  const total = sum(ranked)
+  return [5, 10].map(n => {
+    const top = sum(ranked.slice(0, n))
+    return { n, count: Math.min(ranked.length, n), annual: top / 100, share: total ? top / total : null }
+  })
+}
+
 export function headline(positions, metaByTicker) {
   const held = (positions || []).length
   const paying = (positions || []).filter(p => p.income > 0)

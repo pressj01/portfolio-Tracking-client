@@ -29,3 +29,20 @@
 .dj-verdict { font-weight: 700; border: 1px solid currentColor; border-radius: 1rem; padding: .15rem .65rem; }
 .dj-summary summary { margin-top: .4rem; cursor: pointer; color: var(--text-dim); font-size: .85rem; }
 .dj-down, .decision-journal [role=alert] { color: var(--neg); }
+
+.dj-thesis { min-width: 0; margin: 1rem 0; padding: 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.dj-thesis summary { margin-top: .75rem; cursor: pointer; }
+
+.dj-reading { position: relative; cursor: help; }
+.dj-reading strong { text-decoration: underline dotted; text-underline-offset: .25em; }
+.dj-reading .dj-tip {
+  display: none; position: absolute; right: 0; bottom: 100%; z-index: 5;
+  width: min(32rem, 100%); box-sizing: border-box; padding: .8rem 1rem;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 8px;
+  color: var(--text); line-height: 1.5; box-shadow: 0 4px 16px #0004;
+}
+.dj-reading:is(:hover, :focus-visible) .dj-tip { display: block; }
+.dj-thesis [title] { cursor: help; }
+
+.dj-watch { color: var(--warning); }
+.dj-review { color: color-mix(in srgb, var(--warning) 55%, var(--neg)); }

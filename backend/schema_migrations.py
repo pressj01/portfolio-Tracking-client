@@ -307,6 +307,10 @@ def _action_deferrals(conn):
     )""")
 
 
+def _investment_theses(conn):
+    conn.execute("ALTER TABLE investment_decisions ADD COLUMN thesis_json TEXT")
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -326,6 +330,7 @@ MIGRATIONS = [
     Migration(16, "assistant_message_sources", _assistant_message_sources),
     Migration(17, "activity_review", _activity_review),
     Migration(18, "action_deferrals", _action_deferrals),
+    Migration(19, "investment_theses", _investment_theses),
 ]
 
 

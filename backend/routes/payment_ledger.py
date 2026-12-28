@@ -98,6 +98,7 @@ def decision_sources():
 @_route("/api/decisions/<int:entry_id>", methods=["PUT", "DELETE"])
 def decision_entries(entry_id=None):
     import decision_journal
+    import investment_thesis
     conn = _app.get_connection()
     try:
         where, scope = _journal_scope(conn)
@@ -138,9 +139,13 @@ def decision_entries(entry_id=None):
                     allowed = [target] if kind == "profile" else _app.get_profile_filter()[1]
                     data = decision_journal.group_draft(conn, data, allowed, today, existing)
                 values = decision_journal.validate(data, today, lambda key: trade)
+                if existing and "thesis" not in data and data["kind"] == existing["kind"]:
+                    values += (existing["thesis_json"],)
+                else:
+                    values += (investment_thesis.encode(data),)
             except ValueError as exc:
                 return jsonify(error=str(exc)), 400
-            fields = "kind,decided,review,original,chosen,cents,rationale,expectations,notes,reviewed,buy_price,sell_price,trade_details"
+            fields = "kind,decided,review,original,chosen,cents,rationale,expectations,notes,reviewed,buy_price,sell_price,trade_details,thesis_json"
             marks = ",".join("?" for _ in values)
             if entry_id is None:
                 result = conn.execute(
@@ -155,6 +160,70 @@ def decision_entries(entry_id=None):
             return jsonify(error="Decision not found."), 404
         conn.commit()
         return jsonify(id=entry_id)
+    finally:
+        conn.close()
+
+
+def _thesis_reports(conn, today):
+    from functools import lru_cache
+    import decision_journal
+    import investment_thesis
+    from routes import portfolio_summary
+
+    where, scope = _journal_scope(conn)
+    rows = conn.execute(f"SELECT * FROM investment_decisions WHERE {where} AND thesis_json IS NOT NULL",
+                        scope).fetchall()
+    if not rows:
+        return []
+    aggregate, pids = _app.get_profile_filter()
+    entries = [decision_journal.unpack(row) for row in rows]
+
+    @lru_cache(None)
+    def history(ticker):
+        try:
+            return _distribution_full_market_history(ticker)
+        except Exception:
+            _app.app.logger.warning("Thesis market history unavailable for %s", ticker)
+            return None
+
+    @lru_cache(None)
+    def nav(scope_id):
+        ids = pids if aggregate else [scope_id]
+        try:
+            symbols = [e["chosen"] for e in entries
+                       if e["scope_id"] == scope_id and e["thesis"].get("erosion")]
+            info, choices, cash = _app._nav_assessment_inputs(conn, aggregate, ids, tickers=symbols)
+            result = portfolio_summary._cached_nav_assessment(
+                ids, aggregate, "1Y", None, info, _app._nav_saved_reference_choices(choices), cash)
+            return {r["ticker"]: r["finding"] for r in result["results"]}
+        except Exception:
+            _app.app.logger.warning("Thesis NAV assessment unavailable")
+            return {}
+
+    reports = []
+    for entry in entries:
+        ids = pids if aggregate else [entry["scope_id"]]
+        marks = ",".join("?" for _ in ids)
+        position = conn.execute(f"""
+            SELECT CASE WHEN MIN(COALESCE(current_value,0)) > 0 THEN SUM(current_value) END,
+                   CASE WHEN COUNT(estim_payment_per_year)=COUNT(*) THEN SUM(estim_payment_per_year) END
+            FROM all_account_info WHERE profile_id IN ({marks}) AND UPPER(TRIM(ticker))=?
+            AND quantity > 1e-9 HAVING COUNT(*) > 0""", (*ids, entry["chosen"])).fetchone()
+        try:
+            reports.append(investment_thesis.evaluate(
+                entry, position, today, history, lambda ticker: nav(entry["scope_id"]).get(ticker)))
+        except (ValueError, TypeError, KeyError, ArithmeticError, IndexError):
+            # A malformed price series must not take down the entire inbox.
+            _app.app.logger.warning("Could not evaluate thesis for decision %s", entry["id"])
+            reports.append(dict(id=entry["id"], ticker=entry["chosen"], status="Unavailable", checks=[]))
+    return reports
+
+
+@_route("/api/decisions/theses", methods=["GET"])
+def decision_theses():
+    conn = _app.get_connection()
+    try:
+        return jsonify(reports=_thesis_reports(conn, datetime.date.today()))
     finally:
         conn.close()
 

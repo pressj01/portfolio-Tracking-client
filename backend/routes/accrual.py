@@ -1230,6 +1230,19 @@ def action_center():
                 _action_item(items, "guardrail", rule["priority"], rule["title"], rule["detail"],
                              rule["route"], id=f"guardrail-{rule['id']}", rule_id=rule["id"], cta="Review")
 
+        for report in payment_ledger._thesis_reports(conn, today):
+            status = report["status"]
+            if status not in ("Broken", "Review", "High concern", "Needs review", "Watch", "Warning"):
+                continue
+            priority = "info" if status in ("Watch", "Review", "Warning") else "warning"
+            detail = " · ".join(f"{c['label']} (actual {c['reading']}, {c['status']})"
+                                for c in report["checks"]
+                                if c["status"] not in ("Met", "Unavailable"))
+            heading = {"Broken": "broken", "Review": "needs review"}.get(status, "· " + status)
+            _action_item(items, "thesis", priority, f"{report['ticker']} investment thesis {heading}",
+                         detail, f"/decision-journal?entry={report['id']}", id=f"thesis-{report['id']}",
+                         ticker=report["ticker"], cta="Review thesis")
+
         if not items and holdings:
             _action_item(
                 items,

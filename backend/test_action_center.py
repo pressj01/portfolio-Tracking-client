@@ -90,6 +90,40 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return response.get_json()
 
+    def test_thesis_nav_and_offline_checks_are_independent(self):
+        from routes import portfolio_summary, payment_ledger
+        data = dict(kind="Replacement", original="ABC", chosen="META", decided="2025-01-02",
+                    review="2025-04-01", cents=100000, rationale="Income", expectations="Yield",
+                    thesis=dict(erosion=True, lag_max=5, benchmark="spy", coverage_min=100, cut_max=10))
+        key = self.client.post("/api/decisions?profile_id=1", json=data).get_json()["id"]
+        nav = dict(results=[dict(ticker="META", finding=dict(tone="neg", label="Verified erosion"))])
+        endpoint = "/api/decisions/theses?profile_id=1"
+        with patch.object(portfolio_summary, "_cached_nav_assessment", return_value=nav), \
+                patch.object(payment_ledger, "_distribution_full_market_history", side_effect=TimeoutError):
+            result = self.client.get(endpoint).get_json()["reports"][0]
+            self.assertEqual(result["status"], "Broken")
+            self.assertEqual([c["status"] for c in result["checks"]],
+                             ["Broken", "Unavailable", "Unavailable", "Unavailable"])
+        response = self.client.put(f"/api/decisions/{key}?profile_id=1", json=dict(data, thesis=None))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get(endpoint).get_json()["reports"], [])
+
+    def test_thesis_alert_follows_decision_scope_and_holding(self):
+        data = dict(kind="Purchase", chosen="META", decided="2025-01-02", review="2025-04-01",
+                    cents=100000, rationale="Income", expectations="Yield", thesis=dict(yield_min=8))
+        key = self.client.post("/api/decisions?profile_id=1", json=data).get_json()["id"]
+        reports = "/api/decisions/theses?profile_id="
+        self.assertEqual(self.client.get(reports + "2").get_json()["reports"], [])
+        self.assertEqual(self.client.get(reports + "1").get_json()["reports"][0]["status"], "Broken")
+        alerts = [r for r in self._action_center()["items"] if r["kind"] == "thesis"]
+        self.assertEqual([r["route"] for r in alerts], [f"/decision-journal?entry={key}"])
+        conn = self._get_connection()
+        conn.execute("UPDATE all_account_info SET quantity=0 WHERE ticker='META'")
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.client.get(reports + "1").get_json()["reports"][0]["status"], "Not held")
+        self.assertFalse(any(r["kind"] == "thesis" for r in self._action_center()["items"]))
+
     def test_financial_impact_and_scoped_deferrals_expire_and_restore(self):
         action = "complete-dividend-metadata"
         def defer(when):
