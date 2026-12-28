@@ -16623,11 +16623,18 @@ def _money_market_sec_yield(ticker):
         return None
 
 
-def _yf_div_pay_date(ticker):
-    """Fetch next dividend pay date from yfinance. Returns date or None."""
+# Yahoo's next pay date for a fund changes at most once a payment cycle, yet
+# every calendar rebuild (each restart, and each price refresh, which clears the
+# calendar cache) asked Yahoo for every holding's date again, one at a time:
+# about 12 seconds for 60 holdings. Each answer, including "no date", is kept in
+# the database for 12 hours, so a restart is not a cold start.
+_YF_PAY_DATE_KIND = "div_pay_date"
+_YF_PAY_DATE_TTL_SEC = 12 * 60 * 60
+
+
+def _calendar_pay_date(cal):
+    """The usable "Dividend Date" in a yfinance calendar, or None."""
     try:
-        import yfinance as yf
-        cal = yahoo_gateway.call(lambda: _yf_ticker(ticker).calendar, fail_fast=True)
         if not cal or not isinstance(cal, dict):
             return None
         d = cal.get("Dividend Date")
@@ -16636,16 +16643,56 @@ def _yf_div_pay_date(ticker):
         if hasattr(d, "date"):
             d = d.date()
         elif isinstance(d, str):
-            from datetime import datetime as _dtm
-            d = _dtm.strptime(d[:10], "%Y-%m-%d").date()
-        import datetime as _dtmod
-        if not isinstance(d, _dtmod.date):
+            d = datetime.datetime.strptime(d[:10], "%Y-%m-%d").date()
+        if not isinstance(d, datetime.date):
             return None
-        if d < _dtmod.date.today() - _dtmod.timedelta(days=548):
+        if d < datetime.date.today() - datetime.timedelta(days=548):
             return None
         return d
     except Exception:
         return None
+
+
+def _yf_div_pay_date(ticker):
+    """Fetch next dividend pay date from yfinance. Returns date or None.
+
+    A failed request (a throttle, a network error) is not stored, so the next
+    calendar build asks again.
+    """
+    try:
+        cal = yahoo_gateway.call(lambda: _yf_ticker(ticker).calendar, fail_fast=True)
+    except Exception:
+        return None
+    d = _calendar_pay_date(cal)
+    yahoo_gateway.remember(_YF_PAY_DATE_KIND, ticker, {"date": d.isoformat() if d else None})
+    return d
+
+
+def _yf_div_pay_dates(tickers):
+    """Yahoo's next pay date for each ticker that has one, as {ticker: date}.
+
+    Answers stored in the last 12 hours are reused; the rest are fetched
+    8 at a time instead of one after another.
+    """
+    found, missing = {}, []
+    for ticker in dict.fromkeys(tickers):
+        stored = yahoo_gateway.recall(_YF_PAY_DATE_KIND, ticker, max_age_sec=_YF_PAY_DATE_TTL_SEC)
+        if isinstance(stored, dict) and "date" in stored:
+            try:
+                if stored["date"]:
+                    found[ticker] = datetime.date.fromisoformat(stored["date"])
+                continue
+            except (TypeError, ValueError):
+                pass
+        missing.append(ticker)
+    if missing:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(missing))) as pool:
+            for ticker, d in zip(missing, pool.map(_yf_div_pay_date, missing)):
+                if d:
+                    found[ticker] = d
+        yahoo_gateway.flush_persisted()
+    return found
 
 
 def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cash_only=False, drip_only=False):

@@ -165,6 +165,7 @@ def decision_entries(entry_id=None):
 
 
 def _thesis_reports(conn, today):
+    from concurrent.futures import ThreadPoolExecutor
     from functools import lru_cache
     import decision_journal
     import investment_thesis
@@ -200,15 +201,41 @@ def _thesis_reports(conn, today):
             _app.app.logger.warning("Thesis NAV assessment unavailable")
             return {}
 
-    reports = []
+    positions = []
     for entry in entries:
         ids = pids if aggregate else [entry["scope_id"]]
         marks = ",".join("?" for _ in ids)
-        position = conn.execute(f"""
+        positions.append(conn.execute(f"""
             SELECT CASE WHEN MIN(COALESCE(current_value,0)) > 0 THEN SUM(current_value) END,
                    CASE WHEN COUNT(estim_payment_per_year)=COUNT(*) THEN SUM(estim_payment_per_year) END
             FROM all_account_info WHERE profile_id IN ({marks}) AND UPPER(TRIM(ticker))=?
-            AND quantity > 1e-9 HAVING COUNT(*) > 0""", (*ids, entry["chosen"])).fetchone()
+            AND quantity > 1e-9 HAVING COUNT(*) > 0""", (*ids, entry["chosen"])).fetchone())
+
+    # Each held fund's full price history, fetched one after another, made a
+    # cold Action Center wait about 14 seconds for 75 theses. Fetch them 8 at a
+    # time while the NAV findings are worked out here, on this connection's thread.
+    wanted, nav_scopes = [], []
+    for entry, position in zip(entries, positions):
+        rules = entry["thesis"]
+        if not position:
+            continue
+        if rules.keys() & {"coverage_min", "cut_max", "lag_max"}:
+            wanted.append(entry["chosen"])
+            if "lag_max" in rules and rules.get("benchmark"):
+                wanted.append(rules["benchmark"])
+        if rules.get("erosion"):
+            nav_scopes.append(entry["scope_id"])
+    wanted = list(dict.fromkeys(wanted))
+    if wanted:
+        with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
+            fetches = [pool.submit(history, ticker) for ticker in wanted]
+            for scope_id in dict.fromkeys(nav_scopes):
+                nav(scope_id)
+            for fetch in fetches:
+                fetch.result()
+
+    reports = []
+    for entry, position in zip(entries, positions):
         try:
             reports.append(investment_thesis.evaluate(
                 entry, position, today, history, lambda ticker: nav(entry["scope_id"]).get(ticker)))

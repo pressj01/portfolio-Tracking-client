@@ -108,6 +108,39 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.get(endpoint).get_json()["reports"], [])
 
+    def test_thesis_histories_are_fetched_once_each_in_parallel(self):
+        import threading
+        from routes import payment_ledger
+        conn = self._get_connection()
+        conn.execute("""INSERT INTO all_account_info (ticker, profile_id, description, quantity, current_value)
+                        VALUES ('OTHR', 1, 'Second holding', 5, 500)""")
+        conn.commit()
+        conn.close()
+        base = dict(kind="Purchase", decided="2025-01-02", review="2025-04-01", cents=100000,
+                    rationale="Income", expectations="Yield")
+        for chosen, thesis in (("META", dict(lag_max=5, benchmark="SPY", cut_max=10)),
+                               ("OTHR", dict(coverage_min=100)),
+                               ("GONE", dict(cut_max=10))):
+            self.client.post("/api/decisions?profile_id=1", json=dict(base, chosen=chosen, thesis=thesis))
+        asked, running, peak, lock = [], [0], [0], threading.Lock()
+
+        def history(symbol):
+            with lock:
+                asked.append(symbol)
+                running[0] += 1
+                peak[0] = max(peak[0], running[0])
+            time.sleep(0.05)
+            with lock:
+                running[0] -= 1
+            return None
+
+        with patch.object(payment_ledger, "_distribution_full_market_history", side_effect=history):
+            reports = self.client.get("/api/decisions/theses?profile_id=1").get_json()["reports"]
+        self.assertEqual(sorted(asked), ["META", "OTHR", "SPY"])
+        self.assertGreater(peak[0], 1)
+        self.assertEqual({r["ticker"]: r["status"] for r in reports},
+                         {"META": "Unavailable", "OTHR": "Unavailable", "GONE": "Not held"})
+
     def test_thesis_alert_follows_decision_scope_and_holding(self):
         data = dict(kind="Purchase", chosen="META", decided="2025-01-02", review="2025-04-01",
                     cents=100000, rationale="Income", expectations="Yield", thesis=dict(yield_min=8))
