@@ -245,7 +245,6 @@ export default function ETFComparer() {
   const loadSeqRef = useRef(0)
   const reinvestRef = useRef(reinvest)
   const [holdings, setHoldings] = useState({})
-  const [holdingFrequencies, setHoldingFrequencies] = useState({})
   const [researchProfiles, setResearchProfiles] = useState({})
   const holdingsLoadedRef = useRef({})
   const [loading, setLoading] = useState(false)
@@ -389,33 +388,6 @@ export default function ETFComparer() {
   useEffect(() => {
     resetReturnRange()
   }, [period, resetReturnRange])
-
-  // Holdings already store the cadence the rest of the app uses. DRMY is
-  // weekly there, including a locked row, while issuer research can misread a
-  // one-date future schedule as Annual and flatten the yield chart.
-  useEffect(() => {
-    const requested = tickers.map(normalize).filter(Boolean)
-    if (!requested.length) {
-      setHoldingFrequencies({})
-      return undefined
-    }
-    let active = true
-    pf(`/api/holdings?tickers=${encodeURIComponent(requested.join(','))}`)
-      .then(r => r.json())
-      .then(rows => {
-        if (!active || !Array.isArray(rows)) return
-        const next = {}
-        rows.forEach(row => {
-          const sym = normalize(row?.ticker)
-          const freq = String(row?.div_frequency || '').trim()
-          if (!sym || !freq) return
-          if (!next[sym] || row.div_frequency_locked) next[sym] = freq
-        })
-        setHoldingFrequencies(next)
-      })
-      .catch(() => {})
-    return () => { active = false }
-  }, [pf, tickers])
 
   useEffect(() => {
     const symbols = tickers.map(normalize).filter(Boolean)
@@ -660,12 +632,11 @@ export default function ETFComparer() {
 
   const profiles = useMemo(() => {
     const comparisonProfiles = data?.profiles || {}
-    return Object.fromEntries(symbols.map(sym => {
-      const merged = { ...(comparisonProfiles[sym] || {}), ...(researchProfiles[sym] || {}) }
-      if (holdingFrequencies[sym]) merged.distribution_frequency = holdingFrequencies[sym]
-      return [sym, merged]
-    }))
-  }, [data, researchProfiles, symbols, holdingFrequencies])
+    return Object.fromEntries(symbols.map(sym => [
+      sym,
+      { ...(comparisonProfiles[sym] || {}), ...(researchProfiles[sym] || {}) },
+    ]))
+  }, [data, researchProfiles, symbols])
 
   const yieldOnCostEntries = useMemo(() => symbols
     .map((sym, idx) => ({
