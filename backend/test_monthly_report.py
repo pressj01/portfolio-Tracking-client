@@ -64,6 +64,24 @@ def test_contribution_removes_purchases_and_reverses_later_sales():
     assert report.price_contribution(accounts, market, date(2024, 12, 31), date(2025, 1, 31))["price_gain"] == 50
 
 
+def test_contribution_prices_a_mid_month_buy_despite_share_dust():
+    # Replay can leave a few leftover units after the opening trades are undone.
+    # That dust must not be treated as shares held on the prior month's close.
+    market = {"prices": [{"date": "2025-01-15", "close": 10}, {"date": "2025-01-31", "close": 12}]}
+    accounts = [{"quantity": 10.000000000000014, "trades": [
+        {"day": date(2025, 1, 15), "signed": 10, "price": 10}]}]
+    result = report.price_contribution(accounts, market, date(2024, 12, 31), date(2025, 1, 31))
+    assert result["price_gain"] == 20
+
+
+def test_contribution_uses_the_latest_close_when_the_end_session_is_missing():
+    market = {"prices": [{"date": "2025-01-02", "close": 10}, {"date": "2025-01-30", "close": 11}]}
+    accounts = [{"quantity": 10, "trades": [
+        {"day": date(2024, 12, 15), "signed": 10, "price": 9}]}]
+    result = report.price_contribution(accounts, market, date(2025, 1, 2), date(2025, 1, 31))
+    assert result["price_gain"] == 10
+
+
 def test_month_in_progress_ends_at_the_latest_valuation():
     rows = [{"date": "2024-12-31", "value": 100, "total_return_value": 100},
             {"date": "2025-01-02", "value": 104, "total_return_value": 104},
