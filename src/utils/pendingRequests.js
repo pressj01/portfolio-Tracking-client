@@ -29,11 +29,14 @@ export function wrapFetchForPending(originalFetch, onJson) {
     if (!isBackendRequest(url)) return originalFetch(input, init)
     pending += 1
     notify()
+    const signal = init?.signal === undefined ? input?.signal : init.signal
+    // Measure to response headers (or rejection), without reading the body.
+    const started = performance.now()
     let settled = false
-    const settle = (status) => {
+    const settle = (status, error) => {
       if (settled) return
       settled = true
-      recordRequest(url, status)
+      recordRequest(url, performance.now() - started, status, error, signal)
       pending -= 1
       notify()
     }
@@ -41,7 +44,7 @@ export function wrapFetchForPending(originalFetch, onJson) {
     try {
       result = originalFetch(input, init)
     } catch (error) {
-      settle()
+      settle(undefined, error)
       throw error
     }
     return Promise.resolve(result).then(
@@ -59,7 +62,7 @@ export function wrapFetchForPending(originalFetch, onJson) {
         }
         return response
       },
-      (error) => { settle(error?.name === 'AbortError' ? 'aborted' : undefined); throw error },
+      (error) => { settle(undefined, error); throw error },
     )
   }
 }

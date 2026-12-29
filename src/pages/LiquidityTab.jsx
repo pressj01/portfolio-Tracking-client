@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Plot from '../components/ThemedPlot'
+import { signedPercent } from '../utils/signedPercent'
 
 // Liquidity tab: stablecoin supply (Tether's 60-day change) against bitcoin,
 // what bitcoin did next in each state, and the Fed's plumbing. Computed by
@@ -118,7 +119,8 @@ function SupplyChart({ chart }) {
       <Plot
         data={[
           { x: u.x, y: u.y, type: 'bar', name: 'USDT supply, 60-day % change', marker: { color: u.y.map(v => (v >= 0 ? POS : NEG)), line: { width: 0 } },
-            hovertemplate: '%{x}: %{y:+.1f}%<extra>USDT 60-day</extra>' },
+            // Signed text: a "%{y:+.1f}" hover format prints the raw float in Plotly 3.
+            customdata: u.y.map(v => signedPercent(v, 1)), hovertemplate: '%{x}: %{customdata}<extra>USDT 60-day</extra>' },
           { x: b.x, y: b.y, type: 'scatter', mode: 'lines', name: 'Bitcoin (right axis, log)', yaxis: 'y2', line: { color: '#ffffff', width: 1.5 },
             hovertemplate: '%{x}: $%{y:,.0f}<extra>Bitcoin</extra>' },
         ]}
