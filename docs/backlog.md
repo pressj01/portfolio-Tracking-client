@@ -216,10 +216,10 @@ Grok sessions). Tick an item and add where it landed when it ships.
 - [ ] **Split `src/index.css` by page.** It is about 650 KB and loads at startup.
 - [ ] **Ship a release.** The last tag is v1.37.25 (2026-12-17); many features
   since then are unreleased.
-- [ ] **Privacy Mode misses the ticker badges in Upcoming Dividends This Week.**
-  With tickers hidden, the Dashboard calendar still shows each holding's
-  two-letter logo badge (seen 2026-12-29 while capturing Help screenshots).
-  Mask the badge text with the ticker setting.
+- [x] **Privacy Mode misses the ticker badges in Upcoming Dividends This Week.**
+  Done: the two-letter badges on the Dashboard week and the Dividend Calendar
+  page carry `data-security="tickers"`, and `tickerBadgePrivacy.test.mjs`
+  fails if a ticker-initials badge is added without it.
 - [ ] **Check the numbers against the 1099s.** The Annual Tax Report only
   estimates a 1099-DIV; there is no way to enter or import the real forms
   and compare.
