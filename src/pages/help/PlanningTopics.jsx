@@ -12,6 +12,11 @@ export function WhatIfHelp() {
       <li>Compare portfolios to see income, quality coverage, concentration, stress loss and estimated shares. Funds without sufficient history are unscored.</li>
     </ol>
     <p>Save different names to keep multiple plans on this computer. Reload a plan and compare again to use current prices. No trades are placed or recorded.</p>
+    <HelpScreenshot
+      src="./help-screenshots/what-if/what-if.png"
+      alt="Portfolio What-If Sandbox with a Sell % change, the cash cards, the stress assumptions and the current versus proposed portfolio comparison"
+      caption="Selling a quarter of one holding. Privacy Mode hides the tickers and portfolio figures."
+    />
   </section>
 }
 
@@ -24,6 +29,11 @@ export function TradePreviewHelp() {
     <p><strong>Portfolio impact.</strong> Value, annual and monthly income, yield, the largest position, top-five weight and the concentration index before and after. Automatic yields use your own income estimate for a symbol you already hold, or the Dividend Calculator's yield for a new one. Enter a yield override to test another payout rate.</p>
     <p><strong>Proposed purchases.</strong> Shares, income and the position's weight and share of income once bought, with notes when it adds to a holding, has closure risk or trades at a CEF discount or premium.</p>
     <p><strong>Sector and asset-class shift.</strong> How each sector's share of the whole portfolio moves, looking through funds to their holdings as Sector Exposure does. Symbols the app has no sector data for count as Unclassified.</p>
+    <HelpScreenshot
+      src="./help-screenshots/trade-preview/trade-preview.png"
+      alt="How does my account change if I buy this? with one purchase entered and the portfolio impact, proposed purchase and sector shift results"
+      caption="An example purchase of a public fund. Privacy Mode hides the portfolio figures."
+    />
   </div>
 }
 

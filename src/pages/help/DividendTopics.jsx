@@ -1,4 +1,5 @@
 import DividendReliabilityGuide from '../../components/DividendReliabilityGuide'
+import { HelpScreenshot } from './shared'
 
 
 export function DividendsHelp() {
@@ -640,8 +641,44 @@ export function DistributionsHelp() {
       </ul>
       {shot('distributions-income-changes.png', 'Income Change Analyzer waterfall with DRIP reinvestments selected and ALFA expanded to show its purchases and rate changes', 'In this sample portfolio, reinvestments added $82.80 to estimated monthly income across three holdings. The expanded ticker shows how much each trade contributed.')}
 
+      <h3 style={h3}>Income Quality</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The first Income health tab asks how sound the income is, with each holding weighted by what it pays.
+      </p>
+      <ul style={ul}>
+        <li><strong>Cards</strong> — the income-weighted quality score and its band, annual income and how much of it could be scored, the income in Elevated or High risk holdings, and the income left unscored. The coloured bar below splits the income by band.</li>
+        <li><strong>Score</strong> — each holding counts in proportion to its estimated annual income; one-time payouts are left out. It blends three-year Dividend Reliability (45%), Distribution Health (30%: Covered 100, Watch 55, Uncovered 0), the NAV finding (15%: positive 100, warning 50, negative 0) and a DRIP opportunity score saved within the last 90 days (10%). Missing factors hand their weight to the ones available, but a holding needs Reliability or Health to be scored. A one-year over-distribution flag takes off 15 points unless the market explains it.</li>
+        <li><strong>Bands</strong> — Strong from 85, Monitor from 70, Elevated risk from 50 and High risk below 50. These are screening rules, not the chance of a cut. <strong>How the score works</strong> on the tab repeats them.</li>
+        <li><strong>Historical quality estimate</strong> — month-end scores for the History you choose, using today&apos;s holdings and income weights with the payout and health records of each month. They leave out the NAV, TR/Und and DRIP adjustments.</li>
+      </ul>
+      {shot('income-quality.png', 'Income Quality tab with the score, annual income, elevated and high risk income and unscored income cards, the band bar and twelve month-end historical estimates', 'Privacy Mode hides the amounts, scores and percentages here.')}
+
+      <h3 style={h3}>Sustainability Timeline</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        Month by month, did each fund&apos;s price hold up after its payouts? Each row is a holding with recurring income and each column a month of the History you choose.
+        Type in <strong>Find a ticker</strong> to narrow the rows.
+      </p>
+      <ul style={ul}>
+        <li><strong>Held</strong> — the price held up after the payouts. <strong>Watch</strong> — the price declined. <strong>Decline</strong> — a material shortfall against a reference that was rising or flat. <strong>Over</strong> — a decline beyond the payout margin. <strong>Market</strong> — the fund kept pace with a falling reference.</li>
+        <li>A lowercase rating comes from the recorded Distribution Health status when price data is missing for that month. A dash means no observation; <em>No payout</em> means the fund paid nothing that month.</li>
+        <li>Select a month for its details: the dates, the payout as a share of the opening price, the price change, the cash total return, the reference used, the published NAV change and the current one-year assessment.</li>
+      </ul>
+      {shot('sustainability-timeline.png', 'Distribution Sustainability Timeline with a History picker, a Find a ticker box and a grid of Held, Watch, Decline, Over and Market ratings by month for each holding', 'Ticker names and month labels are hidden by Privacy Mode.')}
+
+      <h3 style={h3}>Income at Risk</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        How much income would a cut scenario take away, and would what is left still cover your spending? Every holding sits in its Income Quality band, and the scenario cuts each band&apos;s income by a percentage.
+      </p>
+      <ul style={ul}>
+        <li><strong>Scenario</strong> — Mild, Moderate or Severe. Moderate, for example, cuts Strong income by 5%, Monitor by 10%, Elevated risk by 20%, High risk by 30% and Unscored by 10%; Mild and Severe use smaller and larger cuts. Edit any band&apos;s <strong>Cut %</strong> to try your own.</li>
+        <li><strong>Monthly spending (USD)</strong> — what the income has to cover. The cards show the annual income at risk, the income after the cuts, the monthly average after the cuts and any monthly shortfall against your spending.</li>
+        <li>The table lists each holding with its band, score, annual income, cut, income at risk and income after the cut. Edit a holding&apos;s cut to override its band; clear it to go back to the band&apos;s cut. Switching scenarios resets your edits, and <strong>Reset assumptions</strong> clears them all. Select a ticker for the breakdown of its score.</li>
+      </ul>
+      {shot('income-at-risk.png', 'Income at Risk tab with the scenario picker, monthly spending box, a cut percentage for each quality band, the income at risk, after cuts, monthly average and monthly shortfall cards, and the holdings table', 'Dollar amounts and percentages are shown; Privacy Mode hides the tickers.')}
+
       <h3 style={h3}>Forecast Accuracy</h3>
       <p>Compare the original Dividend Calendar forecast and the trailing-year monthly rate with the distributions recorded for the selected accounts.</p>
+      {shot('forecast-accuracy.png', 'Income Forecast Accuracy tab with the historical method, lookback and month controls, the accuracy and error range cards, the month table and the selected month broken down by ticker', 'Amounts and accuracy are shown; Privacy Mode hides the tickers.')}
       <ul style={ul}>
         <li>Open the Dashboard or Forecast Accuracy each month to save the first available forecast for next month. If this month has no forecast yet, the app also saves upcoming payments from tomorrow through month-end. Empty forecasts are skipped. The same save also freezes the trailing-year monthly rate (each holding’s annual estimate ÷ 12), so both income methods can be scored against the same receipts.</li>
         <li>Each combination of accounts has its own history. Changing aggregate membership changes the history shown. Models and the holdings filters do not apply.</li>
@@ -673,6 +710,7 @@ export function DistributionsHelp() {
         price or NAV. The cards at the top count the funds in each status and add up the yearly income they pay; <strong>Show</strong> narrows
         the table to option-income funds or CEFs.
       </p>
+      {shot('distribution-health.png', 'Distribution Health tab with the Uncovered, Watch, Covered and Not enough data cards, the All, Option income and CEFs filter, and the fund table with status, yield, payout change, coverage, CEF details, income and the reasons', 'Privacy Mode hides the tickers, amounts and percentages here.')}
       <ul style={ul}>
         <li><strong>Status</strong> — <em>Covered</em>: total return at least matched the payout. <em>Watch</em>: it covered most but not all of it, the payout was cut lately, or a CEF has negative UNII. <em>Uncovered</em>: it covered less than half, or the payout per share fell 20% or more on the year before. The reasons are listed in the <strong>Why</strong> column.</li>
         <li><strong>Yield</strong> — the last 12 months of distributions over today&apos;s price, and the payment schedule.</li>
@@ -856,6 +894,11 @@ export function DividendLedgerHelp() {
         paid leaves both where they were. Where <strong>Dividend History</strong> looks at long-run
         trends, this page is the day-by-day record.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/dividend-ledger/dividend-ledger.png"
+        alt="Daily, Weekly and Monthly Payments page with the paid today, week to date, month to date and year to date cards, today's payments, the month picker, the month summary, the per-account cards and the daily payments chart"
+        caption="Account names are replaced by Privacy Mode; the amounts are shown."
+      />
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>The four cards</h3>
       <p style={{ marginBottom: '0.75rem' }}>

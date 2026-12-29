@@ -510,6 +510,11 @@ export function ExportHelp() {
         a Transactions sheet so you can round-trip holdings and lot history from one file.
       </p>
 
+      <HelpScreenshot
+        src="./help-screenshots/export/export.png"
+        alt="Export Portfolio Data page with the export currency choice and the holdings, watchlist and holdings with transactions export buttons"
+      />
+
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>How to Export</h3>
       <ol style={{ paddingLeft: '1.5rem', lineHeight: '2' }}>
         <li>
@@ -861,6 +866,10 @@ export function CommandPaletteHelp() {
         <li><strong>Tickers</strong> — holdings and watchlist symbols. Choosing one opens the research sheet for that ticker over the page you are on, the same sheet as clicking a ticker on Holdings or the Dashboard: your position, NAV trend, distribution coverage and frequency, checklist score, closure risk and, for a closed-end fund, its discount, with links to the full research tools. Close it to carry on where you were.</li>
         <li><strong>Actions</strong> — refresh prices, open Import or Help, switch portfolio, or switch cost basis.</li>
       </ul>
+      <HelpScreenshot
+        src="./help-screenshots/command-palette/command-palette.png"
+        alt="Command palette opened with Ctrl+K and a search for income listing matching pages and help topics"
+      />
       <p style={{ marginBottom: '1rem' }}>
         Type any part of the name. Arrow keys move the highlight; Enter opens it; Esc closes the palette.
         Hiding a page in Menu Control only removes it from the navigation bar and Split View picker —

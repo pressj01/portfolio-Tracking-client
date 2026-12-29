@@ -1,3 +1,4 @@
+import { HelpScreenshot } from './shared'
 
 
 export function NavErosionHelp() {
@@ -414,6 +415,11 @@ export function IncomeGrowthHelp() {
         page is a working copy: if you edit shares, toggle DRIP, disable holdings, or add a custom ticker, the next
         run uses those on-screen assumptions until you reset them.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/income-growth/income-growth.png"
+        alt="Income Growth Simulator with the scenario controls, projection method and display options, and the projected income chart"
+        caption="Privacy Mode hides the tickers and amounts here."
+      />
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Controls</h3>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '0.75rem' }}>
