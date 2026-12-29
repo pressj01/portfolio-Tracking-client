@@ -193,6 +193,11 @@ export function DiversificationHelp() {
         their expected annual income instead of their value, because an income portfolio can hold 45 funds and still
         receive most of its income from eight of them.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/distributions/income-concentration.png"
+        alt="Income Concentration tab with the annual income, half your income, top holdings and largest shared strategy cards, the Group by buttons and the income share by holding"
+        caption="Privacy Mode hides the tickers and amounts here."
+      />
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9' }}>
         <li><strong>Summary cards</strong>: annual income, how many holdings pay half (and 80%) of it, what the top 10 pay, and the largest share of income that comes from one strategy.</li>
         <li><strong>Group by</strong> Holding, Issuer, Underlying index, Strategy, Sector, Covered-call exposure or Payment frequency. Click a row to see the holdings in it.</li>
@@ -219,6 +224,11 @@ export function FundDefinitionsHelp() {
         <strong>Diversification</strong> look-through. The <strong>How this works</strong>{' '}
         button under the page title opens a short version of this guide.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/fund-definitions/fund-definitions.png"
+        alt="Fund Definitions page with the Funds and Holdings sources tabs, the Needs definition, Partial coverage, Hand-defined and All filters, and the fund table with value, share of portfolio, type, status and coverage"
+        caption="The All filter. Privacy Mode hides the tickers and amounts."
+      />
 
       <h3>New positions are looked up first</h3>
       <p style={{ marginBottom: '1rem' }}>
@@ -1459,6 +1469,11 @@ export function MacroPulseHelp() {
         data - FRED (Federal Reserve Economic Data) and Yahoo Finance - and is refreshed at most once an hour. Everything on it is
         context: none of it votes in the Risk Consensus, and none of it is a recommendation to trade.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/macro-dashboard/macro-pulse.png"
+        alt="Macro Pulse tab of the Macro Regime Dashboard with the growth and inflation regime, asset trend cards and the market-priced cross-check"
+        caption="Public market and FRED data; nothing from your portfolio appears on this tab."
+      />
       <p style={{ marginBottom: '0.75rem' }}>
         <strong>FRED key:</strong> the regime panel, the jobless-claims and inflation inputs of the weekly cross-check, and the whole
         rates section need your FRED API key (Settings → FRED Economic Data). Without it the asset cards and the market-price

@@ -1,3 +1,4 @@
+import { HelpScreenshot } from './shared'
 import { fundVerdictBands } from '../../utils/gradingPreferences'
 
 export function StockBuyingChecklistHelp() {
@@ -11,6 +12,12 @@ export function StockBuyingChecklistHelp() {
         technicals use standard chart indicators. It is built for individual companies; use the ETF and CEF
         evaluators for funds.
       </p>
+
+      <HelpScreenshot
+        src="./help-screenshots/stock-buying-checklist/stock-checklist.png"
+        alt="Stock Checklist deep dive for Coca-Cola (KO) with the fundamental, technical and blended readings and the criteria cards"
+        caption="A deep dive on a public stock; no portfolio data is used."
+      />
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Two Modes</h3>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9' }}>

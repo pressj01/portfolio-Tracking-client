@@ -1,3 +1,4 @@
+import { HelpScreenshot } from './help/shared'
 import { Link } from 'react-router-dom'
 import './OrcaHelp.css'
 
@@ -107,6 +108,11 @@ export default function OrcaHelp() {
       <div className="orca-help-text">
         <p>Open <strong>Analysis → Macro Regime Dashboard → Orca</strong> to compare three credit-and-yield market rules and see how their historical warnings performed. On the tab, open <strong>How this works</strong> for the cards or <strong>How to read the backtest</strong> next to the historical scorecard. <Link to="/macro-dashboard">Open Macro Regime Dashboard</Link></p>
       </div>
+      <HelpScreenshot
+        src="./help-screenshots/macro-dashboard/orca.png"
+        alt="Orca tab of the Macro Regime Dashboard with the fixed market rule, Orca market rule and hedged HYG cards, the weekly regime history and the monthly PMI check"
+        caption="Public market and FRED data; nothing from your portfolio appears on this tab."
+      />
       <OrcaReadingsHelp />
       <OrcaBacktestHelp />
     </div>

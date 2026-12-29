@@ -138,6 +138,11 @@ export function TimeMachineHelp() {
     <p>Open Portfolio → Performance, choose the <strong>Time machine</strong> tab, and choose a date. The page rebuilds share counts from today by undoing later buys and sells, then prices those shares with the close on that date or the prior session. Later splits are reversed so the share count and price match that day. Allocation, cost basis, recorded distributions, a reconstructed income forecast and concentration are shown for the same date.</p>
     <p>Choose a second date to compare holdings value, income and holdings. Added, removed and resized positions are listed. Cash is shown only for today, because past cash balances are not stored as a daily history. Total-value change is omitted when either date has no cash figure.</p>
     <p>The income forecast uses the last payment recorded on or before the chosen date and the shares held on that payment’s ex-date. A saved calendar forecast is used only when it was captured on or before that date. Missing prices, imported share counts with no earlier trade, and incomplete cost lots are listed under Missing or reconstructed records.</p>
+    <HelpScreenshot
+      src="./help-screenshots/time-machine/time-machine.png"
+      alt="Time machine tab of Performance with the As of and Compare with dates, the selected date's holdings, cash, total, cost basis and income figures, the saved forecast and the income forecast from payments known on that date"
+      caption="Privacy Mode hides the tickers and amounts here."
+    />
   </div>
 }
 
@@ -1920,6 +1925,11 @@ export function TotalReturnHelp() {
         The <strong>Attribution</strong> tab of Performance explains why the whole account&apos;s value changed over the
         selected range, with the same Shared Performance Date Range as this tab. It shows a waterfall from the beginning value to the ending value, with one bar per reason.
       </p>
+      <HelpScreenshot
+        src="./help-screenshots/growth/attribution.png"
+        alt="Attribution tab with the beginning value, change, investment result and ending value cards, a waterfall from beginning to ending value, and the table of sources"
+        caption="Amounts are shown; Privacy Mode replaces the account name."
+      />
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '1rem' }}>
         <li><strong>Measured sources</strong>: deposits, withdrawals and taxes withheld from imported broker activity; distributions actually received from the dividend ledger (estimates left out); interest earned; realized option profits from the option trade tracker; and fees and charges.</li>
         <li><strong>Market appreciation</strong> is what remains, so the bars always add up to the ending value. It is mostly the price change of your holdings, and also carries anything without its own line, such as gains on stocks you sold or the change in value of option positions still open.</li>
@@ -1927,6 +1937,23 @@ export function TotalReturnHelp() {
         <li>It always covers the whole account, so the Categories filter does not apply. It needs recorded daily account values and the accounts&apos; imported broker history; when that history starts later than the range, the card says the range was shortened and shows the dates it used.</li>
         <li>Unclassified activities make it provisional. Classify them with Review Unclassified Activities on the Opportunity cost tab.</li>
       </ul>
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Opportunity Cost</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The <strong>Opportunity cost</strong> tab of Performance asks how the same deposits and withdrawals would have done in a single
+        fund or a simple blend, over the same Shared Performance Date Range. Like Attribution, it always covers the whole account.
+      </p>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '1rem' }}>
+        <li>Enter US-listed tickers with a weight for each, or use <strong>Equal weights</strong>; with two funds the slider sets the split. Tick <strong>Reinvest benchmark payouts</strong> to reinvest their distributions at the close, or leave it off to hold them as cash without interest.</li>
+        <li><strong>Compare alternatives</strong> lists the account, each fund on its own and the blend, with time-weighted total return, distributions, maximum drawdown, ending value and how far each is above or below the account. A fund weighted 0% is compared on its own but left out of the blend.</li>
+        <li>It uses the stretch where account values and broker activity overlap. Deposits buy at the chosen weights; withdrawals use cash first, then sell shares proportionally at the next close. No rebalancing, fees or taxes are simulated.</li>
+        <li>Activity the app could not classify is left out and the result is marked provisional. <strong>Review Unclassified Activities</strong> lets you classify it.</li>
+        <li>Save a set of funds and weights by name to reuse it with any portfolio and date range on this computer.</li>
+      </ul>
+      <HelpScreenshot
+        src="./help-screenshots/growth/opportunity-cost.png"
+        alt="Opportunity cost tab comparing the account with SPY, SCHD and a 50/50 blend of the two: total return, distributions, max drawdown, ending value and above or below the account"
+        caption="An example blend of two public funds. Privacy Mode hides the account's figures."
+      />
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Summary Strip</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A row of metric cards shows transaction-aware figures for the selected Shared Performance Date Range.
