@@ -186,10 +186,10 @@ export function DiversificationHelp() {
           defining them on <strong>Fund Definitions</strong> feeds this tab too.</li>
       </ul>
 
-      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Income tab (Income Concentration)</h3>
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Income Concentration (on Income health)</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        Where the portfolio&apos;s income actually comes from. Under Analysis → Portfolio Diagnostics, open
-        <strong> Income Concentration</strong>, or choose the <strong>Income</strong> tab here. Holdings are weighted by
+        Where the portfolio&apos;s income actually comes from. Open Portfolio → <strong>Income health</strong> and choose the
+        <strong> Income Concentration</strong> tab; it used to be the Income tab of Diversification. Holdings are weighted by
         their expected annual income instead of their value, because an income portfolio can hold 45 funds and still
         receive most of its income from eight of them.
       </p>

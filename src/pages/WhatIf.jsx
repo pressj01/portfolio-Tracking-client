@@ -65,7 +65,7 @@ function Comparison({ book, snapshot, plan, shock, extra, focus, evidence }) {
         <td>{before[key] == null || after[key] == null ? '—' : show(after[key] - before[key], unit, true)}</td></tr>)}</tbody>
     </table></div>
     {!evidence ? <p role="status">Checking income quality and payout history…</p> :
-      <p>{evidence.partial && 'Some sources were unavailable. '}<Link to="/distributions?tab=quality">Income Quality</Link> uses available evidence only.
+      <p>{evidence.partial && 'Some sources were unavailable. '}<Link to="/income-health?tab=quality">Income Quality</Link> uses available evidence only.
         New funds rely on payment history. Compare coverage alongside the score. High risk means below 50.</p>}
     <h3>Proposed changes</h3>
     <div className="holdings-table-wrap"><table className="holdings-table">
@@ -271,7 +271,7 @@ function SandboxHelp() {
           <li><strong>Account value</strong> stays the same: trades swap holdings for cash at current prices, with no fees or taxes.</li>
           <li><strong>Annual income</strong> and <strong>Monthly average</strong> are the expected distributions. <strong>Monthly cash after reinvestment</strong> is what you would receive in cash once reinvested distributions are taken out.</li>
           <li><strong>Yield including cash</strong> is annual income divided by the whole account value, cash included.</li>
-          <li><strong>Income quality / 100</strong> is the <Link to="/distributions?tab=quality">Income Quality</Link> score, weighted by each fund&apos;s income. Funds score Strong at 85 or more, Monitor at 70, Elevated risk at 50, and High risk below 50. <strong>High-risk annual income</strong> is the income from funds scoring below 50.</li>
+          <li><strong>Income quality / 100</strong> is the <Link to="/income-health?tab=quality">Income Quality</Link> score, weighted by each fund&apos;s income. Funds score Strong at 85 or more, Monitor at 70, Elevated risk at 50, and High risk below 50. <strong>High-risk annual income</strong> is the income from funds scoring below 50.</li>
           <li><strong>Income scored</strong> is the share of income with enough evidence to score; the rest is <strong>Unscored annual income</strong>. A new fund with a short payment history may be unscored, so compare coverage alongside the score.</li>
           <li><strong>Largest position</strong> and the stressed category&apos;s <strong>exposure</strong> show concentration. <strong>Stress loss</strong> and <strong>Stress return</strong> apply your stress assumptions to the account.</li>
           <li><strong>Proposed changes</strong> lists each trade with its price, shares after, reinvestment rate and where its yield came from.</li>

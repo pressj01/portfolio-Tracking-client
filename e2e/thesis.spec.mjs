@@ -14,7 +14,7 @@ test('income dependency uses annual income shares and links to concentration', a
   await expect(card(5)).toContainText('41.67%', { timeout: 45000 })
   await expect(card(10)).toContainText('83.33%')
   await card(5).getByRole('link').click()
-  await expect(page).toHaveURL(/diversification\/income/)
+  await expect(page).toHaveURL(/income-health\?tab=concentration/)
 })
 
 test('monitor a purchase, follow its alert and resolve it', async ({ page, request }) => {

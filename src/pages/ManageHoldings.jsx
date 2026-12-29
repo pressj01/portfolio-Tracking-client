@@ -2796,7 +2796,7 @@ export default function ManageHoldings() {
     const query = window.location.hash.split('?')[1]
     if (!query) return null
     return new URLSearchParams(query).get('return') === 'total-return'
-      ? '/total-return'
+      ? '/performance?tab=total-return'
       : null
   })
 

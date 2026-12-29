@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useCurrency } from '../context/CurrencyContext'
 import ThemedPlot from '../components/ThemedPlot'
@@ -11,21 +11,31 @@ import IncomeQuality from './IncomeQuality'
 import ForecastAccuracy from './ForecastAccuracy'
 import DistributionHealth from './DistributionHealth'
 import DividendReliability from './DividendReliability'
+import IncomeConcentrationPanel from '../components/IncomeConcentrationPanel'
 import DistributionSortHeader from '../components/DistributionSortHeader'
 import BuilderModelSelect from '../components/BuilderModelSelect'
 import useTableSort from '../utils/useTableSort'
 import { payoutYieldSeries } from '../utils/distributionYieldChart'
 import { excludeFromHistory, excludeHoldings, exclusionCandidates, exclusionStorageKey, readExcluded, saveExcluded, soldTickers as findSoldTickers, toggleExcluded } from '../utils/distributionExclusions'
 import { formatMoney, formatMoneyDelta } from '../utils/money'
+import { INCOME_HEALTH_TABS, incomeHealthRedirect } from '../utils/incomeHealthTabs'
 import './Distributions.css'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const TABS = [
-  ['monthly', 'Monthly Income'], ['forecast-accuracy', 'Forecast Accuracy'], ['reliability', 'Dividend Reliability'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'],
-  ['income-changes', 'Income Change Analyzer'], ['quality', 'Income Quality'], ['health', 'Distribution Health'], ['portfolio', 'Portfolio Income'],
-  ['floor', 'Income Floor'], ['drip', 'DRIP Ledger'],
+// The Distributions page keeps the payment records. The questions about how
+// safe that income is live on the Income health page, which is this same
+// component with the other tab set, so both share one data loader.
+const RECORD_TABS = [
+  ['monthly', 'Monthly Income'], ['analyzer', 'Distribution Analyzer'], ['changes', 'Distribution Changes'],
+  ['income-changes', 'Income Change Analyzer'], ['portfolio', 'Portfolio Income'], ['floor', 'Income Floor'], ['drip', 'DRIP Ledger'],
 ]
-const TAB_IDS = new Set(TABS.map(([id]) => id))
+const HEALTH_TABS = INCOME_HEALTH_TABS.map(({ id, label, title }) => [id, label, title])
+const HUBS = {
+  records: { tabs: RECORD_TABS, path: '/distributions' },
+  health: { tabs: HEALTH_TABS, path: '/income-health' },
+}
+// Each of these renders one section of IncomeQuality.
+const QUALITY_VIEWS = { quality: 'score', sustainability: 'timeline', 'at-risk': 'risk' }
 // Tabs that leave out the tickers switched off in the exclusion picker.
 const EXCLUSION_TABS = new Set(['monthly', 'analyzer', 'portfolio', 'floor'])
 const DASH = '—'
@@ -455,17 +465,30 @@ function PortfolioIncome({ holdings, history, market, loading, model }) {
     </div>}
     <p className="dist-note">{model
       ? <>Each year is the model&apos;s current share counts times what each fund paid that year; a fund pays nothing in the years before it started trading. These are distributions only, not total return. See <Link to="/portfolio-builder">Portfolio Builder</Link> for the model&apos;s returns and grade.</>
-      : <>Lifetime figures cover available payment and realized sale records for the entire selected portfolio, including sold holdings; they are not total return on current positions. See <Link to="/growth">Growth</Link> for transaction-aware portfolio returns.</>}</p>
+      : <>Lifetime figures cover available payment and realized sale records for the entire selected portfolio, including sold holdings; they are not total return on current positions. See <Link to="/performance">Performance</Link> for transaction-aware portfolio returns.</>}</p>
   </>
 }
 
-export default function Distributions() {
+export default function Distributions({ hub = 'records', pane }) {
   const pf = useProfileFetch()
   useCurrency() // Reformat the tables and cards when display currency changes.
   const { currentProfileName, profileQueryString } = useProfile()
-  // ?tab=health (any tab id) in the address opens that tab, so other pages can link to one.
-  const [searchParams] = useSearchParams()
-  const [tab, setTab] = useState(() => (TAB_IDS.has(searchParams.get('tab')) ? searchParams.get('tab') : 'monthly'))
+  const { tabs: TABS, path: hubPath } = HUBS[hub] || HUBS.records
+  const [routeParams, setSearchParams] = useSearchParams()
+  const searchParams = pane ? new URLSearchParams(pane.search) : routeParams
+  const requested = searchParams.get('tab')
+  const tab = TABS.some(([id]) => id === requested) ? requested : TABS[0][0]
+  const redirect = hub === 'records' && !pane ? incomeHealthRedirect(requested, searchParams.get('ticker')) : null
+  const setTab = id => {
+    if (pane) {
+      pane.navigate(hubPath + '?tab=' + id)
+      return
+    }
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', id)
+    next.delete('ticker')
+    setSearchParams(next, { replace: true })
+  }
   const [year, setYear] = useState(null)
   const [incomeRange, setIncomeRange] = useState({ period: '90d' })
   const [includeEstimates, setIncludeEstimates] = useState(true)
@@ -512,11 +535,15 @@ export default function Distributions() {
 
   const models = modelsState?.key === profileQueryString ? modelsState.list : null
   const forecasting = tab === 'forecast-accuracy'
-  const quality = tab === 'quality'
-  const activeModel = !quality && !forecasting && useModel && models?.length ? models.find(m => m.id === modelId) || models[0] : null
+  const concentration = tab === 'concentration'
+  // Tabs that load their own data and skip this page's loader.
+  const standalone = forecasting || concentration
+  const qualityView = QUALITY_VIEWS[tab]
+  const quality = Boolean(qualityView)
+  const activeModel = !quality && !standalone && useModel && models?.length ? models.find(m => m.id === modelId) || models[0] : null
   const builderId = activeModel?.id ?? null
   // Wait for the model list before loading, so a remembered model does not first load the portfolio.
-  const sourceReady = !forecasting && (quality || !useModel || models != null)
+  const sourceReady = !redirect && !standalone && (quality || !useModel || models != null)
   const snapshotKey = `${profileQueryString}:${refresh}:${builderId ? `model:${builderId}` : 'own'}`
   const historyKey = `${snapshotKey}:${year || 'current'}`
   const exclusionKey = exclusionStorageKey(profileQueryString, builderId)
@@ -635,23 +662,31 @@ export default function Distributions() {
   // Funds added to compare stay on the Analyzer even if excluded as holdings.
   const analyzerSymbols = symbols.filter(t => !excludedSet.has(String(t).toUpperCase()) || custom.includes(t))
 
+  if (redirect) return <Navigate to={redirect} replace />
+  const question = TABS.find(([id]) => id === tab)?.[2]
+
   return <div className="page dashboard distributions-page">
-    <header className="dist-page-header"><div><h1>Distributions</h1><p className="dist-note">Track payment history, compare payout yields and understand where portfolio income comes from. <strong>{sourceName}</strong>{activeModel ? ` (Portfolio Builder model saved in ${activeModel.account_name || currentProfileName})` : ''}{data ? ` · through ${data.as_of}` : ''}</p></div>
-      <button type="button" className="btn" onClick={() => setRefresh(v => v + 1)} disabled={!forecasting && loading}>Refresh data</button></header>
-    {!quality && !forecasting && <SourcePicker portfolioName={currentProfileName} models={models} useModel={useModel} setUseModel={setUseModel} activeModel={activeModel} setModelId={setModelId} />}
+    {hub === 'health'
+      ? <header className="dist-page-header"><div><h1>Income health</h1><p className="dist-note">Is the income safe, where does it come from, and how well have the estimates held up? <strong>{sourceName}</strong>{activeModel ? ` (Portfolio Builder model saved in ${activeModel.account_name || currentProfileName})` : ''}{data && !standalone ? ` · through ${data.as_of}` : ''}. Payment records are on <Link to="/distributions">Distributions</Link>.</p></div>
+        {!concentration && <button type="button" className="btn" onClick={() => setRefresh(v => v + 1)} disabled={!standalone && loading}>Refresh data</button>}</header>
+      : <header className="dist-page-header"><div><h1>Distributions</h1><p className="dist-note">Track payment history, compare payout yields and understand where portfolio income comes from. <strong>{sourceName}</strong>{activeModel ? ` (Portfolio Builder model saved in ${activeModel.account_name || currentProfileName})` : ''}{data ? ` · through ${data.as_of}` : ''}. Whether that income is safe is on <Link to="/income-health">Income health</Link>.</p></div>
+        <button type="button" className="btn" onClick={() => setRefresh(v => v + 1)} disabled={loading}>Refresh data</button></header>}
+    {!quality && !standalone && <SourcePicker portfolioName={currentProfileName} models={models} useModel={useModel} setUseModel={setUseModel} activeModel={activeModel} setModelId={setModelId} />}
     {model && <ModelBanner model={model} />}
-    <div className="tabs dist-tabs" aria-label="Distribution views">{TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}</div>
+    <div className="tabs dist-tabs" aria-label={hub === 'health' ? 'Income health views' : 'Distribution views'}>{TABS.map(([id, label, title]) => <button key={id} type="button" title={title} aria-pressed={tab === id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}</div>
+    {question && <p className="dist-note">{question}</p>}
     {forecasting && <ForecastAccuracy key={profileQueryString} refreshKey={refresh} />}
-    {!forecasting && error && <div className="alert alert-error" role="alert">{error}</div>}
-    {!forecasting && loading && <div className="dist-loading" role="status"><span className="spinner" /> {activeModel ? `Modeling ${activeModel.name}'s distributions from each fund's history…` : 'Loading portfolio distributions…'}</div>}
-    {!forecasting && !loading && !error && data && <>
+    {concentration && <IncomeConcentrationPanel key={profileQueryString} />}
+    {!standalone && error && <div className="alert alert-error" role="alert">{error}</div>}
+    {!standalone && loading && <div className="dist-loading" role="status"><span className="spinner" /> {activeModel ? `Modeling ${activeModel.name}'s distributions from each fund's history…` : 'Loading portfolio distributions…'}</div>}
+    {!standalone && !loading && !error && data && <>
       {exclusionsApply && <ExclusionPicker candidates={exclusionCandidates(data, holdings, excluded, { allHoldings }).filter(t => !hideSold || !soldTickers.has(t) || excluded.includes(t))} excluded={excluded} setExcluded={setExcluded} unadjusted={Boolean(shownData?.aggregatesUnadjusted)} scope={model ? 'this model' : 'this portfolio'}
         showSold={showSold} setShowSold={model ? null : setShowSold} soldTickers={soldTickers} soldThisYear={soldThisYear} year={data.year} />}
       {tab === 'monthly' && <MonthlyIncome history={shownData} holdings={shownHoldings} year={year} setYear={setYear} includeEstimates={includeEstimates} setIncludeEstimates={setIncludeEstimates} query={monthlyQuery} setQuery={setMonthlyQuery} model={model} />}
       {tab === 'changes' && <DistributionChanges rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={holdings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
       {tab === 'income-changes' && <IncomeChangeAnalyzer key={snapshotKey} today={data.as_of} model={model} range={incomeRange} setRange={setIncomeRange} />}
       {tab === 'analyzer' && <Analyzer rows={marketRowsFor(analyzerSymbols)} loading={loadingMarket} holdings={shownIncomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
-      {quality && <IncomeQuality key={snapshotKey} holdings={holdings} asOf={data.as_of}
+      {quality && <IncomeQuality key={snapshotKey} view={qualityView} holdings={holdings} asOf={data.as_of}
         marketRows={marketRows} loading={loadingMarket} focus={searchParams.get('ticker')} />}
       {tab === 'health' && <DistributionHealth refreshKey={refresh} model={model} />}
       {reliability && <DividendReliability key={snapshotKey} model={model} asOf={data.as_of}

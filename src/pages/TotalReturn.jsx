@@ -1,5 +1,3 @@
-import OpportunityCost from './OpportunityCost'
-import PerformanceAttribution from './PerformanceAttribution'
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
@@ -99,7 +97,7 @@ function MetricCard({ label, value, range, className, children, title }) {
   )
 }
 
-export default function TotalReturn() {
+export default function TotalReturn({ embedded = false }) {
   const navigate = useNavigate()
   const pf = useProfileFetch()
   const periodUnavailable = usePerformancePeriodAvailability()
@@ -1061,7 +1059,7 @@ export default function TotalReturn() {
 
   return (
     <div className="page dashboard tr-page">
-      <h1 style={{ marginBottom: '0.5rem' }}>Total Return Dashboard</h1>
+      {!embedded && <h1 style={{ marginBottom: '0.5rem' }}>Total Return Dashboard</h1>}
 
       {/* Page-wide filters */}
       <div className="growth-filters" style={{ marginBottom: '1rem' }}>
@@ -1276,22 +1274,14 @@ export default function TotalReturn() {
         </div>
         <p className="tracker-help-footer">
           The Categories filter and the Shared Performance Date Range both apply to every card, chart,
-          and table except Performance Attribution and Opportunity Cost, which require the whole account.
+          and table here. Attribution and Opportunity Cost, on their own Performance tabs, follow the same
+          date range but always use the whole account.
         </p>
       </details>
 
       {/* Reported once for the whole page: every data source below stands down
           on the same condition, so per-source alerts would just repeat it. */}
       {rangeError && <div className="alert alert-error">{rangeError}</div>}
-
-      {/* Its own key: two siblings sharing Opportunity Cost's key made React
-          duplicate the cards when the range changed. */}
-      {!rangeError && <PerformanceAttribution key={JSON.stringify(['attribution', profileQueryString, dashboardPeriod, customStart, customEnd])}
-        period={dashboardPeriod} start={customStart} end={customEnd} lifetime={lifetimeView} />}
-
-      {!rangeError && <OpportunityCost key={JSON.stringify([profileQueryString, dashboardPeriod, customStart, customEnd])}
-        period={dashboardPeriod} start={customStart} end={customEnd} lifetime={lifetimeView}
-        filtered={Boolean(categories.length || subcategories.length)} />}
 
       {/* Summary cards */}
       {summaryLoading && !lifetimeView && <div style={{ textAlign: 'center', padding: '2rem' }}><span className="spinner" /></div>}

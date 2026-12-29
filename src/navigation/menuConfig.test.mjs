@@ -76,7 +76,7 @@ test('hiding every page in a dropdown removes the dropdown', () => {
 
 test('menuIdForPath maps routes, query strings, and CEF detail pages', () => {
   assert.equal(menuIdForPath('/'), 'dashboard')
-  assert.equal(menuIdForPath('/growth?tab=lots'), 'growth')
+  assert.equal(menuIdForPath('/performance?tab=lots'), 'growth')
   assert.equal(menuIdForPath('/closed-cef-info/AGD'), 'closed-cef-information')
   assert.equal(menuIdForPath('/div-calendar'), 'dividend-calendar')
   assert.equal(menuIdForPath('/distributions'), 'distributions')
@@ -126,4 +126,20 @@ test('Markets menu holds Your Financial News, Market Snapshot, Macro History and
   assert.deepEqual(group.pages.map(page => page.path), ['/financial-news', '/market-snapshot', '/macro-history', '/commodities'])
   const analysis = visibleNavigation({}, []).find(item => item.id === 'analysis')
   assert.equal(analysis.groups.flatMap(g => g.items).some(item => item.id === 'market-snapshot'), false)
+})
+
+test('Portfolio has one Performance hub and one Income health hub instead of separate pages', () => {
+  const portfolio = visibleNavigation({}, []).find(item => item.id === 'portfolio')
+  const ids = portfolio.items.map(item => item.id)
+  for (const gone of ['time-machine', 'total-return', 'gains-losses']) assert.equal(ids.includes(gone), false, gone)
+  const performance = portfolio.items.find(item => item.path === '/performance')
+  assert.equal(performance.label, 'Performance')
+  assert.deepEqual(performance.tabs.map(tab => tab.id), ['dollars', 'vs-market', 'total-return', 'attribution', 'opportunity-cost', 'lots', 'time-machine'])
+  const income = portfolio.items.find(item => item.id === 'income-health')
+  assert.equal(income.path, '/income-health')
+  assert.equal(income.tabs.length, 7)
+  assert.equal(menuIdForPath('/performance?tab=lots'), 'growth')
+  assert.equal(menuIdForPath('/income-health?tab=health'), 'income-health')
+  const analysis = visibleNavigation({}, []).find(item => item.id === 'analysis')
+  assert.equal(analysis.groups.flatMap(g => g.items).some(item => item.id === 'income-concentration'), false)
 })

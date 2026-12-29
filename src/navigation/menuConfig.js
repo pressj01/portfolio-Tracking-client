@@ -1,3 +1,6 @@
+import { INCOME_HEALTH_TABS } from '../utils/incomeHealthTabs.js'
+import { PERFORMANCE_TABS } from '../utils/performanceWorkspace.js'
+
 const link = (id, label, path, options = {}) => ({
   id,
   kind: 'link',
@@ -40,26 +43,32 @@ export const NAVIGATION_ITEMS = [
     link('split-view', 'Split View', '/split-screen', { title: 'Show two pages side by side. Each pane can use a different account; they still share one date range' }),
     link('holdings', 'Holdings', '/holdings'),
     link('monthly-report', 'Monthly Portfolio Report', '/monthly-report'),
-    link('time-machine', 'Portfolio Time Machine', '/time-machine', { title: 'Holdings, value, income and risk as of a chosen date, with a comparison against a second date' }),
     link('ask-portfolio', 'Ask Your Portfolio', '/ask-portfolio', { title: 'Plain-English questions about the selected portfolio, answered by Claude, ChatGPT or Grok with your own API key' }),
     link('decision-journal', 'Investment Decision Journal', '/decision-journal'),
     link('categories', 'Categories', '/categories'),
     link('holding-targets', 'Holding Targets', '/holding-targets'),
-    link('growth', 'Growth', '/growth'),
+    // Keeps the id of the Growth page it grew out of, so a saved menu order or
+    // hidden list still applies to it.
+    link('growth', 'Performance', '/performance', {
+      title: 'Growth in dollars and against the market, total return, attribution, opportunity cost, gains & losses and the Time Machine',
+      tabs: PERFORMANCE_TABS,
+    }),
     link('retirement-readiness', 'Retirement Readiness', '/retirement-readiness'),
     link('cash-flow', 'Cash Flow & Sustainability', '/cash-flow'),
     link('cash-flow-calendar', 'Cash Flow Calendar', '/cash-flow-calendar'),
     link('income-stress', 'Income Stress Test & Cash Runway', '/income-stress'),
     link('dividends', 'Dividends', '/dividends'),
-    link('distributions', 'Distributions', '/distributions'),
+    link('distributions', 'Distributions', '/distributions', { title: 'Payment records: monthly income, payout changes, portfolio income, income floor and DRIP ledger' }),
+    link('income-health', 'Income health', '/income-health', {
+      title: 'Is the income safe? Quality, sustainability, income at risk, concentration, distribution health, reliability and forecast accuracy',
+      tabs: INCOME_HEALTH_TABS,
+    }),
     link('dividend-ledger', 'Daily, Weekly & Monthly Payments', '/dividend-ledger'),
     link('dividend-calendar', 'Dividend Calendar', '/div-calendar'),
     link('earnings-calendar', 'Earnings Calendar', '/earnings-calendar'),
     link('dividend-compare', 'Dividend Compare', '/div-compare'),
     link('dividend-history', 'Dividend History', '/dividend-history'),
     link('reinvestment-impact', 'Reinvestment Impact', '/reinvestment-impact'),
-    link('total-return', 'Total Return', '/total-return'),
-    link('gains-losses', 'Gains & Losses', '/gains-losses'),
     link('safe-withdrawal', 'Safe Withdrawal', '/safe-withdrawal'),
     link('dividend-calculator', 'Dividend Calculator', '/dividend-calculator'),
     link('watchlist', 'Watchlist', '/watchlist'),
@@ -110,7 +119,6 @@ export const NAVIGATION_ITEMS = [
         link('portfolio-analytics', 'Portfolio Analytics', '/analytics'),
         link('diversification', 'Diversification', '/diversification', { end: true }),
         link('sector-exposure', 'Sector Exposure', '/diversification/sectors'),
-        link('income-concentration', 'Income Concentration', '/diversification/income'),
         link('fund-definitions', 'Fund Definitions', '/fund-definitions'),
         link('correlation-matrix', 'Correlation Matrix', '/correlation'),
         link('consolidation-analysis', 'Consolidation Analysis', '/consolidation'),
@@ -254,6 +262,7 @@ function indexNavigation() {
       path: item.path,
       menuLabel,
       title: item.title || '',
+      tabs: item.tabs || [],
     })
     MENU_ID_BY_PATH.set(item.path, item.id)
     if (!PROTECTED_MENU_IDS.has(item.id)) hideable.push(item.id)
@@ -380,6 +389,7 @@ export const MENU_PRESETS = [
       'dividend-ledger',
       'dividends',
       'distributions',
+      'income-health',
       'earnings-calendar',
       'reinvestment-impact',
       'income-simulator',

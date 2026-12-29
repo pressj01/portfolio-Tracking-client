@@ -17,11 +17,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useMenuOrder } from '../context/MenuOrderContext'
 import { ProfileScope, useProfile } from '../context/ProfileContext'
 import { splitViewNavigationGroups } from '../navigation/menuConfig'
-import { isKnownPagePath, pageElement, pageLabel, pathnameOf } from '../pageCatalog'
+import { canonicalPagePath, isKnownPagePath, pageElement, pageLabel, pathnameOf } from '../pageCatalog'
 
 const SPLIT_STATE_KEY = 'portfolio_split_view_v1'
 const DEFAULT_LEFT = '/'
-const DEFAULT_RIGHT = '/total-return'
+const DEFAULT_RIGHT = '/performance'
 // Below this the pane is too narrow to read a table in, and dragging past it
 // reads as "close this side" rather than a size anyone wanted.
 const MIN_PANE_FRACTION = 0.15
@@ -47,8 +47,9 @@ const readSplitState = () => {
     return {
       // A stored path outlives a rename, and an unmatched path renders an empty
       // pane that looks like a page still loading.
-      left: isKnownPagePath(saved.left) ? saved.left : fallback.left,
-      right: isKnownPagePath(saved.right) ? saved.right : fallback.right,
+      // A page that became a hub tab (/total-return) opens as its hub.
+      left: isKnownPagePath(saved.left) ? canonicalPagePath(saved.left) : fallback.left,
+      right: isKnownPagePath(saved.right) ? canonicalPagePath(saved.right) : fallback.right,
       leftProfile: typeof saved.leftProfile === 'string' ? saved.leftProfile : null,
       rightProfile: typeof saved.rightProfile === 'string' ? saved.rightProfile : null,
       orientation: saved.orientation === 'horizontal' ? 'horizontal' : 'vertical',
@@ -254,7 +255,7 @@ export default function SplitScreen() {
               selection={state.leftProfile}
               onSelectionChange={(profile) => setPaneProfile('left', profile)}
             >
-              {pageElement(state.left) || <PaneFallback />}
+              {pageElement(state.left, path => setPane('left', path)) || <PaneFallback />}
             </ProfileScope>
           </div>
         </section>
@@ -279,7 +280,7 @@ export default function SplitScreen() {
               selection={state.rightProfile}
               onSelectionChange={(profile) => setPaneProfile('right', profile)}
             >
-              {pageElement(state.right) || <PaneFallback />}
+              {pageElement(state.right, path => setPane('right', path)) || <PaneFallback />}
             </ProfileScope>
           </div>
         </section>

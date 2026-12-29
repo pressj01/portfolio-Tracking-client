@@ -2,7 +2,7 @@ export const sections = {
   value: ['Portfolio value', '/holdings'],
   income: ['Est. annual income', '/distributions?tab=income-changes'],
   payouts: ['Payout announcements', '/div-calendar'],
-  health: ['Distribution health', '/distributions?tab=health'],
+  health: ['Distribution health', '/income-health?tab=health'],
   limits: ['Allocation limits', '/action-center'],
   options: ['Option expirations', '/option-trades'],
 }

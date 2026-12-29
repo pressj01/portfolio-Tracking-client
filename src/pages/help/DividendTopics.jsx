@@ -540,18 +540,26 @@ export function DistributionsHelp() {
     <div>
       <h2>Distributions</h2>
       <p style={{ marginBottom: '1rem' }}>
-        The Distributions page (Portfolio → Distributions) tracks what your holdings paid, how their payouts have changed, and
-        whether that income covers your spending. The ten tabs are <strong>Monthly Income</strong>, <strong>Forecast Accuracy</strong>, <strong>Dividend Reliability</strong>,
-        <strong> Distribution Analyzer</strong>, <strong>Distribution Changes</strong>, <strong>Income Change Analyzer</strong>, <strong>Distribution Health</strong>, <strong>Portfolio Income</strong>,
+        The Distributions page (Portfolio → Distributions) keeps the payment records: what your holdings paid, how their payouts have changed, and
+        whether that income covers your spending. Its seven tabs are <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>,
+        <strong> Distribution Changes</strong>, <strong>Income Change Analyzer</strong>, <strong>Portfolio Income</strong>,
         <strong> Income Floor</strong> and <strong>DRIP Ledger</strong>. Tabs use the portfolio selected in the navbar.
-        Most can also test a Portfolio Builder model. <strong>Refresh data</strong> at
+      </p>
+      <p style={{ marginBottom: '1rem' }}>
+        Whether that income is safe is on <strong>Income health</strong> (Portfolio → Income health), one page whose tabs each answer one
+        question: <strong>Income Quality</strong>, <strong>Sustainability Timeline</strong>, <strong>Income at Risk</strong>,
+        <strong> Income Concentration</strong>, <strong>Distribution Health</strong>, <strong>Dividend Reliability</strong> and
+        <strong> Forecast Accuracy</strong>. These used to be tabs of Distributions (and Diversification, for Income Concentration);
+        old links open the matching Income health tab. They are described below under their own headings.
+        Most Distributions tabs, and Distribution Health and Dividend Reliability, can also test a Portfolio Builder model.
+        On both pages <strong>Refresh data</strong> at
         the top right reloads the page&apos;s data.
       </p>
 
       <h3 style={h3}>Choosing which holdings count</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A bar at the top of <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>, <strong>Portfolio Income</strong> and
-        <strong> Income Floor</strong> sets which holdings those four tabs count. Forecast Accuracy, Distribution Changes, Income Change Analyzer, Distribution Health and the DRIP Ledger don&apos;t have it
+        <strong> Income Floor</strong> sets which holdings those four tabs count. Distribution Changes, Income Change Analyzer, the DRIP Ledger and the Income health tabs don&apos;t have it
         and aren&apos;t affected by it.
       </p>
       <ul style={ul}>

@@ -135,7 +135,7 @@ function Changes({ changes }) {
   </section>
 }
 
-export default function TimeMachine() {
+export default function TimeMachine({ embedded = false }) {
   const pf = useProfileFetch()
   const { profileId, aggregateId, isAggregate } = useProfile()
   const scope = isAggregate ? 'group-' + aggregateId : 'account-' + profileId
@@ -160,7 +160,7 @@ export default function TimeMachine() {
   }, [pf, scope, asOf, compare])
 
   return <div className="page time-machine">
-    <h1>Portfolio Time Machine</h1>
+    {!embedded && <h1>Portfolio Time Machine</h1>}
     <p>Rebuild holdings, value, allocation, income, cost basis and concentration as of a chosen date. Compare a second date to see what changed. Forecasts use only payments and saved calendars that existed then.</p>
     <div className="tm-toolbar">
       <label>As of <input aria-label="As of date" type="date" max={today} value={asOf}
