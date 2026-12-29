@@ -31,6 +31,18 @@ test('rankings include receipts, exclude missing prices and keep independently k
   assert.match(priorities({ current, previous: current }, result)[0], /reduction at C/)
 })
 
+test('payout changes omit rate moves whose monthly impact rounds to zero', () => {
+  const result = changes([
+    { ticker: 'SEPI', price_gain: 1, status: 'ok', start_income: 10, end_income: 10,
+      events: [
+        { kind: 'cuts', date: '2026-11-27', before: 0.200011, after: 0.2, impact: -0.00285 },
+        { kind: 'cuts', date: '2026-11-12', before: 2, after: 1, impact: -10 },
+      ] },
+  ], {})
+  assert.equal(result.payouts.length, 1)
+  assert.equal(result.payouts[0].impact, -10)
+})
+
 test('the payout table total adds every row exactly', () => {
   assert.equal(payoutImpactTotal([{ impact: -100.11 }, { impact: -81.47 }, { impact: 66.12 }, { impact: 0.1 }, { impact: 0.2 }]), -115.16)
   assert.equal(payoutImpactTotal([]), 0)

@@ -11,6 +11,15 @@
 }
 .health-page .health-heading { justify-content: space-between; }
 .health-heading > div, .health-page p, .health-page small { color: var(--text-muted); }
+.health-heading .diagnostics-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.diagnostics-actions select {
+  padding: .4rem .55rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-inset);
+  color: var(--text);
+  font: inherit;
+}
 .health-page h1 { margin: 0; font-size: 1.65rem; }
 .health-page h2 { font-size: 1.12rem; color: var(--text-strong); margin: 0; }
 .health-page section { margin: 1.6rem 0; }
