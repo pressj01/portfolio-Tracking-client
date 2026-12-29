@@ -7,7 +7,7 @@ import { defineConfig } from '@playwright/test'
 const BACKEND_PORT = Number(process.env.SMOKE_BACKEND_PORT || 5011)
 const UI_PORT = Number(process.env.SMOKE_UI_PORT || 5183)
 const PYTHON = process.env.SMOKE_PYTHON || (process.platform === 'win32' ? 'py' : 'python3')
-const DB_DIR = path.join(os.tmpdir(), 'portfolio-page-smoke-db')
+const DB_DIR = path.join(os.tmpdir(), `portfolio-page-smoke-db-${BACKEND_PORT}`)
 
 export default defineConfig({
   testDir: 'e2e',
