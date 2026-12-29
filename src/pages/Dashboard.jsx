@@ -255,6 +255,9 @@ export default function Dashboard() {
   const { openTickerResearch } = useTickerResearch()
   const [overviewGroups, setOverviewGroups] = useState(null)
   const [overviewCategories, setOverviewCategories] = useState(null)
+  // The raw /api/categories/data payload, shared with the Holdings overview
+  // panel so it does not read categories again. Null until the read settles.
+  const [categoryData, setCategoryData] = useState(null)
   const [overviewIncome, setOverviewIncome] = useState(null)
   const [overviewCategoryId, setOverviewCategoryId] = useState(null)
   const [overviewSubcategoryId, setOverviewSubcategoryId] = useState(null)
@@ -447,6 +450,7 @@ export default function Dashboard() {
     }
     setRefreshStatus(null)
     setGradeStatus(null)
+    setCategoryData(null)
     setActionCenter(null)
     setCashFlowSummary(null)
     setLastPricesAt(null)
@@ -487,11 +491,13 @@ export default function Dashboard() {
         recordVisit({ value: data?.account_value == null ? null : Number(data.account_value) })
       })
     }
-    pf('/api/holdings')
-      .then(safeJson)
-      .then(data => {
+    // The one /api/holdings read on this page: the first paint and the re-read
+    // after the market refresh both go through it, and the Holdings overview
+    // below takes these rows as a prop instead of asking again.
+    const loadHoldings = () => pf('/api/holdings').then(safeJson).then(normalizeDashboardHoldings)
+    loadHoldings()
+      .then(normalized => {
         if (stale) return
-        const normalized = normalizeDashboardHoldings(data)
         setHoldings(normalized)
         setLoading(false)
         if (normalized.length > 0) {
@@ -545,8 +551,14 @@ export default function Dashboard() {
           // Build portfolio overview groups from categories or classification_type.
           // TTM income feeds the Income column; if it fails the column shows a
           // dash and the rest of the overview is unaffected.
+          const categoriesRead = pf('/api/categories/data').then(safeJson)
+          // A failed read gives the panel no categories rather than leaving
+          // its category filter waiting on a read that will not come.
+          categoriesRead
+            .then(d => { if (!stale) setCategoryData(d || { categories: [], unallocated: [] }) })
+            .catch(() => { if (!stale) setCategoryData({ categories: [], unallocated: [] }) })
           Promise.all([
-            pf('/api/categories/data').then(safeJson),
+            categoriesRead,
             pf('/api/holdings/ttm-income').then(safeJson).catch(() => null),
           ])
             .then(([catData, ttm]) => {
@@ -563,7 +575,7 @@ export default function Dashboard() {
               if (cats.length > 0) {
                 // Use category grouping — need purchase_value per ticker from holdings
                 const holdingMap = {}
-                data.forEach(h => { if (h.quantity > 0) holdingMap[h.ticker] = h })
+                normalized.forEach(h => { if (h.quantity > 0) holdingMap[h.ticker] = h })
                 // Enriched per-category structure (keeps tickers + subcategories so
                 // the overview can be drilled into by category / sub-category).
                 const enrichedCats = cats.map(c => ({
@@ -592,7 +604,7 @@ export default function Dashboard() {
               } else {
                 // Fallback: group by classification_type
                 const byType = {}
-                data.forEach(h => {
+                normalized.forEach(h => {
                   if (h.quantity <= 0) return
                   const ct = h.classification_type || 'Other'
                   if (!byType[ct]) byType[ct] = emptyReturnBucket(ct)
@@ -618,7 +630,7 @@ export default function Dashboard() {
               setDailyChange(r.daily_change || null)
               setLastPricesAt(new Date())
               return Promise.all([
-                pf('/api/holdings').then(safeJson),
+                loadHoldings(),
                 pf('/api/income-summary').then(safeJson).catch(() => null),
                 loadValue(),
               ])
@@ -626,8 +638,7 @@ export default function Dashboard() {
             .then(result => {
               if (stale || !result) return
               const [updated, summary] = result
-              if (!updated) return
-              setHoldings(normalizeDashboardHoldings(updated))
+              setHoldings(updated)
               if (summary) setIncomeSummary(summary)
               // The refresh may have changed declared amounts and dates.
               loadForwardIncome()
@@ -2598,6 +2609,8 @@ export default function Dashboard() {
         <HomeWatchlist />
         <CommonInfoPanel
           embedded
+          holdings={holdings}
+          categoryData={categoryData}
           navRange={{ period: gradePeriod, start: gradeCustomStart, end: gradeCustomEnd }}
           navEnabled={!isLifetimePerformancePeriod(gradePeriod) && !gradeRangeError}
           onTickerClick={ticker => openTickerResearch(ticker)}
