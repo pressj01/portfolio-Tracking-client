@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { formatMoney } from '../utils/money'
+import usePlanningIncome from '../utils/usePlanningIncome'
 import { buildSubcategoryTree, holdingInSubcategories } from '../utils/categoryHierarchy'
 
 const fmt = v => formatMoney(v)
@@ -19,7 +20,9 @@ function MetricCard({ label, value, valueColor }) {
 export default function SafeWithdrawal() {
   const pf = useProfileFetch()
   const { selection, basisMode } = useProfile()
-  const [rows, setRows] = useState([])
+  const [storedRows, setRows] = useState([])
+  // Income from the Dividend Calendar's next twelve months, as on the Dashboard.
+  const rows = usePlanningIncome(storedRows)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [sortCol, setSortCol] = useState(null)

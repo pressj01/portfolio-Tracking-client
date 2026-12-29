@@ -298,6 +298,27 @@ def reinvestment_impact_data():
             pos_rows = own_rows
             pos_pids = list(pids)
 
+    # Est. Annual Income is the Dashboard's: each fund's calendar income for the
+    # view (routes/dividend_calendar.py, planning income), at the same rate per
+    # share on every account row the category and ticker filters keep.
+    from routes import dividend_calendar
+    is_aggregate, _view_ids = _app.get_profile_filter()
+    planning = dividend_calendar.planning_income_for_view(conn, is_aggregate, pids)
+    if planning and pos_rows:
+        marks = ",".join("?" * len(pos_pids))
+        view_shares = {
+            ticker: float(shares or 0)
+            for ticker, shares in conn.execute(
+                f"""SELECT UPPER(TRIM(ticker)), SUM(quantity) FROM all_account_info
+                    WHERE profile_id IN ({marks}) AND COALESCE(quantity, 0) > 1e-9
+                    GROUP BY UPPER(TRIM(ticker))""", pos_pids)
+        }
+        for row in pos_rows:
+            ticker, shares = row["ticker"], float(row.get("quantity") or 0)
+            if ticker in planning["by_ticker"] and shares > 1e-9 and view_shares.get(ticker):
+                row["trailing_estim"] = row["estim"]
+                row["estim"] = float(planning["by_ticker"][ticker]) * shares / view_shares[ticker]
+
     trades_by_key = defaultdict(list)
     payments_by_key = defaultdict(list)
     profiles_with_tx = set()

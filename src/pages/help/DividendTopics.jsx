@@ -56,7 +56,7 @@ export function DividendsHelp() {
           labeled with the month name (e.g., "Actual Income (Mar)").
         </li>
         <li>
-          <strong>Est. Annual Income</strong> — Projected yearly dividend income.
+          <strong>Est. Annual Income</strong> — yearly income at the trailing-year rate (the past year of regular distributions per share, or the recent rate after a large payout change). The Dashboard, Cash Flow and the other planning screens use the Dividend Calendar&apos;s next twelve months instead.
         </li>
       </ul>
 

@@ -651,7 +651,7 @@ export default function Distributions() {
       {tab === 'changes' && <DistributionChanges rows={marketRowsFor(symbols)} loading={loadingMarket} holdings={holdings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
       {tab === 'income-changes' && <IncomeChangeAnalyzer key={snapshotKey} today={data.as_of} model={model} range={incomeRange} setRange={setIncomeRange} />}
       {tab === 'analyzer' && <Analyzer rows={marketRowsFor(analyzerSymbols)} loading={loadingMarket} holdings={shownIncomeHoldings} heldTickers={heldTickers} custom={custom} setCustom={setCustom} allHoldings={allHoldings} setAllHoldings={setAllHoldings} refresh={() => setMarketRefresh(v => v + 1)} scope={model ? 'this model' : 'this portfolio'} />}
-      {quality && <IncomeQuality key={snapshotKey} holdings={holdings} asOf={data.as_of}
+      {quality && <IncomeQuality key={snapshotKey} holdings={holdings} asOf={data.as_of} planning={!model}
         marketRows={marketRows} loading={loadingMarket} focus={searchParams.get('ticker')} />}
       {tab === 'health' && <DistributionHealth refreshKey={refresh} model={model} />}
       {reliability && <DividendReliability key={snapshotKey} model={model} asOf={data.as_of}

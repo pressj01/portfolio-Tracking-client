@@ -5,6 +5,7 @@ import { API_BASE } from '../config'
 import { marketPolling } from '../utils/marketPolling'
 import { dependencyHelp } from '../utils/thesisHelp'
 import { incomeDependency } from '../utils/incomeConcentration'
+import { withPlanningIncome } from '../utils/planningIncome'
 import { NavLink } from 'react-router-dom'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useMarketRefresh } from '../context/MarketRefreshContext'
@@ -1463,7 +1464,11 @@ export default function Dashboard() {
   // monthly and before tax, so the line reads the same as the card above it.
   const expenseCoverage = expenseCoverageFor(cashFlowSummary, totals.monthlyIncome)
 
-  const dependency = useMemo(() => incomeDependency(enrichedHoldings), [enrichedHoldings])
+  // The same planning income as the income card above (utils/planningIncome.js).
+  const dependency = useMemo(
+    () => incomeDependency(withPlanningIncome(enrichedHoldings, forwardIncome)),
+    [enrichedHoldings, forwardIncome],
+  )
   const concentration = useMemo(() => {
     const total = enrichedHoldings.reduce((sum, h) => sum + (Number(h.current_value) || 0), 0)
     if (!(total > 0) || enrichedHoldings.length < 6) return null

@@ -190,8 +190,15 @@ def _sector_splits(conn, profile_ids):
     return splits, bool(exposure.get("cache_empty"))
 
 
-def build_income_concentration(conn, profile_ids):
+def build_income_concentration(conn, profile_ids, planning=None):
+    """``planning`` (routes.dividend_calendar.planning_income_for_view) replaces
+    each fund's stored estimate with the income every other screen shows."""
     rows = _positions(conn, profile_ids)
+    if planning:
+        for row in rows:
+            row["trailing_income"] = row["income"]
+            if row["ticker"] in planning["by_ticker"]:
+                row["income"] = round(float(planning["by_ticker"][row["ticker"]]), 2)
     issuers = _issuers(conn, rows)
     splits, sector_cache_empty = _sector_splits(conn, profile_ids)
     for row in rows:
@@ -203,16 +210,20 @@ def build_income_concentration(conn, profile_ids):
         "annual_income": round(sum(r["income"] for r in rows), 2),
         "total_value": round(sum(r["value"] for r in rows), 2),
         "sector_cache_empty": sector_cache_empty,
+        "income_basis": "calendar" if planning else "stored",
     }
 
 
 def register_routes(app):
     @app.route("/api/income-concentration", methods=["GET"])
     def api_income_concentration():
+        from routes import dividend_calendar
         scope = _scope_profile_ids()
+        is_aggregate, view_ids = dividend_calendar._app.get_profile_filter()
         conn = get_connection()
         try:
             _ensure_bootstrapped(conn)
-            return jsonify(build_income_concentration(conn, scope))
+            planning = dividend_calendar.planning_income_for_view(conn, is_aggregate, view_ids)
+            return jsonify(build_income_concentration(conn, scope, planning))
         finally:
             conn.close()
