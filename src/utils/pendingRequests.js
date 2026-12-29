@@ -2,6 +2,8 @@
 // app is waiting whichever page, button or background refresh started the
 // request (see components/PendingRequestsIndicator.jsx).
 
+import { recordRequest } from './diagnosticLog.js'
+
 const listeners = new Set()
 let pending = 0
 
@@ -23,13 +25,15 @@ export function isBackendRequest(input) {
 // whether it succeeds, fails or is aborted.
 export function wrapFetchForPending(originalFetch, onJson) {
   return function trackedFetch(input, init) {
-    if (!isBackendRequest(input)) return originalFetch(input, init)
+    const url = requestUrl(input)
+    if (!isBackendRequest(url)) return originalFetch(input, init)
     pending += 1
     notify()
     let settled = false
-    const settle = () => {
+    const settle = (status) => {
       if (settled) return
       settled = true
+      recordRequest(url, status)
       pending -= 1
       notify()
     }
@@ -42,7 +46,7 @@ export function wrapFetchForPending(originalFetch, onJson) {
     }
     return Promise.resolve(result).then(
       (response) => {
-        settle()
+        settle(response?.status)
         // Observe only JSON the caller already reads, without cloning large
         // responses or consuming downloads and streaming bodies.
         if (onJson && response?.ok && typeof response.json === 'function') {
@@ -55,7 +59,7 @@ export function wrapFetchForPending(originalFetch, onJson) {
         }
         return response
       },
-      (error) => { settle(); throw error },
+      (error) => { settle(error?.name === 'AbortError' ? 'aborted' : undefined); throw error },
     )
   }
 }

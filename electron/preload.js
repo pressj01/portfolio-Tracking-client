@@ -1,10 +1,8 @@
-// The one bridge from the app's pages to the Electron shell. Pages stay
-// isolated (no Node access); this exposes a single call: show a desktop
-// notification. The main process checks the sender and every field.
-
+// Only desktop notifications and the fixed, non-sensitive event list cross this bridge.
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('portfolioDesktop', {
+  diagnosticEvents: () => ipcRenderer.invoke('diagnostics:events'),
   notificationsSupported: true,
   notify: (notification) => {
     ipcRenderer.send('desktop-notification:show', {

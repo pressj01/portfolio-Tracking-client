@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMarketRefresh } from '../context/MarketRefreshContext'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
+import appPackage from '../../package.json'
+import { diagnostics } from '../utils/diagnostics'
+import { saveBlob } from '../utils/fileDownload'
 import './HealthOfData.css'
 
 const statusNames = { green: 'Current', amber: 'Needs attention', grey: 'Not loaded' }
@@ -283,6 +286,38 @@ function CusipHoldings() {
   )
 }
 
+function SaveDiagnostics({ data, busy }) {
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function save() {
+    setSaving(true)
+    setFailed(false)
+    try {
+      // A browser or an older desktop shell can still export request history.
+      const desktop = await window.portfolioDesktop?.diagnosticEvents?.().catch(() => null)
+      const report = diagnostics(appPackage.version, data, desktop)
+      const stamp = report.generated_at.slice(0, 19).replaceAll(':', '-')
+      saveBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }),
+        `portfolio-diagnostics-${stamp}.json`)
+    } catch {
+      setFailed(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <button className="btn btn-secondary" disabled={busy || saving} onClick={save}
+        aria-describedby="diagnostics-privacy">
+        {saving ? 'Preparing...' : 'Save diagnostics'}
+      </button>
+      {failed && <span role="alert">Could not prepare diagnostics. Please try again.</span>}
+    </>
+  )
+}
+
 function HealthCheck() {
   const pf = useProfileFetch()
   const { profileQueryString } = useProfile()
@@ -343,8 +378,13 @@ function HealthCheck() {
           <button className="btn btn-secondary" disabled={busy} onClick={() => setVersion(v => v + 1)}>
             {busy ? 'Checking…' : 'Check again'}
           </button>
+          <SaveDiagnostics data={data} busy={busy} />
         </div>
       </div>
+      <p id="diagnostics-privacy">
+        Save a JSON file with the app version, recent event logs and anonymized health checks.
+        It excludes balances, account names, tickers and API keys. Nothing is sent automatically.
+      </p>
       {error && <p role="alert">Could not check data health. {error}</p>}
       {refreshError && <p role="alert">Refresh failed. {refreshError}</p>}
       <CusipHoldings />
