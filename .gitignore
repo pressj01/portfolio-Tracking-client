@@ -8,7 +8,9 @@ venv/
 .venv/
 
 # Database
+/backend/backups/
 *.db
+*.db.verified
 *.db-shm
 *.db-wal
 *.db.before_*
