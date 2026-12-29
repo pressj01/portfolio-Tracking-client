@@ -281,6 +281,19 @@ def _next_business_date(value):
     return value
 
 
+def _business_date_in_month(value):
+    """The next business day, or the previous one when that leaves the month.
+
+    A projected payment belongs to the month it is projected for. Rolling a
+    weekend month-end forward (Sunday 28 February to Monday 1 March) moved a
+    quarterly fund's February payment into March, where its cycle has no
+    payment, so the payment dropped out of the calendar entirely.
+    """
+    value = value.date() if isinstance(value, datetime.datetime) else value
+    following = _next_business_date(value)
+    return following if following.month == value.month else _previous_business_date(value)
+
+
 def _shift_business_dates(value, amount):
     shifted = value
     direction = -1 if amount < 0 else 1
@@ -358,7 +371,7 @@ def _monthly_payment_pattern_date(history, year, month):
             return datetime.date(year, month, day)
 
     last_day = calendar.monthrange(year, month)[1]
-    return _next_business_date(datetime.date(year, month, min(typical_day, last_day)))
+    return _business_date_in_month(datetime.date(year, month, min(typical_day, last_day)))
 
 
 def _closest_payment_date(actual_dates, target, tolerance_days):
@@ -409,7 +422,7 @@ def _project_cyclical_payment_date(history, anchor_date, frequency, year, month)
     if patterned is not None:
         return patterned
     day = min(base.day, calendar.monthrange(year, month)[1])
-    return _next_business_date(datetime.date(year, month, day))
+    return _business_date_in_month(datetime.date(year, month, day))
 
 
 _CALENDAR_PAYMENTS_PER_YEAR = {"W": 52, "52": 52, "M": 12, "Q": 4, "SA": 2, "S": 2, "A": 1}
