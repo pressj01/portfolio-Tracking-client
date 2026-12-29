@@ -196,6 +196,7 @@ export function DashboardHelp() {
         The right column shows <strong>Needs attention</strong>, this week&apos;s dividends, and links to market tools.
         Open the sections below the chart to explore income, performance, risk, and holdings.
       </p>
+      <HelpScreenshot src="./help-screenshots/dashboard/dashboard-overview.png" alt="Top of the Dashboard with the headline cards, Since your last visit, Portfolio Value Over Time, Needs attention, This week and Markets" caption="The top of the Dashboard. Privacy Mode hides the amounts and tickers." />
 
       <HelpScreenshot src="./help-screenshots/dashboard/overview-cards.png" alt="Dashboard headline cards for value, estimated annual income, and performance" caption="Headline metrics for a sample portfolio." />
       <h3>Since your last visit</h3>
@@ -213,14 +214,12 @@ export function DashboardHelp() {
       <HelpScreenshot src="./help-screenshots/dashboard/value-chart-controls.png" alt="Portfolio Value Over Time with separate range, interval, and return controls" caption="Portfolio Value Over Time with its own range buttons." />
       <p>Turn on <strong>Show market ticker banner on the Dashboard</strong> in <Link to="/settings">Settings</Link>. Hover to pause the scroll. Use the pencil on the banner or <strong>Edit banner tickers</strong> in Settings to change the symbols, labels, groups, and order. Quote updates slow outside regular market hours.</p>
       <HelpScreenshot src="./help-screenshots/dashboard/ticker-banner.png" alt="Dashboard ticker banner with grouped quotes and a pencil edit button" caption="The optional market ticker banner appears above the Dashboard title." />
-      <div style={{ marginBottom: '1rem' }}>
-        <img src="./help-screenshots/dashboard/dashboard_bottom.jpg" alt="Updated Dashboard Holdings overview showing summary cards, filters, view tabs, ticker grade badges in the Common table, and per-holding data" style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px', border: '1px solid var(--p-333)' }} />
-      </div>
+      <HelpScreenshot src="./help-screenshots/dashboard/holdings-overview.png" alt="Allocation and holdings section with the category allocation chart, then the Holdings overview with its summary cards, filters, Common, General, Dividends and Returns views, and the holdings table with grades" />
       <p style={{ marginBottom: '0.75rem', color: 'var(--text-dim-2)', fontSize: '0.9rem' }}>
         <strong>Holdings overview</strong> (above): summary cards, category filters, Common / General / Dividends / Returns
         tabs, and the searchable holdings table. The Common view keeps each ticker&apos;s selected-period
         <strong> Grade</strong> beside its name; scroll horizontally for the remaining income, return, allocation, and NAV
-        fields. The category allocation chart sits immediately above this section on the Dashboard.
+        fields. The picture starts with the category allocation chart, which sits immediately above this section on the Dashboard.
       </p>
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Summary Cards</h3>

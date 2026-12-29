@@ -9,10 +9,18 @@ session's own findings. The older product review from August 2026 lives
 separately in [improvement-suggestions.md](improvement-suggestions.md).
 
 The [December 16 recommendations](portfolio-improvements-2026-12-16.md)
-cover ten additions, starting with Income Forecast Accuracy.
+cover ten additions, starting with Income Forecast Accuracy. All ten are on
+master (checked 2026-12-29): Income Forecast Accuracy, Portfolio Replacement
+Analyzer, Income Stress Test & Cash Runway, Monthly Portfolio Report,
+Investment Decision Journal, Options Assignment Calendar, "Since your last
+visit" on the Dashboard, Dividend Reliability, Privacy Mode and the Portfolio
+Time Machine.
 
 The [December 14 portfolio improvement proposals](portfolio-improvements-2026-12-14.md)
 cover income changes, personal alerts, cash timing, a decision journal and options assignment.
+All five are on master (checked 2026-12-29): Income Change Analyzer, Portfolio
+Guardrails (Action Center → My Rules), Cash Flow Calendar, Investment Decision
+Journal and Options Assignment Calendar.
 
 ## Regime model (Macro Regime Dashboard → Regime Quadrants)
 
@@ -137,7 +145,9 @@ first: 1, 5 and 8.
 
 - [ ] **7. Release notes and Help screenshots.** The features above need a
   `RELEASE_NOTES_<version>.md`, a version bump, and Help screenshots for the
-  new tabs (other Help sections have them).
+  new tabs (other Help sections have them). Help screenshots done 2026-12-29:
+  the Income health and Performance tabs, ten screens that had none, and the
+  Dashboard. Release notes and the version bump go with v1.37.26.
 
 - [x] **8. Fix the dev server missing edits.** Done: `vite.config.js` polls
   (`server.watch.usePolling`, 300 ms) and skips the folders with no UI source
@@ -151,7 +161,66 @@ first: 1, 5 and 8.
 
 ### Still open from earlier lists
 
-- [ ] **10. Older August review.** Some items in
-  [improvement-suggestions.md](improvement-suggestions.md) (safer backups, a
-  transaction duplicate check) may still be open; check them against the
-  current code before relying on that list. Schwab sync is listed above.
+- [x] **10. Older August review.** Checked against the code on 2026-12-28:
+  backups use SQLite's backup API (`db_backup.py`) and equity trades carry a
+  duplicate-check identity (`transaction_identity.py`). Schwab sync is listed
+  above.
+
+## Remaining suggestions (2026-12-28)
+
+What was still open from the 2026-12-28 suggestion list and the earlier lists,
+checked against master's code that evening (some items were done in Codex and
+Grok sessions). Tick an item and add where it landed when it ships.
+
+### Started, not on master
+
+- [ ] **Return of capital lowers cost basis.** Realized gains on Gains & Losses,
+  the Annual Tax Report and Tax-Loss Harvest ignore return of capital.
+  Unfinished work is saved as commit `31cd98f` on the local branch
+  `feat/roc-reduces-cost-basis` (`backend/roc_basis.py`,
+  `test_roc_basis.py`). Not reviewed or tested.
+- [ ] **Keep NAV assessment and thesis price histories across restarts.** A cold
+  Action Center still spends most of its time re-fetching them. Unfinished
+  work (a 12-hour `market_data_cache` entry, `test_nav_history_cache.py`) is in
+  the same commit `31cd98f`, mixed with the item above; split them into two
+  PRs.
+- [ ] **Count holdings entered directly on Owner in the dividend calendar.**
+  The calendar reads only Owner's linked accounts, so such a holding is
+  missing from the Dashboard's income while Cash Flow counts it. PR #161 is
+  open and needs master merged in.
+
+### Partly done
+
+- [ ] **Run the smoke tests without live market data.** #157 gave Options
+  Positioning fixed option chains; `scripts/smoke-backend.py` still reads
+  Yahoo for everything else, so Monthly Report sometimes fails, then passes on
+  retry.
+- [ ] **Keep moving shared helpers out of `backend/app.py`.** One group moved
+  (`dividend_calendar_data.py`, with `scripts/split_app_routes.py --helpers`);
+  app.py is about 21,100 lines. Next: the "Startup" section (about 4,400
+  lines of helpers).
+- [ ] **More end-to-end tests of money flows.** Import, Dashboard totals,
+  restore and Settings are covered (`e2e/`); other high-risk flows are not.
+
+### Not started
+
+- [ ] **Run the owner copy from a built UI.** `npm run electron` loads the Vite
+  dev server (unminified Plotly, React development mode). E*TRADE and
+  SnapTrade are switched on by `import.meta.env.DEV`, so this needs an owner
+  build mode that keeps them (see AGENTS.md before touching either).
+- [x] **Quarterly payers counted 3 of 4 times in the calendar's next twelve
+  months.** Done in PR #163: a full year of calendar payments is counted
+  around year-end.
+- [x] **Load holdings once on the Dashboard.** Done in PR #165: the Dashboard
+  reads holdings and categories once.
+- [ ] **Split `src/index.css` by page.** It is about 650 KB and loads at startup.
+- [ ] **Ship a release.** The last tag is v1.37.25 (2026-12-17); many features
+  since then are unreleased.
+- [ ] **Privacy Mode misses the ticker badges in Upcoming Dividends This Week.**
+  With tickers hidden, the Dashboard calendar still shows each holding's
+  two-letter logo badge (seen 2026-12-29 while capturing Help screenshots).
+  Mask the badge text with the ticker setting.
+- [ ] **Check the numbers against the 1099s.** The Annual Tax Report only
+  estimates a 1099-DIV; there is no way to enter or import the real forms
+  and compare.
+
