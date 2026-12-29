@@ -1054,6 +1054,8 @@ def _fetch_yieldmax_distribution_snapshot(ticker):
     if "DISTRIBUTION PER SHARE" not in html:
         return None
 
+    distribution_rate_pct = _yieldmax_distribution_rate_pct(html)
+
     matches = re.findall(
         r"<tr><td>\$([0-9]+\.[0-9]+)</td><td>(\d{2}/\d{2}/\d{4})</td><td>(\d{2}/\d{2}/\d{4})</td><td>(\d{2}/\d{2}/\d{4})</td><td>(\d{2}/\d{2}/\d{4})</td><td>[0-9.]+%</td></tr>",
         html,
@@ -1090,8 +1092,30 @@ def _fetch_yieldmax_distribution_snapshot(ticker):
         "div_pay_date": latest_pay.strftime("%m/%d/%y") if latest_pay is not None else None,
         "freq": _app._infer_dividend_frequency_from_history(history),
         "history": history,
+        "distribution_rate_pct": distribution_rate_pct,
         "source": "YieldMax",
     }
+
+
+def _yieldmax_distribution_rate_pct(html):
+    """Read YieldMax's published Distribution Rate from the fund page.
+
+    The rate sits in the heading immediately above the "Distribution Rate"
+    label. Yahoo's trailing yield is a different figure and must not replace it.
+    """
+    match = re.search(
+        r'elementor-heading-title[^>]*>\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*</div>'
+        r'[\s\S]{0,400}?Distribution Rate',
+        str(html or ""),
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    try:
+        rate = float(match.group(1))
+    except (TypeError, ValueError):
+        return None
+    return rate if rate >= 0 else None
 
 
 def _fetch_neos_distribution_snapshot(ticker):

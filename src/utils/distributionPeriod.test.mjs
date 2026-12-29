@@ -4,6 +4,7 @@ import {
   distributionPeriodsPerYear,
   distributionYieldPeriodLabel,
   formatDistributionFrequencyLabel,
+  resolveDistributionFrequency,
 } from './distributionPeriod.js'
 
 test('uses authoritative quarterly metadata for a one-payment fund', () => {
@@ -34,6 +35,27 @@ test('infers daily cadence from trading-day payment history', () => {
     '2026-08-31', '2026-09-01',
   ].map(date => ({ date, amount: 0.01 }))
   assert.equal(formatDistributionFrequencyLabel(null, history), 'Daily')
+})
+
+test('a holdings weekly cadence is kept even when research said annual', () => {
+  const history = [
+    '2026-08-12', '2026-08-19', '2026-08-26', '2026-09-02', '2026-09-09',
+  ].map(date => ({ date, amount: 0.3 }))
+
+  assert.equal(resolveDistributionFrequency('W', history), 'Weekly')
+  assert.equal(
+    distributionYieldPeriodLabel(['2026-08', '2026-09'], 'W', history),
+    'Monthly',
+  )
+  assert.equal(distributionPeriodsPerYear('Monthly'), 12)
+})
+
+test('payment history supplies cadence only when holdings left it blank', () => {
+  const history = [
+    '2026-08-12', '2026-08-19', '2026-08-26',
+  ].map(date => ({ date, amount: 0.3 }))
+
+  assert.equal(resolveDistributionFrequency('', history), 'Weekly')
 })
 
 test('infers monthly and quarterly periods from observed payment months', () => {

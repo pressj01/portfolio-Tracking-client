@@ -280,6 +280,28 @@ class XFundsSecurityResearchTests(unittest.TestCase):
         self.assertEqual(snapshot["distribution_rate_pct"], 14.0)
         self.assertTrue(snapshot["history"].empty)
 
+    def test_one_future_schedule_date_does_not_make_a_weekly_fund_annual(self):
+        class OneDateScheduleSession(_DistributionSession):
+            PAGE = _FakeSession.PAGE.replace(
+                """              <tr><td>08/11/2026</td><td>08/12/2026</td><td>08/13/2026</td></tr>
+              <tr><td>08/18/2026</td><td>08/19/2026</td><td>08/20/2026</td></tr>
+              <tr><td>08/25/2026</td><td>08/26/2026</td><td>08/27/2026</td></tr>""",
+                """              <tr><td>12/29/2026</td><td>12/30/2026</td><td>12/31/2026</td></tr>""",
+            )
+
+        self.assertIn("12/30/2026", OneDateScheduleSession.PAGE)
+        self.assertNotIn("08/12/2026", OneDateScheduleSession.PAGE)
+
+        snapshot = _fetch_xfunds_distribution_snapshot(
+            "DRMY", session=OneDateScheduleSession(), as_of="2026-12-28"
+        )
+        profile = _fetch_xfunds_etf_profile(
+            "DRMY", session=OneDateScheduleSession(), use_cache=False
+        )
+
+        self.assertEqual(snapshot["freq"], "W")
+        self.assertEqual(profile["dividend_frequency"], "Weekly")
+
     def test_published_schedule_overrides_stale_page_frequency(self):
         class StaleFrequencySession(_FakeSession):
             pass
