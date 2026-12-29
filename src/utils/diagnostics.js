@@ -1,5 +1,6 @@
 // Build a new report from known fields. Health notes, provider messages,
 // issue values, file paths and even the headline can contain private data.
+import { tableToDelimited } from './chartMetrics.js'
 import { requestLog } from './diagnosticLog.js'
 
 const labels = new Set([
@@ -87,4 +88,47 @@ export function diagnostics(version, data, desktop) {
       backup: { status: status(data.backup?.status), latest: date(data.backup?.latest) },
     } : { status: 'unavailable' },
   }
+}
+
+// Only flatten the filtered report. Never read raw health rows or log messages here.
+export function diagnosticsCsv(report) {
+  const health = report.data_health
+  const columns = ['Section', 'Check or event', 'Status or value', 'Timestamp', 'Data through', 'Issue', 'Affected count']
+  const rows = []
+  function add(section, item, value, timestamp, through, issue, affected) {
+    rows.push([section, item, value, timestamp, through, issue, affected])
+  }
+
+  add('Report', 'App version', report.app_version)
+  add('Report', 'Generated', null, report.generated_at)
+  add('Data health', 'Overall', health.status, health.checked_at)
+  for (const [index, row] of (health.portfolio ?? []).entries()) {
+    const timestamp = [row.updated, row.time].filter(Boolean).join(' ')
+    // Keep multiple warnings tied to one anonymous check when sorting in Excel.
+    const item = `Check ${index + 1} · ${row.check}`
+    for (const issue of row.issues.length ? row.issues : [{}]) {
+      add('Portfolio', item, row.status, timestamp, row.data_through, issue.reason, issue.affected)
+    }
+  }
+  for (const [section, checks] of [
+    ['Providers', health.providers], ['Markets', health.markets],
+    ['Sources', health.sources], ['History', health.history],
+  ]) {
+    for (const row of checks ?? []) add(section, row.check, row.status, row.updated, row.data_through)
+  }
+  if (health.backup) add('Backup', 'Latest backup', health.backup.status, health.backup.latest)
+  if (health.yahoo_requests) {
+    for (const metric of ['attempts', 'throttled', 'blocked']) {
+      add('Yahoo requests', metric, health.yahoo_requests[metric])
+    }
+  }
+  if (!report.desktop_log?.length) {
+    add('Desktop log', 'Events', report.desktop_log ? 'No events' : 'Unavailable')
+  }
+  for (const row of report.desktop_log ?? []) add('Desktop log', row.event, null, row.at)
+  for (const row of report.request_log) add('Request log', row.area, row.outcome, row.at)
+
+  // Excel detects UTF-8 from the BOM. Keep formula-like strings as literal text.
+  const literal = value => typeof value === 'string' && /^\s*[=+@-]/.test(value) ? "'" + value : value
+  return '\uFEFF' + tableToDelimited({ columns, rows: rows.map(row => row.map(literal)) })
 }

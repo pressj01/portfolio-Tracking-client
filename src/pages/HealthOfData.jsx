@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMarketRefresh } from '../context/MarketRefreshContext'
 import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import appPackage from '../../package.json'
-import { diagnostics } from '../utils/diagnostics'
+import { diagnostics, diagnosticsCsv } from '../utils/diagnostics'
 import { saveBlob } from '../utils/fileDownload'
 import './HealthOfData.css'
 
@@ -287,6 +287,7 @@ function CusipHoldings() {
 }
 
 function SaveDiagnostics({ data, busy }) {
+  const [format, setFormat] = useState('csv')
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -298,8 +299,10 @@ function SaveDiagnostics({ data, busy }) {
       const desktop = await window.portfolioDesktop?.diagnosticEvents?.().catch(() => null)
       const report = diagnostics(appPackage.version, data, desktop)
       const stamp = report.generated_at.slice(0, 19).replaceAll(':', '-')
-      saveBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }),
-        `portfolio-diagnostics-${stamp}.json`)
+      const file = format === 'csv'
+        ? new Blob([diagnosticsCsv(report)], { type: 'text/csv;charset=utf-8' })
+        : new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
+      saveBlob(file, `portfolio-diagnostics-${stamp}.${format}`)
     } catch {
       setFailed(true)
     } finally {
@@ -308,13 +311,18 @@ function SaveDiagnostics({ data, busy }) {
   }
 
   return (
-    <>
+    <div className="diagnostics-actions">
+      <select aria-label="Diagnostics format" value={format} disabled={saving}
+        onChange={event => setFormat(event.target.value)}>
+        <option value="csv">CSV (Excel)</option>
+        <option value="json">JSON</option>
+      </select>
       <button className="btn btn-secondary" disabled={busy || saving} onClick={save}
         aria-describedby="diagnostics-privacy">
         {saving ? 'Preparing...' : 'Save diagnostics'}
       </button>
       {failed && <span role="alert">Could not prepare diagnostics. Please try again.</span>}
-    </>
+    </div>
   )
 }
 
@@ -382,7 +390,7 @@ function HealthCheck() {
         </div>
       </div>
       <p id="diagnostics-privacy">
-        Save a JSON file with the app version, recent event logs and anonymized health checks.
+        Save a CSV or JSON file with the app version, recent event logs and anonymized health checks.
         It excludes balances, account names, tickers and API keys. Nothing is sent automatically.
       </p>
       {error && <p role="alert">Could not check data health. {error}</p>}
