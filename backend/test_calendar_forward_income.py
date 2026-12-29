@@ -236,6 +236,69 @@ class ForwardCalendarIncomeTest(unittest.TestCase):
         self.assertEqual(month["scheduled_income"], 0.0)
         self.assertNotIn("GONE", result["ticker_income"])
 
+    def test_late_december_cycle_still_counts_a_full_year(self):
+        # On 28 December a month-end payer's current cycle can be dated today
+        # and the same cycle next year a few days after the anniversary. The
+        # day window then kept three quarterly payments, or eleven or thirteen
+        # monthly ones.
+        today = datetime.date(2026, 12, 28)
+        quarterly = {
+            "ticker": "QEND",
+            "description": "Quarter-end Fund",
+            "date": "2026-12-15",
+            "pay_date": "2026-12-28",
+            "amount": 0.5,
+            "freq": "Q",
+            "quantity": 100.0,
+            "current_price": 40.0,
+            "current_value": 4000.0,
+            "annual_income": 200.0,
+            "payment_income": 50.0,
+            "payment_history": [
+                "2024-12-30", "2025-03-31", "2025-06-30", "2025-09-30",
+                "2025-12-30", "2026-03-31", "2026-06-30", "2026-09-30",
+            ],
+        }
+        monthly_paid = {
+            "ticker": "MEND",
+            "description": "Month-end Fund",
+            "date": "2026-12-10",
+            "pay_date": "2026-12-22",
+            "amount": 0.2,
+            "freq": "M",
+            "quantity": 100.0,
+            "current_price": 10.0,
+            "current_value": 1000.0,
+            "annual_income": 240.0,
+            "payment_income": 20.0,
+            "payment_history": [
+                "2026-06-30", "2026-07-31", "2026-08-31", "2026-09-30",
+                "2026-10-30", "2026-11-30", "2026-12-22",
+            ],
+        }
+        monthly_ahead = dict(
+            monthly_paid,
+            ticker="MLTE",
+            date="2026-12-18",
+            pay_date="2026-12-30",
+            payment_history=[
+                "2026-06-27", "2026-07-29", "2026-08-27", "2026-09-29",
+                "2026-10-28", "2026-11-27",
+            ],
+        )
+        holdings = [quarterly, monthly_paid, monthly_ahead]
+        events = []
+        for holding in holdings:
+            event = _event_for(holding)
+            event["pay_estimated"] = False
+            events.append(event)
+
+        result = app_module._forward_calendar_income(holdings, events, today=today)
+
+        self.assertEqual(result["ticker_income"]["QEND"], 200.0)
+        self.assertEqual(result["ticker_income"]["MEND"], 240.0)
+        self.assertEqual(result["ticker_income"]["MLTE"], 240.0)
+
     def test_endpoint_returns_the_view_total(self):
         holdings = [self._quarterly()]
         events = [_event_for(holding) for holding in holdings]
