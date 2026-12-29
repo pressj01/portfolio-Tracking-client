@@ -662,13 +662,34 @@ def get_or_create_default_plan(conn, scope_type, scope_id):
 
 
 def ensure_settings(conn, plan_id):
+    """Give a plan its default settings row if it does not have one yet.
+
+    Every cash-flow read comes through here, so the usual case (the row
+    exists) must not write. An INSERT OR IGNORE takes SQLite's write lock even
+    when it inserts nothing, and the transaction it opens stays open until
+    someone commits. The cash-flow summary used to hold that lock while it
+    waited for the dividend-calendar build, so every other write in the app
+    (the price refresh, issuer snapshots, the ETF Comparer's cached lookups)
+    stalled for SQLite's 60-second busy timeout.
+
+    A missing row is created and committed at once, unless the caller already
+    has a transaction open; that one is the caller's to commit or roll back.
+    """
+    plan_id = int(plan_id)
+    if conn.execute(
+        "SELECT 1 FROM cash_flow_settings WHERE plan_id = ?", (plan_id,)
+    ).fetchone():
+        return
+    caller_transaction = conn.in_transaction
     conn.execute(
         """INSERT OR IGNORE INTO cash_flow_settings
            (plan_id, horizon_years, expense_inflation_pct, portfolio_tax_pct,
             starting_cash_cents, surplus_mode)
            VALUES (?, 20, 3, 15, 0, 'reinvest')""",
-        (int(plan_id),),
+        (plan_id,),
     )
+    if not caller_transaction:
+        conn.commit()
 
 
 def settings_for_plan(conn, plan_id):
