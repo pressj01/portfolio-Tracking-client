@@ -7,6 +7,8 @@
 // holdings rows already apply to their own run-rate, so the three Mo$ cards
 // keep adding up to the monthly figure.
 
+import { planningAnnualIncome, planningIncomeByTicker } from './planningIncome.js'
+
 function reinvestedShares(holdings) {
   const byTicker = {}
   for (const holding of holdings || []) {
@@ -26,11 +28,13 @@ function reinvestedShares(holdings) {
 }
 
 export function forwardIncomeTotals(forward, holdings) {
-  const annual = Number(forward?.annual_income)
-  if (!forward || !Number.isFinite(annual)) return null
+  // Planning income (utils/planningIncome.js): the calendar's figures plus the
+  // stored estimate for any fund it can't project, as every income screen uses.
+  const annual = planningAnnualIncome(forward)
+  if (!forward || annual == null) return null
   const shares = reinvestedShares(holdings)
   let reinvestedAnnual = 0
-  for (const [ticker, amount] of Object.entries(forward.ticker_income || {})) {
+  for (const [ticker, amount] of Object.entries(planningIncomeByTicker(forward) || {})) {
     reinvestedAnnual += (Number(amount) || 0) * (shares[String(ticker).toUpperCase()] || 0)
   }
   const monthlyIncome = annual / 12

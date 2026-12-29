@@ -1486,26 +1486,116 @@ def _forward_calendar_income(holdings, events, today=None, recorded_outside=None
     }
 
 
+def _with_planning_income(result, holdings):
+    """Add the planning figures to a forward-income result.
+
+    Planning income is what every income screen uses (Dashboard, Cash Flow,
+    Income Concentration, Income Quality, What-If): the calendar's next twelve
+    months for each fund it projects, from the fund's latest declared payout on
+    its own pay dates. Backtested on the owner's funds over 2026 (three-month
+    windows, January to November), it missed what was paid by 8.8% on average
+    against 10.3% for the stored estimate, and was closer for 39 of 58 funds,
+    80% of the income; the stored estimate was the less biased (-0.1% against
+    +0.7%). It is also the figure the Dashboard shows. A held fund the
+    calendar projects no payment for (no payout or dates on record) keeps its
+    stored estimate rather than counting as paying nothing; ``estimated_tickers``
+    lists those.
+    """
+    by_ticker = dict(result.get("ticker_income") or {})
+    estimated = []
+    stored = {}
+    for holding in holdings or []:
+        ticker = str(holding.get("ticker") or "").strip().upper()
+        try:
+            annual = float(holding.get("annual_income") or 0)
+        except (TypeError, ValueError):
+            annual = 0.0
+        if ticker and annual > 0:
+            stored[ticker] = stored.get(ticker, 0.0) + annual
+    for ticker, annual in sorted(stored.items()):
+        if ticker not in by_ticker:
+            by_ticker[ticker] = round(annual, 2)
+            estimated.append(ticker)
+    result["planning_ticker_income"] = dict(sorted(by_ticker.items()))
+    result["planning_annual_income"] = round(sum(by_ticker.values()), 2)
+    result["estimated_tickers"] = estimated
+    return result
+
+
+def _forward_income_for_view(conn, is_aggregate, profile_ids, today=None, forecast_rows=None):
+    """The forward-income result for a view, planning figures included."""
+    return _forward_income_and_holdings(conn, is_aggregate, profile_ids, today, forecast_rows)[0]
+
+
+def _forward_income_and_holdings(conn, is_aggregate, profile_ids, today=None, forecast_rows=None):
+    """(forward-income result, the calendar holdings it was built from)."""
+    holdings = _app._dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids)
+    recorded_outside = _app._recorded_month_cash_outside_holdings(
+        conn, is_aggregate, profile_ids, holdings
+    )
+    events = _app._build_cal_events(holdings, is_aggregate, profile_ids)
+    result = _forward_calendar_income(
+        holdings, events, today=today or datetime.date.today(),
+        recorded_outside=recorded_outside, forecast_rows=forecast_rows,
+    )
+    return _with_planning_income(result, holdings), holdings
+
+
+def planning_income_for_view(conn, is_aggregate, profile_ids):
+    """{ticker: annual planning income} and the total for a view, or None if the
+    calendar cannot be built (callers then keep the stored estimates)."""
+    try:
+        result = _forward_income_for_view(conn, is_aggregate, profile_ids)
+    except Exception:
+        _app.app.logger.warning("Calendar income unavailable; using stored estimates", exc_info=True)
+        return None
+    return {
+        "by_ticker": result["planning_ticker_income"],
+        "annual_income": result["planning_annual_income"],
+        "estimated_tickers": result["estimated_tickers"],
+    }
+
+
+def apportion_planning_income(rows, planning, *, ticker_key="ticker", quantity_key="quantity",
+                              income_key="estim_payment_per_year"):
+    """Put each fund's planning income on its rows, split by shares held.
+
+    The stored estimate moves to ``trailing_<income_key>``. A fund the planning
+    figures don't cover has no positive stored estimate either, so its rows keep
+    what they had (0 or unknown). Returns ``rows`` (changed in place).
+    """
+    if not planning:
+        return rows
+    by_ticker = planning["by_ticker"]
+    totals = {}
+    for row in rows:
+        ticker = str(row.get(ticker_key) or "").strip().upper()
+        totals[ticker] = totals.get(ticker, 0.0) + max(0.0, float(row.get(quantity_key) or 0))
+    for row in rows:
+        ticker = str(row.get(ticker_key) or "").strip().upper()
+        shares = max(0.0, float(row.get(quantity_key) or 0))
+        row["trailing_" + income_key] = row.get(income_key)
+        if ticker in by_ticker:
+            row[income_key] = (float(by_ticker[ticker]) * shares / totals[ticker]
+                               if totals.get(ticker) else 0.0)
+    return rows
+
+
 @_route("/api/div-calendar/forward-income")
 def div_calendar_forward_income():
     """Next twelve months of calendar income, the Dashboard's monthly estimate."""
     try:
         is_aggregate, profile_ids = _app.get_profile_filter()
+        today = datetime.date.today()
+        rows = []
         conn = _app.get_connection()
         try:
             ids = _app._cash_profile_ids_for_read(conn, is_aggregate, profile_ids)
-            holdings = _app._dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids)
-            recorded_outside = _app._recorded_month_cash_outside_holdings(
-                conn, is_aggregate, profile_ids, holdings
-            )
+            # The holdings also give Forecast Accuracy its trailing-rate snapshot.
+            result, holdings = _forward_income_and_holdings(
+                conn, is_aggregate, profile_ids, today=today, forecast_rows=rows)
         finally:
             conn.close()
-        events = _app._build_cal_events(holdings, is_aggregate, profile_ids)
-        today = datetime.date.today()
-        rows = []
-        result = _forward_calendar_income(
-            holdings, events, today=today, recorded_outside=recorded_outside, forecast_rows=rows
-        )
         # Reuse the exact Dashboard projection. A snapshot failure must not
         # take the Dashboard down. The Forecast Accuracy tab can retry it.
         try:

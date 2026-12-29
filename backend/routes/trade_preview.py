@@ -87,11 +87,17 @@ def sandbox_positions():
                 WHERE a.profile_id IN ({','.join('?' for _ in pids)})
                   AND a.quantity>0 AND a.ticker IS NOT NULL ORDER BY a.ticker""", pids)
         positions = [dict(r) for r in rows]
+        # The sandbox starts from the income every other screen shows: the
+        # calendar's next twelve months per fund, split across accounts by shares.
+        from routes import dividend_calendar
+        planning = dividend_calendar.planning_income_for_view(conn, is_agg, pids)
+        dividend_calendar.apportion_planning_income(positions, planning)
     finally:
         conn.close()
     for row in positions:
         row["cash_like"] = bool(_app._is_money_market_holding(row))
-    return jsonify(cash=cash, positions=positions, as_of=datetime.date.today().isoformat())
+    return jsonify(cash=cash, positions=positions, as_of=datetime.date.today().isoformat(),
+                   income_basis="calendar" if planning else "stored")
 
 
 @_route("/api/trade-preview", methods=["POST"])

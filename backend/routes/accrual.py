@@ -583,6 +583,13 @@ def action_center():
             pids,
         ).fetchall()
         holdings = _app.rows_to_dicts(holding_rows)
+        # Alerts and dollar impacts use the income the Dashboard shows.
+        from routes import dividend_calendar
+        planning = dividend_calendar.planning_income_for_view(conn, is_agg, pids)
+        dividend_calendar.apportion_planning_income(holdings, planning)
+        for h in holdings:
+            if "trailing_estim_payment_per_year" in h and h.get("estim_payment_per_year") is not None:
+                h["approx_monthly_income"] = float(h["estim_payment_per_year"]) / 12
         calendar_events = None
         try:
             calendar_holdings = _app._dividend_calendar_holdings_for_view(conn, is_agg, pids)

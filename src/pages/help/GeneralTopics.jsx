@@ -315,7 +315,7 @@ export function DashboardHelp() {
       </div>
 
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9' }}>
-        <li><strong>Est. Annual Income</strong> — estimated annual dividend income.</li>
+        <li><strong>Est. Annual Income</strong> — every payment the Dividend Calendar expects over the next twelve months: each fund&apos;s latest declared distribution on its own pay dates. Cash Flow, Retirement Readiness, Safe Withdrawal, Income Quality, Income Concentration, Reinvestment Impact and the What-If Sandbox use the same figure; a fund the calendar can&apos;t project keeps its stored estimate. The Holdings screen&apos;s Yr$ column is the trailing-year rate.</li>
         <li><strong>Portfolio Value</strong> — full account value: open holdings plus idle cash. The subtitle shows how much of that total is cash. This is larger than Holdings overview <strong>Value</strong>, which is holdings only.</li>
         <li><strong>Portfolio IRR / Filtered IRR</strong> — annualized money-weighted return from dated buys, sells, fees, recorded dividends, and current holdings value; idle account cash is excluded. The card shows <strong>Unavailable</strong> instead of estimating when transaction shares, transfers, or dividend payment history do not fully reconcile. <strong>Manage exclusions</strong> lists the blocking tickers and lets you omit selected ones. Any resulting number is labeled <strong>Filtered IRR</strong> and discloses the percentage of current portfolio value excluded, because it measures only the documented subset—not the whole account.</li>
         <li><strong>Avg Yield on Cost / Current Yield</strong> — dividend yield based on cost basis vs current price.</li>

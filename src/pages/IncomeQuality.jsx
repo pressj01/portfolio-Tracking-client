@@ -4,6 +4,7 @@ import { useNavAssessment } from '../utils/navAssessment'
 import { useThresholdPerYear } from '../utils/overDistributionPreference'
 import { formatMoney as money, convertMoneyValue, getDisplayCurrency } from '../utils/money'
 import { bands, scenarios, qualityRows, summarize, stress, monthlySignal } from '../utils/incomeQuality'
+import usePlanningIncome from '../utils/usePlanningIncome'
 
 const pct = n => n == null ? '—' : (100 * n).toFixed(1) + '%'
 const colors = ['var(--pos)', 'var(--accent)', 'var(--p-ff9800)', 'var(--neg-2)', 'var(--text-muted)']
@@ -52,7 +53,9 @@ function Timeline({ rows, dates, margin, focus, historyControl }) {
 // `view` picks the section to show: the score ('score'), the month-by-month
 // sustainability timeline ('timeline') or the cut scenarios ('risk'). They are
 // tabs of Income health but share one calculation, so they live together here.
-export default function IncomeQuality({ view = 'score', holdings, asOf, marketRows, loading, focus }) {
+export default function IncomeQuality({ view = 'score', holdings: storedHoldings, asOf, marketRows, loading, focus, planning = true }) {
+  // Weighted by the same planning income as every other income screen.
+  const holdings = usePlanningIncome(storedHoldings, { enabled: planning })
   const pf = useProfileFetch()
   const nav = useNavAssessment('1Y')
   const [margin] = useThresholdPerYear()

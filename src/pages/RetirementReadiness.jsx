@@ -4,6 +4,7 @@ import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { useTheme } from '../context/ThemeContext'
 import { chartTheme } from '../utils/chartTheme'
 import { formatMoney } from '../utils/money'
+import usePlanningIncome from '../utils/usePlanningIncome'
 
 const fmtMoney = (v, digits = 2) => {
   return formatMoney(v, { digits, zeroIfInvalid: true })
@@ -253,7 +254,7 @@ function RetirementReadinessQuickHelp() {
         the multiple of portfolio-paid monthly expenses you want income to cover for added safety.
       </p>
       <ul style={{ paddingLeft: '1.35rem', marginBottom: '0.75rem' }}>
-        <li><strong>The top tiles are the headline:</strong> Current Monthly Income is the holdings&apos; imported estimate. Good Market After Tax and Bear Market After Tax are modelled values, not today&apos;s income. Portfolio Must Pay is the expense gap left after non-investment inflows; MEPB Target is the desired safety-buffer income for that gap.</li>
+        <li><strong>The top tiles are the headline:</strong> Current Monthly Income is the Dividend Calendar&apos;s next twelve months divided by 12, the same income the Dashboard shows. Good Market After Tax and Bear Market After Tax are modelled values, not today&apos;s income. Portfolio Must Pay is the expense gap left after non-investment inflows; MEPB Target is the desired safety-buffer income for that gap.</li>
         <li><strong>Portfolio must pay</strong> = monthly expenses minus after-tax non-investment inflows, never below zero.</li>
         <li><strong>MEPB target</strong> = portfolio-paid expenses × MEPB ratio. The Good and Bear buffer ratios divide their respective after-tax income by portfolio-paid expenses.</li>
         <li><strong>Good income</strong> = book NAV × target yield ÷ 12, then reduced by investment tax. <strong>Bear income</strong> first reduces NAV by the bear decline, applies the bear yield and tax, then applies the income haircut.</li>
@@ -292,7 +293,9 @@ export default function RetirementReadiness() {
   const { selection, currentProfileName, isAggregate } = useProfile()
   const { isDark } = useTheme()
   const ct = chartTheme(isDark)
-  const [rows, setRows] = useState([])
+  const [storedRows, setRows] = useState([])
+  // Income from the Dividend Calendar's next twelve months, as on the Dashboard.
+  const rows = usePlanningIncome(storedRows)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [cashFlowPlan, setCashFlowPlan] = useState(null)

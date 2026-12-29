@@ -1742,6 +1742,22 @@ def _cash_flow_portfolio_for_view(conn, is_aggregate, profile_ids):
             )
             # Owner itself contributed unique holdings, so count it as a source.
             snapshot["profile_count"] = snapshot.get("profile_count", 0) + 1
+    # Plan on the same income the Dashboard shows: the calendar's next twelve
+    # months per fund (routes/dividend_calendar.py, _with_planning_income).
+    from routes import dividend_calendar
+    planning = dividend_calendar.planning_income_for_view(conn, is_aggregate, profile_ids)
+    if planning:
+        by_ticker = planning["by_ticker"]
+        for holding in snapshot["holdings"]:
+            holding["trailing_annual_income"] = holding["annual_income"]
+            # A fund outside the calendar's view (one entered directly on
+            # Owner, folded in above) keeps its stored estimate.
+            if holding["ticker"] in by_ticker:
+                holding["annual_income"] = float(by_ticker[holding["ticker"]])
+        snapshot["holdings"].sort(key=lambda row: (-row["annual_income"], -row["value"], row["ticker"]))
+        snapshot["trailing_annual_income"] = snapshot["annual_income"]
+        snapshot["annual_income"] = round(sum(h["annual_income"] for h in snapshot["holdings"]), 2)
+        snapshot["income_basis"] = "calendar"
     return snapshot
 
 

@@ -81,7 +81,12 @@ class SteadyPortfolioIncomeConsistencyTest(unittest.TestCase):
         app_module.app._db_initialized = True
         app_module._clear_dividend_event_caches()
         self.client = app_module.app.test_client()
+        import diversification
+        import income_concentration
         self.offline = [
+            # Income Concentration reads config's connection, not app.py's.
+            patch.object(income_concentration, "get_connection", self._get_connection),
+            patch.object(diversification, "get_connection", self._get_connection),
             patch.object(app_module, "_yf_div_pay_dates", return_value={}),
             patch.object(app_module, "_fetch_official_distribution_snapshot", return_value=None),
         ]
@@ -128,6 +133,66 @@ class SteadyPortfolioIncomeConsistencyTest(unittest.TestCase):
                 incomes = self._annual_incomes(scope)
                 for screen, value in incomes.items():
                     self.assertAlmostEqual(float(value), expected, places=2, msg=f"{screen} ({scope}): {incomes}")
+
+    def test_planning_screens_report_the_same_annual_income(self):
+        for scope, expected in EXPECTED.items():
+            with self.subTest(scope=scope):
+                app_module._clear_dividend_event_caches()
+                forward = self._get(f"/api/div-calendar/forward-income?{scope}")
+                sandbox = self._get(f"/api/what-if?{scope}")
+                concentration = self._get(f"/api/income-concentration?{scope}")
+                incomes = {
+                    "Dashboard (planning)": forward["planning_annual_income"],
+                    "What-If": sum(float(p["estim_payment_per_year"] or 0) for p in sandbox["positions"]),
+                    "Income Concentration": concentration["annual_income"],
+                }
+                for screen, value in incomes.items():
+                    self.assertAlmostEqual(float(value), expected, places=2, msg=f"{screen} ({scope}): {incomes}")
+
+    def test_planning_income_follows_the_calendar_and_holdings_keep_the_trailing_rate(self):
+        # MTHLY's declared payout is now $0.10 a month ($120 a year on 100
+        # shares) while its stored trailing-year estimate still says $150.
+        conn = self._get_connection()
+        conn.execute("UPDATE all_account_info SET estim_payment_per_year = 150, approx_monthly_income = 12.5 "
+                     "WHERE ticker = 'MTHLY' AND profile_id = 1")
+        conn.commit()
+        conn.close()
+        app_module._clear_dividend_event_caches()
+        scope = "profile_id=1"
+        forward = self._get(f"/api/div-calendar/forward-income?{scope}")
+        self.assertEqual(forward["ticker_income"]["MTHLY"], 120.0)
+        self.assertEqual(forward["planning_annual_income"], 760.0)
+        self.assertEqual(forward["estimated_tickers"], [])
+        cash_flow = self._get(f"/api/cash-flow/summary?{scope}")["summary"]
+        self.assertAlmostEqual(cash_flow["portfolio_annual_income"], 760.0, places=2)
+        sandbox = self._get(f"/api/what-if?{scope}")
+        mthly = [p for p in sandbox["positions"] if p["ticker"] == "MTHLY"][0]
+        self.assertAlmostEqual(mthly["estim_payment_per_year"], 120.0, places=2)
+        self.assertEqual(mthly["trailing_estim_payment_per_year"], 150.0)
+        concentration = self._get(f"/api/income-concentration?{scope}")
+        row = [p for p in concentration["positions"] if p["ticker"] == "MTHLY"][0]
+        self.assertEqual((row["income"], row["trailing_income"]), (120.0, 150.0))
+        holdings = [h for h in self._get(f"/api/holdings?{scope}") if h["ticker"] == "MTHLY"]
+        self.assertEqual(holdings[0]["estim_payment_per_year"], 150.0)
+
+    def test_a_fund_the_calendar_does_not_project_keeps_its_stored_estimate(self):
+        from routes import dividend_calendar
+        result = {"ticker_income": {"MTHLY": 120.0}}
+        holdings = [{"ticker": "MTHLY", "annual_income": 150.0}, {"ticker": "HANDX", "annual_income": 36.0},
+                    {"ticker": "ZERO", "annual_income": 0}]
+        planned = dividend_calendar._with_planning_income(result, holdings)
+        self.assertEqual(planned["planning_ticker_income"], {"HANDX": 36.0, "MTHLY": 120.0})
+        self.assertEqual(planned["planning_annual_income"], 156.0)
+        self.assertEqual(planned["estimated_tickers"], ["HANDX"])
+
+    def test_planning_income_is_split_across_accounts_by_shares(self):
+        from routes import dividend_calendar
+        rows = [{"ticker": "MTHLY", "quantity": 75, "estim_payment_per_year": 100},
+                {"ticker": "MTHLY", "quantity": 25, "estim_payment_per_year": 50},
+                {"ticker": "OTHER", "quantity": 5, "estim_payment_per_year": None}]
+        dividend_calendar.apportion_planning_income(rows, {"by_ticker": {"MTHLY": 120.0}})
+        self.assertEqual([r["estim_payment_per_year"] for r in rows], [90.0, 30.0, None])
+        self.assertEqual([r["trailing_estim_payment_per_year"] for r in rows], [100, 50, None])
 
     def test_calendar_income_per_fund_matches_the_holdings(self):
         app_module._clear_dividend_event_caches()
