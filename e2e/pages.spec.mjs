@@ -16,6 +16,16 @@ const PAGES = [...CATALOG.matchAll(/\{\s*path:\s*'([^']+)',\s*label:\s*'((?:[^'\
 // Pages known to fail today, with the reason. Remove an entry when its page is fixed.
 const KNOWN_FAILURES = {}
 
+// API calls that answer 503 on purpose when an outside market feed has nothing
+// for this moment, which a fresh install always meets outside market hours.
+// That is the page's "not available yet" state, not a crash. Only 503 from
+// these paths is allowed; a 500, or a 503 anywhere else, still fails.
+const UNAVAILABLE_FEEDS = {
+  // No saved history and no current option chains from Yahoo yet: "No current
+  // option chains. Check Yahoo availability and retry." (routes/positioning.py)
+  '/api/macro/positioning': 'Options Positioning before Yahoo has the session\'s chains',
+}
+
 const ADVICE_ACK = ['portfolio-tracker-not-financial-advice-v1', 'accepted']
 const CRASH_TEXT = 'Portfolio Tracker could not display this screen'
 const SETTLE_MS = Number(process.env.SMOKE_SETTLE_MS || 4000)
@@ -37,6 +47,7 @@ for (const { path, label } of PAGES) {
     })
     page.on('response', response => {
       const url = new URL(response.url())
+      if (response.status() === 503 && url.pathname in UNAVAILABLE_FEEDS) return
       if (url.pathname.startsWith('/api/') && response.status() >= 500) {
         problems.push(`HTTP ${response.status()} from ${url.pathname}`)
       }

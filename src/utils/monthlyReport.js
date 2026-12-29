@@ -37,6 +37,9 @@ export function changes(rows, receipts) {
     opening += row.start_income
     for (const event of row.events || []) {
       if (event.kind === 'cuts' || event.kind === 'raises') {
+        // A rate move that rounds to $0.00 is noise, and signed money would
+        // otherwise print it as -$0.00.
+        if (Math.round((Number(event.impact) || 0) * 100) === 0) continue
         payouts.push({ ticker: row.ticker, day: event.date, kind: event.kind, impact: event.impact,
           percent: event.before > 0 ? (event.after / event.before - 1) * 100 : null })
       }

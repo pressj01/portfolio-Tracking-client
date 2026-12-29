@@ -1,4 +1,4 @@
-const { app, BrowserWindow, nativeImage, dialog, shell, session } = require('electron')
+const { app, BrowserWindow, nativeImage, dialog, shell, session, ipcMain } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const http = require('http')
@@ -29,8 +29,35 @@ function initializeStartupLog() {
   }
 }
 
+// Mirror only fixed event codes. The startup log itself contains local
+// paths and arbitrary provider output and must never cross the bridge.
+const diagnosticEvents = []
+function recordDesktopEvent(text) {
+  let event
+  if (text.startsWith('Starting backend:')) event = 'backend starting'
+  else if (text === 'Backend is ready') event = 'backend ready'
+  else if (text.startsWith('Failed to start backend:')) event = 'backend start failed'
+  else if (text.startsWith('Backend exited with code:')) event = 'backend exited'
+  else if (text.startsWith('Update check failed:')) event = 'update failed'
+  else if (text.startsWith('Desktop notification failed:')) event = 'notification failed'
+  else if (text.startsWith('Backend:')) {
+    if (text.includes('sqlite3.')) event = 'database error'
+    else if (text.includes('Traceback (most recent call last)')) event = 'backend exception'
+  }
+  if (!event) return
+  diagnosticEvents.push({ at: new Date().toISOString(), event })
+  if (diagnosticEvents.length > 50) diagnosticEvents.shift()
+}
+
+ipcMain.handle('diagnostics:events', (event) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents
+      || event.senderFrame !== mainWindow.webContents.mainFrame) return null
+  return diagnosticEvents
+})
+
 function logStartup(message, { error = false } = {}) {
   const text = String(message).trimEnd()
+  recordDesktopEvent(text)
   if (error) {
     console.error(text)
   } else {
