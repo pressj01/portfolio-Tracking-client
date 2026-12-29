@@ -1390,6 +1390,13 @@ def _forward_calendar_income(holdings, events, today=None, recorded_outside=None
     The calendar prices each payment off the latest declared distribution, on
     its own dates, for the shares entitled to it.
 
+    Weekly funds use the day window that starts tomorrow and ends on the same
+    date next year. Monthly, quarterly and other once-a-cycle funds use twelve
+    payment months instead: a late-December date can fall on today and the
+    same cycle a year later can fall a few days after the anniversary, which
+    left a quarterly fund with three payments and a month-end fund with eleven
+    or thirteen.
+
     ``current_month`` is the calendar's whole current month, the Dashboard's
     "<Month> Income": cash already recorded plus every payment still scheduled,
     including ones dated today or earlier that no import has reached yet.
@@ -1417,6 +1424,7 @@ def _forward_calendar_income(holdings, events, today=None, recorded_outside=None
     month_recorded = {}
     month_payment_count = 0
     year, month = today.year, today.month
+    projected = []
     while (year, month) <= (end.year, end.month):
         is_current_month = (year, month) == (today.year, today.month)
         for row in _project_dividend_payments_for_month(
@@ -1435,15 +1443,41 @@ def _forward_calendar_income(holdings, events, today=None, recorded_outside=None
                 if recorded > 0:
                     month_recorded[ticker] = month_recorded.get(ticker, 0.0) + recorded
                 month_payment_count += 1
-            if not today < pay_date <= end:
-                continue
-            if forecast_rows is not None and (year - today.year) * 12 + month - today.month <= 1:
-                forecast_rows.append(row)
-            by_ticker[ticker] = by_ticker.get(ticker, 0.0) + income
-            payment_count += 1
+            if pay_date > today:
+                projected.append((row, pay_date, income, ticker, year, month))
         month += 1
         if month > 12:
             year, month = year + 1, 1
+
+    freq_by_ticker = {}
+    for source in (holdings or [], events or []):
+        for item in source:
+            ticker = str(item.get("ticker") or "").strip().upper()
+            freq = str(item.get("freq") or item.get("div_frequency") or "").strip().upper()
+            if ticker and freq:
+                freq_by_ticker[ticker] = freq
+
+    current_index = today.year * 12 + today.month
+    future_this_month = {
+        ticker for _row, _pay_date, _income, ticker, year, month in projected
+        if (year, month) == (today.year, today.month)
+    }
+    for row, pay_date, income, ticker, year, month in projected:
+        freq = str(row.get("freq") or freq_by_ticker.get(ticker) or "").strip().upper()
+        if freq in ("W", "52"):
+            if pay_date > end:
+                continue
+        else:
+            # Twelve cycle months: this month through eleven ahead when a
+            # payment is still due, otherwise the next twelve months.
+            start_index = current_index if ticker in future_this_month else current_index + 1
+            pay_index = year * 12 + month
+            if not start_index <= pay_index <= start_index + 11:
+                continue
+        if forecast_rows is not None and (year - today.year) * 12 + month - today.month <= 1:
+            forecast_rows.append(row)
+        by_ticker[ticker] = by_ticker.get(ticker, 0.0) + income
+        payment_count += 1
 
     # A fund sold since it paid is off the calendar but its cash was received.
     # A ticker still held is the calendar's to count, recorded cash included.
