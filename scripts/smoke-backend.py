@@ -16,6 +16,35 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BACKEND = os.path.join(ROOT, "backend")
 
 
+def use_sample_option_chains():
+    """Exercise the real positioning route and calculations without live Yahoo access."""
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    import pandas as pd
+    from routes import positioning
+
+    # A fixed intraday session keeps the test out of the after-close history table.
+    positioning.eastern_now = lambda: datetime(2026, 12, 11, 14)
+    prices = pd.DataFrame({"Close": [95, 96, 97, 98, 99, 100]},
+                          index=pd.bdate_range(end="2026-12-11", periods=6))
+    contracts = pd.DataFrame({"strike": [99, 101], "impliedVolatility": [.2, .2],
+                              "openInterest": [10, 20]})
+    ticker = SimpleNamespace(
+        history=lambda **kwargs: prices.copy(),
+        options=["2026-12-18", "2026-12-24", "2027-01-08"],
+        option_chain=lambda expiry: SimpleNamespace(calls=contracts, puts=contracts),
+    )
+    # Replace only this route's references. Other pages share the real modules
+    # and can put the Yahoo gateway into cooldown while tests run in parallel.
+    positioning.yf = SimpleNamespace(Ticker=lambda symbol: ticker)
+    positioning.yahoo_gateway = SimpleNamespace(
+        call=lambda fetch, **kwargs: fetch(),
+        coalesce=lambda key, fetch: fetch(),
+        is_cooling_down=lambda: False,
+    )
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit("Usage: python scripts/smoke-backend.py <database folder> <port>")
@@ -30,6 +59,8 @@ def main():
     os.chdir(BACKEND)
     import app  # noqa: E402  (after PORTFOLIO_DB_DIR is set)
     import logging
+
+    use_sample_option_chains()
 
     # One line per request drowns the test report; errors still print.
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
