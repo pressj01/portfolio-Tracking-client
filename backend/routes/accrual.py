@@ -788,7 +788,7 @@ def action_center():
                     f"differ{'' if count != 1 else 's'} materially from receipts",
                     f"{label}: combined monthly difference of ${combined:,.2f}. Largest: {top['ticker']} "
                     f"received ${top['received']:,.2f} against a ${top['expected']:,.2f} forecast.",
-                    "/distributions?tab=forecast-accuracy",
+                    "/income-health?tab=forecast-accuracy",
                     cta="Open Forecast Accuracy",
                     metric=count,
                     impact=combined,
@@ -895,7 +895,7 @@ def action_center():
                     f"{ch['ticker']} moved from {_dh.STATUS_LABEL[ch['from']]} to {_dh.STATUS_LABEL[ch['to']]}",
                     f"Distribution Health on {day:%b} {day.day}:{why} "
                     "Check whether the payout is being earned or paid from capital.",
-                    "/distributions?tab=health",
+                    "/income-health?tab=health",
                     cta="Open Distribution Health",
                     ticker=ch["ticker"],
                     **affected([ch], annual=True),

@@ -596,7 +596,7 @@ class ActionCenterCompletionApiTest(unittest.TestCase):
         self.assertEqual(item["priority"], "warning")
         self.assertEqual(item["title"], "ZZQI moved from Watch to Uncovered")
         self.assertIn("1Y total return covered 40% of the payout.", item["detail"])
-        self.assertEqual(item["route"], "/distributions?tab=health")
+        self.assertEqual(item["route"], "/income-health?tab=health")
         self.assertTrue(item["can_complete"])
         self.assertFalse(any(i.startswith("distribution-health-gone") for i in items))
 

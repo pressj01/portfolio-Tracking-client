@@ -1628,6 +1628,11 @@ html[data-privacy~="charts"] .js-plotly-plot :is(.hoverlayer, .modebar) {
   margin-bottom: 1.5rem;
   color: var(--accent);
 }
+/* A screen shown as a tab of a hub page (Performance) is itself a .page:
+   the hub already pads it. */
+.workspace-page .page {
+  padding: 0;
+}
 
 /* Cards */
 .card {

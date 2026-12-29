@@ -10,17 +10,18 @@
  * `<Routes location=…>`: Split View is itself a route, and React Router rejects
  * an overridden location that does not sit under the parent route's path. The
  * cost is that a pane's `useLocation`/`useParams` see the Split View URL, so a
- * pane opens a screen in its default state rather than a deep-linked one —
- * which is what a pane is for.
+ * hub receives its own pane query and navigation callback below.
  *
  * The nav bar has a separate data model because it nests sub-groups. Split
  * View flattens that model to optgroups after Menu Control ordering and
  * visibility have been applied, without changing routes.
  */
 import React, { lazy, Suspense } from 'react'
-import { Navigate, Routes, Route } from 'react-router-dom'
+import { Navigate, Routes, Route, useLocation } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
 import { generalScannerRoute } from './utils/optionScannerCatalog'
+import { incomeHealthRedirect } from './utils/incomeHealthTabs'
+import { performanceRedirect } from './utils/performanceWorkspace'
 
 // Every screen but the Dashboard loads when first opened, so the app starts
 // without parsing all of them up front. `screen` remembers each loader so the
@@ -46,10 +47,9 @@ const ManageHoldings = screen(() => import('./pages/ManageHoldings'))
 const Settings = screen(() => import('./pages/Settings'))
 const HealthOfData = screen(() => import('./pages/HealthOfData'))
 const Categories = screen(() => import('./pages/Categories'))
-const GrowthWorkspace = screen(() => import('./pages/GrowthWorkspace'))
+const Performance = screen(() => import('./pages/Performance'))
 const DividendAnalysis = screen(() => import('./pages/DividendAnalysis'))
 const Distributions = screen(() => import('./pages/Distributions'))
-const TotalReturn = screen(() => import('./pages/TotalReturn'))
 const ETFScreen = screen(() => import('./pages/ETFScreen'))
 const DividendCalendar = screen(() => import('./pages/DividendCalendar'))
 const EarningsCalendar = screen(() => import('./pages/EarningsCalendar'))
@@ -87,12 +87,10 @@ const RetirementReadiness = screen(() => import('./pages/RetirementReadiness'))
 const CashFlowSustainability = screen(() => import('./pages/CashFlowSustainability'))
 const CashFlowCalendar = screen(() => import('./pages/CashFlowCalendar'))
 const MonthlyReport = screen(() => import('./pages/MonthlyReport'))
-const TimeMachine = screen(() => import('./pages/TimeMachine'))
 const DecisionJournal = screen(() => import('./pages/DecisionJournal'))
 const DividendHistory = screen(() => import('./pages/DividendHistory'))
 const DividendLedger = screen(() => import('./pages/DividendLedger'))
 const ReinvestmentImpact = screen(() => import('./pages/ReinvestmentImpact'))
-const GainsLosses = screen(() => import('./pages/GainsLosses'))
 const TaxLossHarvest = screen(() => import('./pages/TaxLossHarvest'))
 const BlendedYield = screen(() => import('./pages/BlendedYield'))
 const SafeWithdrawal = screen(() => import('./pages/SafeWithdrawal'))
@@ -169,26 +167,24 @@ export const PAGE_GROUPS = [
     pages: [
       { path: '/holdings', label: 'Holdings', element: <ManageHoldings /> },
       { path: '/monthly-report', label: 'Monthly Portfolio Report', element: <MonthlyReport /> },
-      { path: '/time-machine', label: 'Portfolio Time Machine', element: <TimeMachine /> },
       { path: '/ask-portfolio', label: 'Ask Your Portfolio', element: <AskPortfolio /> },
       { path: '/decision-journal', label: 'Investment Decision Journal', element: <DecisionJournal /> },
       { path: '/categories', label: 'Categories', element: <Categories /> },
       { path: '/holding-targets', label: 'Holding Targets', element: <HoldingTargets /> },
-      { path: '/growth', label: 'Growth', element: <GrowthWorkspace /> },
+      { path: '/performance', label: 'Performance', element: <Performance /> },
       { path: '/retirement-readiness', label: 'Retirement Readiness', element: <RetirementReadiness /> },
       { path: '/cash-flow', label: 'Cash Flow & Sustainability', element: <CashFlowSustainability /> },
       { path: '/cash-flow-calendar', label: 'Cash Flow Calendar', element: <CashFlowCalendar /> },
       { path: '/income-stress', label: 'Income Stress Test & Cash Runway', element: <CashFlowCalendar stress /> },
       { path: '/dividends', label: 'Dividends', element: <DividendAnalysis /> },
-      { path: '/distributions', label: 'Distributions', element: <Distributions /> },
+      { path: '/distributions', label: 'Distributions', element: <Distributions key="records" /> },
+      { path: '/income-health', label: 'Income health', element: <Distributions key="health" hub="health" /> },
       { path: '/dividend-ledger', label: 'Daily, Weekly & Monthly Payments', element: <DividendLedger /> },
       { path: '/div-calendar', label: 'Dividend Calendar', element: <DividendCalendar /> },
       { path: '/earnings-calendar', label: 'Earnings Calendar', element: <EarningsCalendar /> },
       { path: '/div-compare', label: 'Dividend Compare', element: <DividendCompare /> },
       { path: '/dividend-history', label: 'Dividend History', element: <DividendHistory /> },
       { path: '/reinvestment-impact', label: 'Reinvestment Impact', element: <ReinvestmentImpact /> },
-      { path: '/total-return', label: 'Total Return', element: <TotalReturn /> },
-      { path: '/gains-losses', label: 'Gains & Losses', element: <GainsLosses /> },
       { path: '/safe-withdrawal', label: 'Safe Withdrawal', element: <SafeWithdrawal /> },
       { path: '/dividend-calculator', label: 'Dividend Calculator', element: <DividendCalculator /> },
       { path: '/watchlist', label: 'Watchlist', element: <Watchlist /> },
@@ -223,7 +219,6 @@ export const PAGE_GROUPS = [
       { path: '/analytics', label: 'Portfolio Analytics', element: <Analytics /> },
       { path: '/diversification', label: 'Diversification', element: <Diversification key="holdings" /> },
       { path: '/diversification/sectors', label: 'Sector Exposure', element: <Diversification key="sectors" initialTab="sectors" /> },
-      { path: '/diversification/income', label: 'Income Concentration', element: <Diversification key="income" initialTab="income" /> },
       // No menu entry of its own: the Income Floor stress test links here.
       { path: '/diversification/stress', label: 'Stress Test', element: <Diversification key="stress" initialTab="stress" /> },
       { path: '/fund-definitions', label: 'Fund Definitions', element: <FundDefinitions /> },
@@ -298,9 +293,20 @@ const EXTRA_ROUTES = [
   // Split view is reachable from the menu but deliberately not offered inside a
   // pane: a pane showing the split page would nest panes inside panes.
   { path: '/split-screen', element: <SplitScreen /> },
-  { path: '/growth-2', element: <Navigate to="/growth?tab=dollars" replace /> },
   { path: '/common-info', element: <Navigate to="/" replace /> },
 ]
+
+// Pages that became tabs of the Performance and Income health hubs. The old
+// address still works: it redirects to the tab, and a Split View pane saved
+// with it opens the hub (see canonicalPagePath).
+const LEGACY_PAGES = new Set([
+  '/growth', '/growth-2', '/total-return', '/gains-losses', '/time-machine', '/diversification/income',
+])
+
+function LegacyRedirect() {
+  const { pathname, search } = useLocation()
+  return <Navigate to={canonicalPagePath(pathname + search)} replace />
+}
 
 const ALL_PAGES = PAGE_GROUPS.flatMap(section => section.pages)
 
@@ -308,7 +314,20 @@ const PAGE_BY_PATH = new Map(ALL_PAGES.map(page => [page.path, page]))
 
 export const pathnameOf = (path) => String(path || '/').split('?')[0].split('#')[0]
 
-export const pageLabel = (path) => PAGE_BY_PATH.get(pathnameOf(path))?.label || ''
+/** The page an old address now lives on: /total-return → /performance?tab=total-return. */
+export const canonicalPagePath = (path) => {
+  const pathname = pathnameOf(path)
+  if (pathname === '/common-info') return '/'
+  const search = path.slice(pathname.length)
+  if (pathname === '/diversification/income') return '/income-health?tab=concentration'
+  if (pathname === '/distributions') {
+    const params = new URLSearchParams(search)
+    return incomeHealthRedirect(params.get('tab'), params.get('ticker')) || path
+  }
+  return performanceRedirect(pathname, search) || path
+}
+
+export const pageLabel = (path) => PAGE_BY_PATH.get(pathnameOf(canonicalPagePath(path)))?.label || ''
 
 /**
  * A pane path is only usable if it still resolves to a screen. Stored paths
@@ -321,19 +340,23 @@ export const isKnownPagePath = (path) => {
   // then render as `undefined`, which falls back to the address bar's page.
   if (typeof path !== 'string' || !path.startsWith('/')) return false
   const pathname = pathnameOf(path)
-  if (pathname === '/growth-2' || pathname === '/common-info') return true
+  if (pathname === '/common-info' || LEGACY_PAGES.has(pathname)) return true
   if (PAGE_BY_PATH.has(pathname)) return true
   // Detail routes (/closed-cef-info/AGD) are known by their parent.
   return ALL_PAGES.some(page => page.path !== '/' && pathname.startsWith(`${page.path}/`))
 }
 
 /** The screen a Split View pane should render, or null if the path is stale. */
-export const pageElement = (path) => {
-  const pathname = pathnameOf(path)
-  const page = pathname === '/growth-2' ? PAGE_BY_PATH.get('/growth')
-    : pathname === '/common-info' ? PAGE_BY_PATH.get('/')
-      : PAGE_BY_PATH.get(pathname)
-  return page ? <Suspense fallback={<PageLoading />}>{page.element}</Suspense> : null
+export const pageElement = (path, navigate) => {
+  const target = canonicalPagePath(path)
+  const pathname = pathnameOf(target)
+  const page = PAGE_BY_PATH.get(pathname)
+  if (!page) return null
+  const hub = ['/performance', '/income-health', '/distributions'].includes(pathname)
+  const element = hub ? React.cloneElement(page.element, {
+    pane: { search: target.slice(pathname.length), navigate },
+  }) : page.element
+  return <Suspense fallback={<PageLoading />}>{element}</Suspense>
 }
 
 /** Shown while a screen's code loads, usually a fraction of a second. */
@@ -374,6 +397,9 @@ export default function AppRoutes() {
   return (
     <Suspense fallback={<PageLoading />}>
       <Routes>
+        {[...LEGACY_PAGES].map(path => (
+          <Route key={path} path={path} element={<LegacyRedirect />} />
+        ))}
         {[...ALL_PAGES, ...EXTRA_ROUTES].map(page => (
           <Route key={page.path} path={page.path} element={
             // Keyed so each screen mounts a new boundary, which shows
