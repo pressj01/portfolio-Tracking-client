@@ -151,7 +151,62 @@ first: 1, 5 and 8.
 
 ### Still open from earlier lists
 
-- [ ] **10. Older August review.** Some items in
-  [improvement-suggestions.md](improvement-suggestions.md) (safer backups, a
-  transaction duplicate check) may still be open; check them against the
-  current code before relying on that list. Schwab sync is listed above.
+- [x] **10. Older August review.** Checked against the code on 2026-12-28:
+  backups use SQLite's backup API (`db_backup.py`) and equity trades carry a
+  duplicate-check identity (`transaction_identity.py`). Schwab sync is listed
+  above.
+
+## Remaining suggestions (2026-12-28)
+
+What was still open from the 2026-12-28 suggestion list and the earlier lists,
+checked against master's code that evening (some items were done in Codex and
+Grok sessions). Tick an item and add where it landed when it ships.
+
+### Started, not on master
+
+- [ ] **Return of capital lowers cost basis.** Realized gains on Gains & Losses,
+  the Annual Tax Report and Tax-Loss Harvest ignore return of capital.
+  Unfinished work is saved as commit `31cd98f` on the local branch
+  `feat/roc-reduces-cost-basis` (`backend/roc_basis.py`,
+  `test_roc_basis.py`). Not reviewed or tested.
+- [ ] **Keep NAV assessment and thesis price histories across restarts.** A cold
+  Action Center still spends most of its time re-fetching them. Unfinished
+  work (a 12-hour `market_data_cache` entry, `test_nav_history_cache.py`) is in
+  the same commit `31cd98f`, mixed with the item above; split them into two
+  PRs.
+- [ ] **Count holdings entered directly on Owner in the dividend calendar.**
+  The calendar reads only Owner's linked accounts, so such a holding is
+  missing from the Dashboard's income while Cash Flow counts it. PR #161 is
+  open and needs master merged in.
+
+### Partly done
+
+- [ ] **Run the smoke tests without live market data.** #157 gave Options
+  Positioning fixed option chains; `scripts/smoke-backend.py` still reads
+  Yahoo for everything else, so Monthly Report sometimes fails, then passes on
+  retry.
+- [ ] **Keep moving shared helpers out of `backend/app.py`.** One group moved
+  (`dividend_calendar_data.py`, with `scripts/split_app_routes.py --helpers`);
+  app.py is about 21,100 lines. Next: the "Startup" section (about 4,400
+  lines of helpers).
+- [ ] **More end-to-end tests of money flows.** Import, Dashboard totals,
+  restore and Settings are covered (`e2e/`); other high-risk flows are not.
+
+### Not started
+
+- [ ] **Run the owner copy from a built UI.** `npm run electron` loads the Vite
+  dev server (unminified Plotly, React development mode). E*TRADE and
+  SnapTrade are switched on by `import.meta.env.DEV`, so this needs an owner
+  build mode that keeps them (see AGENTS.md before touching either).
+- [ ] **Quarterly payers counted 3 of 4 times in the calendar's next twelve
+  months** (seen on ARCC), probably the window edge around a late-December
+  payment. Not confirmed.
+- [ ] **Load holdings once on the Dashboard.** `/api/holdings` is requested from
+  three places, and `/api/categories/data` more than once.
+- [ ] **Split `src/index.css` by page.** It is about 650 KB and loads at startup.
+- [ ] **Ship a release.** The last tag is v1.37.25 (2026-12-17); many features
+  since then are unreleased.
+- [ ] **Check the numbers against the 1099s.** The Annual Tax Report only
+  estimates a 1099-DIV; there is no way to enter or import the real forms
+  and compare.
+
