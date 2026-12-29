@@ -18,10 +18,13 @@ export function DividendMonthEvent({ ev }) {
       style={{ borderLeftColor: ev.color || 'var(--teal)' }}
       title={`${ev.ticker} - ${description}\n${amountEstimated ? 'Estimated payment' : 'Payment'}: ${formatMoney(payment)}\nYield: ${yieldPct == null ? 'Unavailable' : `${yieldPct.toFixed(2)}%`}\nEx-dividend: ${ev.date || 'Unavailable'}\n${statusDescription}`}
     >
+      {/* Two letters of a ticker aren't a whole symbol Privacy Mode can
+          recognize, so the badge is marked as ticker text for it to hide. */}
       <div
         className="dc-month-event-icon"
         style={{ background: `${ev.color || '#8899aa'}22`, color: ev.color || 'var(--text-soft)' }}
         aria-hidden="true"
+        data-security="tickers"
       >
         {String(ev.ticker || '?').slice(0, 2)}
       </div>

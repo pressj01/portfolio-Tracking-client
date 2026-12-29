@@ -721,6 +721,7 @@ export default function DividendCalendar() {
                             className="divcal-agenda-icon"
                             style={{ background: `${ev.color || '#8899aa'}22`, color: ev.color || 'var(--text-soft)' }}
                             aria-hidden="true"
+                            data-security="tickers"
                           >
                             {String(ev.ticker || '?').slice(0, 2)}
                           </div>
