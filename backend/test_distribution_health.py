@@ -203,6 +203,50 @@ class EndpointTests(unittest.TestCase):
         conn.row_factory = sqlite3.Row
         return conn
 
+    def test_holdings_schedule_precedes_sparse_yahoo_history(self):
+        conn = self._conn()
+        conn.execute("UPDATE all_account_info SET div_frequency = 'W', div_frequency_locked = 1 WHERE ticker = 'AAAA'")
+        conn.execute("UPDATE all_account_info SET div_frequency = 'Weekly' WHERE ticker = 'BBBB'")
+        conn.execute("UPDATE all_account_info SET div_frequency = NULL WHERE ticker = 'CCCC'")
+        # A larger, unlocked position in another account must not override the lock.
+        conn.execute("INSERT INTO all_account_info (ticker, profile_id, quantity, div_frequency) "
+                     "VALUES ('AAAA', 2, 100, 'M')")
+        conn.commit()
+        conn.close()
+        market = {
+            "prices": [{"date": (TODAY - timedelta(days=i)).isoformat(), "close": 10}
+                       for i in range(40, -1, -1)],
+            "distributions": [{"date": (TODAY - timedelta(days=i)).isoformat(), "amount": 0.1}
+                              for i in (28, 14, 0)],
+            "distributions_complete": True, "corporate_actions_resolved": True, "provider": "Yahoo",
+        }
+        with patch.object(self.app, "_cef_row_map", return_value={}), \
+             patch.object(self.app, "_income_fund_kind", return_value="option_income"), \
+             patch.object(self.app, "_nav_screen_market_history", return_value=market), \
+             patch.object(self.app, "_distribution_market_end", return_value=TODAY):
+            rows, _ = self.app._distribution_health_rows([1, 2])
+        self.assertEqual({r["ticker"]: r["frequency"] for r in rows},
+                         {"AAAA": "Weekly", "BBBB": "Weekly", "CCCC": "Biweekly"})
+
+    def test_saved_frequency_survives_missing_prices_or_payouts(self):
+        conn = self._conn()
+        conn.execute("UPDATE all_account_info SET div_frequency = 'Q' WHERE ticker = 'AAAA'")
+        conn.execute("UPDATE all_account_info SET div_frequency = 'W' WHERE ticker = 'BBBB'")
+        conn.execute("UPDATE all_account_info SET div_frequency = NULL WHERE ticker = 'CCCC'")
+        conn.commit()
+        conn.close()
+        no_payouts = {"prices": [{"date": TODAY.isoformat(), "close": 10}],
+                      "distributions_complete": True, "corporate_actions_resolved": True}
+        with patch.object(self.app, "_cef_row_map", return_value={}), \
+             patch.object(self.app, "_income_fund_kind", return_value="option_income"), \
+             patch.object(self.app, "_nav_screen_market_history",
+                          side_effect=lambda t, *_: no_payouts if t == "AAAA" else None), \
+             patch.object(self.app, "_distribution_market_end", return_value=TODAY):
+            rows, _ = self.app._distribution_health_rows([1])
+        self.assertEqual({r["ticker"]: r.get("frequency") for r in rows},
+                         {"AAAA": "Quarterly", "BBBB": "Weekly", "CCCC": None})
+        self.assertTrue(all(r["status"] == "unknown" for r in rows))
+
     def test_reports_only_held_cefs_and_option_income_funds(self):
         prices = _prices(10.0, 10.0, years=3)
         market = {"prices": [{"date": d.isoformat(), "close": c} for d, c in prices.items()],
