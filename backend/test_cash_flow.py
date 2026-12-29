@@ -193,6 +193,92 @@ class CashFlowApiTest(unittest.TestCase):
         self.assertFalse(streaming["essential"])
         self.assertEqual(streaming["category"], "Entertainment")
 
+    def _other_writer_can_lock(self):
+        """True when a second connection can take the write lock right away."""
+        other = sqlite3.connect(self.db_path, timeout=0)
+        try:
+            other.execute("BEGIN IMMEDIATE")
+            other.rollback()
+            return True
+        except sqlite3.OperationalError:
+            return False
+        finally:
+            other.close()
+
+    def test_reading_settings_leaves_the_write_lock_free(self):
+        from cash_flow import settings_for_plan
+
+        conn = self._get_connection()
+        try:
+            settings = settings_for_plan(conn, self.plan_id)
+            self.assertEqual(settings["plan_id"], self.plan_id)
+            self.assertFalse(conn.in_transaction)
+            self.assertTrue(self._other_writer_can_lock())
+        finally:
+            conn.close()
+
+    def test_summary_holds_no_transaction_while_it_waits_for_calendar_income(self):
+        # The summary reads the calendar's income, which waits for the shared
+        # calendar build. An open transaction at that point kept the whole
+        # database's write lock for as long as the build took.
+        from routes import dividend_calendar
+
+        seen = []
+        real = dividend_calendar.planning_income_for_view
+
+        def recording(conn, *args, **kwargs):
+            seen.append((conn.in_transaction, self._other_writer_can_lock()))
+            return real(conn, *args, **kwargs)
+
+        self._add(name="Rent", amount=1000, essential=True)
+        with patch.object(dividend_calendar, "planning_income_for_view", recording):
+            response = self.client.get(
+                f"/api/cash-flow/summary?profile_id=1&plan_id={self.plan_id}&month=2026-03"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(seen)
+        self.assertEqual(set(seen), {(False, True)})
+
+    def test_missing_settings_row_is_created_and_committed(self):
+        from cash_flow import settings_for_plan
+
+        conn = self._get_connection()
+        conn.execute("DELETE FROM cash_flow_settings WHERE plan_id = ?", (self.plan_id,))
+        conn.commit()
+        try:
+            settings = settings_for_plan(conn, self.plan_id)
+            self.assertEqual(settings["horizon_years"], 20)
+            self.assertFalse(conn.in_transaction)
+        finally:
+            conn.close()
+        check = self._get_connection()
+        try:
+            row = check.execute(
+                "SELECT 1 FROM cash_flow_settings WHERE plan_id = ?", (self.plan_id,)
+            ).fetchone()
+            self.assertIsNotNone(row)
+        finally:
+            check.close()
+
+    def test_default_settings_inside_a_caller_transaction_are_not_committed(self):
+        from cash_flow import ensure_settings
+
+        conn = self._get_connection()
+        try:
+            cur = conn.execute(
+                """INSERT INTO cash_flow_plans (name, scope_type, scope_id, is_default)
+                   VALUES ('Draft', 'profile', 1, 0)"""
+            )
+            draft_id = cur.lastrowid
+            ensure_settings(conn, draft_id)
+            self.assertTrue(conn.in_transaction)
+            conn.rollback()
+            self.assertIsNone(conn.execute(
+                "SELECT 1 FROM cash_flow_settings WHERE plan_id = ?", (draft_id,)
+            ).fetchone())
+        finally:
+            conn.close()
+
     def test_simulation_can_charge_only_essential_expenses(self):
         self._add(name="Rent", amount=800, essential=True)
         self._add(name="Travel", amount=5000, essential=False)
