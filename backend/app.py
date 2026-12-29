@@ -16695,6 +16695,39 @@ def _yf_div_pay_dates(tickers):
     return found
 
 
+def _owner_only_tickers(conn, is_aggregate, profile_ids, read_ids):
+    """Tickers held on Owner itself that none of its linked accounts hold.
+
+    The Owner view reads the linked accounts so their imports count once, but
+    a holding entered directly on Owner lives in no linked account. Matches
+    Cash Flow's fold-in (`_cash_flow_portfolio_for_view`): a ticker any linked
+    account still holds is left to that account, so nothing counts twice.
+    The check ignores reinvest settings, so a cash-only or DRIP-only calendar
+    never picks up Owner's copy of a ticker a linked account holds the other way.
+    """
+    requested = list(dict.fromkeys(int(pid) for pid in (profile_ids or [1])))
+    if is_aggregate or requested != [1] or 1 in read_ids:
+        return []
+    placeholders = ",".join("?" * len(read_ids))
+    rows = conn.execute(
+        f"""SELECT DISTINCT UPPER(TRIM(ticker)) AS ticker
+            FROM all_account_info
+            WHERE profile_id = 1
+              AND COALESCE(quantity, 0) > 0
+              AND TRIM(COALESCE(ticker, '')) <> ''
+              AND UPPER(TRIM(ticker)) NOT IN (
+                  SELECT UPPER(TRIM(ticker))
+                  FROM all_account_info
+                  WHERE profile_id IN ({placeholders})
+                    AND COALESCE(quantity, 0) > 0
+                    AND ticker IS NOT NULL
+              )
+            ORDER BY 1""",
+        list(read_ids),
+    ).fetchall()
+    return [row["ticker"] for row in rows]
+
+
 def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cash_only=False, drip_only=False):
     """Return current holdings and actual payment history for the active view.
 
@@ -16703,6 +16736,8 @@ def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cas
     account's tickers or dates, while an aggregate combines only its configured
     members.  Owner reads its linked source accounts once, matching the other
     portfolio roll-up screens and avoiding duplicated Owner snapshot rows.
+    Tickers held only on Owner itself are read from Owner too, as Cash Flow
+    does, so a holding typed onto Owner is not dropped from the income here.
     """
     from datetime import date, timedelta
 
@@ -16712,6 +16747,18 @@ def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cas
         return []
 
     placeholders = ",".join("?" * len(ids))
+    # Every query below reads the same scope: the view's accounts, plus
+    # Owner's own rows for the tickers no linked account holds.
+    owner_only = _owner_only_tickers(conn, is_aggregate, profile_ids, ids)
+    scope_sql = f"profile_id IN ({placeholders})"
+    scope_params = list(ids)
+    if owner_only:
+        owner_placeholders = ",".join("?" * len(owner_only))
+        scope_sql = (
+            f"({scope_sql} OR (profile_id = 1"
+            f" AND UPPER(TRIM(ticker)) IN ({owner_placeholders})))"
+        )
+        scope_params.extend(owner_only)
     # Filter before grouping so a ticker can pay cash in one account and
     # reinvest in another. The normal Dividend Calendar includes both.
     if cash_only and drip_only:
@@ -16726,19 +16773,19 @@ def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cas
                    estim_payment_per_year, approx_monthly_income, import_date,
                    purchase_date
             FROM all_account_info
-            WHERE profile_id IN ({placeholders})
+            WHERE {scope_sql}
               AND COALESCE(quantity, 0) > 0
               {cash_filter}
             ORDER BY ticker,
                      CASE WHEN import_date IS NULL OR import_date = '' THEN 1 ELSE 0 END,
                      import_date DESC""",
-        ids,
+        scope_params,
     ).fetchall()
     # Who held what before an ex-date decides which distributions each account
     # is actually paid, so carry the recent ledger alongside the quantities.
     try:
         share_flows = _share_flows_since(
-            conn, ids,
+            conn, [*ids, 1] if owner_only else ids,
             date.today() - timedelta(days=DIVIDEND_ENTITLEMENT_LOOKBACK_DAYS),
         )
     except Exception:
@@ -16872,7 +16919,7 @@ def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cas
         history_rows = conn.execute(
             f"""SELECT UPPER(TRIM(ticker)) AS ticker, payment_date, SUM(amount) AS amount
                 FROM dividend_payments
-                WHERE profile_id IN ({placeholders})
+                WHERE {scope_sql}
                   AND UPPER(TRIM(ticker)) IN ({ticker_placeholders})
                   AND payment_date >= ?
                   AND payment_date <= ?
@@ -16880,7 +16927,7 @@ def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cas
                   AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'
                 GROUP BY UPPER(TRIM(ticker)), payment_date
                 ORDER BY ticker, payment_date""",
-            [*ids, *tickers, history_start, date.today().isoformat()],
+            [*scope_params, *tickers, history_start, date.today().isoformat()],
         ).fetchall()
         history_by_ticker = {}
         last_payment_cash = {}
@@ -16903,14 +16950,14 @@ def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cas
             f"""SELECT UPPER(TRIM(ticker)) AS ticker, profile_id, payment_date,
                        SUM(amount) AS amount
                 FROM dividend_payments
-                WHERE profile_id IN ({placeholders})
+                WHERE {scope_sql}
                   AND UPPER(TRIM(ticker)) IN ({ticker_placeholders})
                   AND payment_date >= ?
                   AND payment_date <= ?
                   AND LOWER(COALESCE(source, '')) != 'refresh_estimate'
                   AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'
                 GROUP BY UPPER(TRIM(ticker)), profile_id, payment_date""",
-            [*ids, *tickers, history_start, date.today().isoformat()],
+            [*scope_params, *tickers, history_start, date.today().isoformat()],
         ).fetchall()
         cash_by_account = {}
         for row in account_rows:
@@ -16931,11 +16978,11 @@ def _dividend_calendar_holdings_for_view(conn, is_aggregate, profile_ids, *, cas
             f"""SELECT profile_id, MAX(payment_date) AS last_payment,
                        MAX(coverage_end_date) AS coverage_end
                 FROM dividend_payments
-                WHERE profile_id IN ({placeholders})
+                WHERE {scope_sql}
                   AND LOWER(COALESCE(source, '')) != 'refresh_estimate'
                   AND LOWER(COALESCE(source, '')) NOT LIKE '%estimate%'
                 GROUP BY profile_id""",
-            ids,
+            scope_params,
         ).fetchall()
         for row in reach_rows:
             reached = [

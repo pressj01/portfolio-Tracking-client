@@ -93,6 +93,66 @@ class DividendCalendarScopeTest(unittest.TestCase):
         self.assertEqual(rows["AAA"]["profile_count"], 2)
         self.assertEqual(rows["AAA"]["payment_history"], [self.actual_date])
 
+    def _add_owner_only_holding(self):
+        conn = self._connect()
+        self._holding(conn, 1, "EEE", 7)
+        conn.executemany(
+            """INSERT OR REPLACE INTO dividend_payments
+               (ticker, profile_id, payment_date, amount, source)
+               VALUES (?, ?, ?, ?, ?)""",
+            [
+                ("EEE", 1, self.actual_date, 7.0, "manual"),
+                # Owner's copy of a linked account's payment: never read.
+                ("AAA", 1, self.actual_date, 999.0, "schwab_transactions"),
+            ],
+        )
+        conn.commit()
+        conn.close()
+
+    def test_owner_keeps_a_holding_entered_directly_on_owner(self):
+        self._add_owner_only_holding()
+
+        rows = {row["ticker"]: row for row in self._rows(False, [1])}
+        self.assertEqual(set(rows), {"AAA", "BBB", "CCC", "EEE"})
+        self.assertEqual(rows["EEE"]["quantity"], 7)
+        self.assertEqual(rows["EEE"]["annual_income"], 84)
+        self.assertEqual(rows["EEE"]["payment_history"], [self.actual_date])
+        # The linked accounts still own AAA: Owner's snapshot row stays out.
+        self.assertEqual(rows["AAA"]["quantity"], 15)
+        self.assertEqual(rows["AAA"]["payment_cash_by_date"], {self.actual_date: 1.0})
+
+    def test_owner_only_holding_stays_out_of_single_accounts_and_aggregates(self):
+        self._add_owner_only_holding()
+
+        self.assertNotIn("EEE", {row["ticker"] for row in self._rows(False, [6])})
+        self.assertNotIn("EEE", {row["ticker"] for row in self._rows(True, [6, 7])})
+
+    def test_owner_calendar_income_matches_cash_flow(self):
+        self._add_owner_only_holding()
+
+        conn = self._connect()
+        try:
+            cash_flow = app_module._cash_flow_portfolio_for_view(conn, False, [1])
+        finally:
+            conn.close()
+        calendar_income = sum(row["annual_income"] for row in self._rows(False, [1]))
+        self.assertEqual(round(calendar_income, 2), cash_flow["annual_income"])
+
+    def test_cash_only_view_skips_owner_copy_of_a_reinvested_ticker(self):
+        # AAA reinvests in both linked accounts, but Owner's stale copy says
+        # cash. It is still the linked accounts' ticker, so it stays out.
+        conn = self._connect()
+        conn.execute("UPDATE all_account_info SET reinvest = 'Y' WHERE ticker = 'AAA' AND profile_id IN (6, 7)")
+        conn.execute("UPDATE all_account_info SET reinvest = 'N' WHERE ticker = 'AAA' AND profile_id = 1")
+        conn.commit()
+        try:
+            rows = app_module._dividend_calendar_holdings_for_view(
+                conn, False, [1], cash_only=True
+            )
+        finally:
+            conn.close()
+        self.assertNotIn("AAA", {row["ticker"] for row in rows})
+
     def test_individual_account_keeps_its_own_tickers_and_dates(self):
         rows = {row["ticker"]: row for row in self._rows(False, [6])}
         self.assertEqual(set(rows), {"AAA", "BBB"})
