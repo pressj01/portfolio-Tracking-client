@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { diagnostics } from './diagnostics.js'
+import { diagnostics, diagnosticsCsv } from './diagnostics.js'
 import { wrapFetchForPending } from './pendingRequests.js'
 
 test('diagnostics only export known categories and counts from potentially sensitive fields', () => {
@@ -21,6 +21,11 @@ test('diagnostics only export known categories and counts from potentially sensi
   }, [{ event: 'backend ready', at, message: hidden }, { event: hidden, at }, { event: 'backend ready', at: hidden }])
   const json = JSON.stringify(report)
   assert.doesNotMatch(json, /private-content|98123|api_key/)
+  const csv = diagnosticsCsv(report)
+  assert.doesNotMatch(csv, /private-content|98123|api_key/)
+  assert.match(csv, /Portfolio,Check 1 · prices and dividends,amber,2026-11-03,,No new price,1/)
+  assert.match(csv, /Portfolio,Check 1 · prices and dividends,amber,2026-11-03,,Behind latest session,1/)
+  assert.match(csv, /Yahoo requests,blocked,2,/)
   assert.deepEqual(report.desktop_log, [{ event: 'backend ready', at }])
   const health = report.data_health
   assert.equal(health.portfolio[0].check, 'prices and dividends')
@@ -46,4 +51,26 @@ test('request history is bounded and excludes paths, query strings, bodies and e
   assert.equal(report.request_log[0].area, 'holdings')
   assert.equal(report.request_log.at(-1).outcome, 'network error')
   assert.doesNotMatch(JSON.stringify(report), /private-content|987654/)
+})
+
+test('CSV keeps healthy checks, dates and zero counts in a fixed set of columns', () => {
+  const report = diagnostics('1.2.3', {
+    portfolio: [{ status: 'green', updated: '2026-11-04', updated_time: '14:05', data_through: '2026-11-03' }],
+    connections: [], sources: [], records: [],
+    backup: { status: 'green', latest: '2026-11-02 10:00' },
+    yahoo_activity: { rows: [] },
+  }, [])
+  const lines = diagnosticsCsv(report).split('\r\n')
+  assert.equal(lines[0], '\uFEFFSection,Check or event,Status or value,Timestamp,Data through,Issue,Affected count')
+  assert.ok(lines.includes('Portfolio,Check 1 · prices and dividends,green,2026-11-04 14:05,2026-11-03,,'))
+  assert.ok(lines.includes('Backup,Latest backup,green,2026-11-02 10:00,,,'))
+  assert.ok(lines.includes('Yahoo requests,attempts,0,,,,'))
+  assert.ok(lines.includes('Desktop log,Events,No events,,,,'))
+  assert.ok(lines.every(line => line.split(',').length === 7))
+})
+
+test('CSV quotes punctuation and treats formula-like text as literal text', () => {
+  const csv = diagnosticsCsv(diagnostics('=sample,"quoted"', null))
+  assert.ok(csv.includes(`Report,App version,"'=sample,""quoted""",,,,`))
+  assert.ok(csv.includes('Desktop log,Events,Unavailable,'))
 })

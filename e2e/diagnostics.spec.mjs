@@ -1,12 +1,15 @@
 import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
-async function download(page) {
+async function download(page, format) {
   const file = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Save diagnostics' }).click()
   const result = await file
-  expect(result.suggestedFilename()).toMatch(/^portfolio-diagnostics-.*\.json$/)
-  return JSON.parse(await readFile(await result.path(), 'utf8'))
+  expect(result.suggestedFilename()).toMatch(/^portfolio-diagnostics-/)
+  expect(result.suggestedFilename().endsWith('.' + format)).toBe(true)
+  const text = await readFile(await result.path(), 'utf8')
+  expect(text).not.toContain('private-content')
+  return format === 'json' ? JSON.parse(text) : text
 }
 
 test('save a private health report locally, even if a later health check fails', async ({ page }) => {
@@ -19,19 +22,31 @@ test('save a private health report locally, even if a later health check fails',
     }
   })
   await page.goto('/#/health-of-data')
-  const report = await download(page)
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  const format = page.getByRole('combobox', { name: 'Diagnostics format' })
+  await expect(format).toHaveValue('csv')
+  const csv = await download(page, 'csv')
+  expect(csv).toMatch(/^\uFEFFSection,Check or event,/)
+  expect(csv).toContain('Report,App version,' + pkg.version + ',')
+  expect(csv).toContain('Providers,Yahoo Finance,')
+  expect(csv).toContain('Request log,data-health,200,')
+  expect(csv).toContain('Desktop log,database error,')
+
+  await format.selectOption('json')
+  const report = await download(page, 'json')
   expect(report.app_version).toBe(pkg.version)
   expect(report.data_health.providers.some(p => p.check === 'Yahoo Finance')).toBe(true)
   expect(report.request_log).toContainEqual(expect.objectContaining({ area: 'data-health', outcome: 200 }))
   expect(report.desktop_log[0].event).toBe('database error')
-  expect(JSON.stringify(report)).not.toContain('private-content')
 
   await page.route('**/api/data-health?*', route => route.fulfill({ status: 503, body: 'private-content' }))
   await page.getByRole('button', { name: 'Check again' }).click()
   await expect(page.getByText(/Health check failed/)).toBeVisible()
-  const fallback = await download(page)
+  const fallback = await download(page, 'json')
   expect(fallback.data_health.status).toBe('unavailable')
   expect(fallback.request_log).toContainEqual(expect.objectContaining({ area: 'data-health', outcome: 503 }))
-  expect(JSON.stringify(fallback)).not.toContain('private-content')
+  await format.selectOption('csv')
+  const fallbackCsv = await download(page, 'csv')
+  expect(fallbackCsv).toContain('Data health,Overall,unavailable,')
+  expect(fallbackCsv).toContain('Request log,data-health,503,')
 })
