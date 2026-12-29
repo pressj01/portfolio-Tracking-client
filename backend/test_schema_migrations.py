@@ -92,12 +92,26 @@ class ShippedMigrationTests(_DbCase):
     def test_first_income_forecast_survives_restart(self):
         database.ensure_tables_exist(self.conn)
         self.assertIn(7, sm.applied_versions(self.conn))
-        self.conn.execute("INSERT INTO income_forecasts VALUES ('2,3', '2027-01', '2026-12-16', '[]')")
+        self.conn.execute("""INSERT INTO income_forecasts (account_ids, month, captured_on, payments)
+                             VALUES ('2,3', '2027-01', '2026-12-16', '[]')""")
         database.ensure_tables_exist(self.conn)
         with self.assertRaises(sqlite3.IntegrityError):
-            self.conn.execute("INSERT INTO income_forecasts VALUES ('2,3', '2027-01', '2026-12-20', '[]')")
+            self.conn.execute("""INSERT INTO income_forecasts (account_ids, month, captured_on, payments)
+                                 VALUES ('2,3', '2027-01', '2026-12-20', '[]')""")
         self.assertEqual(self.conn.execute("SELECT captured_on FROM income_forecasts").fetchone()[0],
                          "2026-12-16")
+
+    def test_saved_calendar_forecasts_gain_an_empty_trailing_slot(self):
+        from unittest.mock import patch
+        with patch.object(sm, "MIGRATIONS", sm.MIGRATIONS[:19]):
+            database.ensure_tables_exist(self.conn)
+        self.conn.execute("""INSERT INTO income_forecasts (account_ids, month, captured_on, payments)
+                             VALUES ('2', '2027-01', '2026-12-16', '[]')""")
+        self.assertIn(20, sm.run_migrations(self.conn))
+        self.assertEqual(self.conn.execute(
+            "SELECT captured_on, trailing, trailing_captured_on FROM income_forecasts"
+        ).fetchone(), ("2026-12-16", None, None))
+        self.assertEqual(sm.run_migrations(self.conn), [])
 
     def test_holding_refresh_status_survives_restart(self):
         database.ensure_tables_exist(self.conn)

@@ -1508,16 +1508,15 @@ def div_calendar_forward_income():
         )
         # Reuse the exact Dashboard projection. A snapshot failure must not
         # take the Dashboard down. The Forecast Accuracy tab can retry it.
-        if rows:
+        try:
+            conn = _app.get_connection()
             try:
-                conn = _app.get_connection()
-                try:
-                    income_forecasts.capture(conn, ids, today, rows)
-                    conn.commit()
-                finally:
-                    conn.close()
-            except Exception:
-                _app.app.logger.warning("Could not save income forecast", exc_info=True)
+                income_forecasts.capture(conn, ids, today, rows, holdings)
+                conn.commit()
+            finally:
+                conn.close()
+        except Exception:
+            _app.app.logger.warning("Could not save income forecast", exc_info=True)
         return jsonify(result)
     except Exception as e:
         return jsonify(error=str(e)), 500
@@ -1531,16 +1530,20 @@ def forecast_accuracy():
     try:
         ids = _app._cash_profile_ids_for_read(conn, aggregate, profiles)
         # Reliability reads the track record without freezing a new forecast.
-        missing = [] if request.args.get("saved_only") == "1" else income_forecasts.missing_months(conn, ids, today)
+        saved_only = request.args.get("saved_only") == "1"
+        missing = [] if saved_only else income_forecasts.missing_months(conn, ids, today)
+        trailing_missing = set() if saved_only else income_forecasts.missing_trailing(conn, ids, today)
         warning = None
-        if missing:
+        if missing or trailing_missing:
             try:
                 holdings = _app._dividend_calendar_holdings_for_view(conn, aggregate, profiles)
                 if holdings:
-                    events = _app._build_cal_events(holdings, aggregate, profiles)
-                    projections = (row for month in sorted(missing)
-                                   for row in _project_dividend_payments_for_month(holdings, events, month))
-                    income_forecasts.capture(conn, ids, today, projections)
+                    projections = []
+                    if missing:
+                        events = _app._build_cal_events(holdings, aggregate, profiles)
+                        projections = [row for month in sorted(missing)
+                                       for row in _project_dividend_payments_for_month(holdings, events, month)]
+                    income_forecasts.capture(conn, ids, today, projections, holdings)
                     conn.commit()
             except Exception:
                 conn.rollback()
