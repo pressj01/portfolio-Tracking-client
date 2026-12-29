@@ -4,7 +4,7 @@ import DistributionSortHeader from '../components/DistributionSortHeader'
 import useTableSort from '../utils/useTableSort'
 import { formatMoney, formatMoneyDelta } from '../utils/money'
 import { scheduleEstimator, tradeHistory } from '../utils/incomeSchedule'
-import { breakdown, calendarMonths, compareLookbacks, trackRecord, paymentComparison, DEFAULT_LOOKBACK, MAX_LOOKBACK, lookbackMonths } from '../utils/forecastAccuracy'
+import { breakdown, calendarMonths, compareLookbacks, trackRecord, methodComparison, paymentComparison, DEFAULT_LOOKBACK, MAX_LOOKBACK, lookbackMonths } from '../utils/forecastAccuracy'
 
 const status = { upcoming: 'Upcoming', open: 'In progress', incomplete: 'Check imports', complete: 'Scored', untracked: 'No forecast', historical: 'Historical estimate' }
 const percent = n => n == null ? '—' : n.toFixed(1) + '%'
@@ -13,11 +13,12 @@ const day = iso => new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { m
 const monthName = m => new Date(m.start + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
 const duration = n => n === 1 ? '1 month' : n + ' months'
 
-function Amounts({ item, upcoming }) {
+function Amounts({ item, upcoming, trailing = false }) {
   const diff = item.difference
   const noReceipt = !item.rows.some(row => row.received.length)
   return <>
     <td>{item.forecast == null ? '—' : cash(item.forecast)}</td>
+    {trailing && <td>{item.trailing == null ? '—' : cash(item.trailing)}</td>}
     <td>{upcoming || !item.rows.length ? '—' : noReceipt
       ? <span className="forecast-none" title="No payment recorded for this period. The comparison uses zero received.">None recorded</span>
       : cash(item.actual)}</td>
@@ -25,6 +26,7 @@ function Amounts({ item, upcoming }) {
       {diff == null ? '—' : diff === 0 ? cash(0) : formatMoneyDelta(diff / 100)}
     </td>
     <td>{percent(item.accuracy)}</td>
+    {trailing && <td>{percent(item.trailingAccuracy)}</td>}
   </>
 }
 
@@ -50,6 +52,7 @@ function Payments({ row, complete }) {
     {row.inputs ? <span>Prior receipts &nbsp; {row.inputs.map(([month, cents]) =>
       month + ' · ' + cash(cents)).join(', ')}{!row.scheduled && ' · Average ' + cash(Math.round(row.estimate))}</span>
       : <span>Forecast &nbsp; {dates(row.expected)}</span>}
+    {row.trailing != null && <span>Trailing-rate &nbsp; {cash(row.trailing)} for the month</span>}
     {row.scheduled && <ScheduleDetail plan={row.scheduled} />}
     <span>Received &nbsp; {row.received.length ? dates(row.received) : 'No payment recorded in this period.'}</span>
     {!row.received.length && row.inputs && !row.scheduled && <span>The estimate spreads earlier receipts across all months in the lookback.
@@ -61,12 +64,15 @@ function Payments({ row, complete }) {
 
 function Breakdown({ months, selected, providers }) {
   const [expanded, setExpanded] = useState(null)
+  const trailing = Boolean(selected.trailing_captured) && !selected.basis
   const columns = [
     { key: 'name', label: providers ? 'Provider' : 'Ticker', type: 'string', text: true },
-    { key: 'forecast', label: selected.basis ? 'Historical estimate' : 'Forecast', type: 'number' },
+    { key: 'forecast', label: selected.basis ? 'Historical estimate' : 'Calendar', type: 'number' },
+    ...(trailing ? [{ key: 'trailing', label: 'Trailing-rate', type: 'number' }] : []),
     { key: 'actual', label: 'Received', type: 'number' },
     { key: 'difference', label: 'Difference', type: 'number' },
-    { key: 'accuracy', label: 'Accuracy', type: 'number' },
+    { key: 'accuracy', label: trailing ? 'Calendar accuracy' : 'Accuracy', type: 'number' },
+    ...(trailing ? [{ key: 'trailingAccuracy', label: 'Trailing accuracy', type: 'number' }] : []),
     { key: 'over', label: selected.basis ? 'Estimate too high' : 'Forecast too high', type: 'number', tip: 'Count over full months using the same comparison method.' },
   ]
   const { sorted, sort, onSort } = useTableSort(breakdown(months, selected, providers), columns)
@@ -79,7 +85,7 @@ function Breakdown({ months, selected, providers }) {
             onClick={() => setExpanded(expanded === item.name ? null : item.name)}>
             {expanded === item.name ? '▾ ' : '▸ '}<span data-security={providers ? 'companies' : 'tickers'}>{item.name}</span>
           </button></td>
-          <Amounts item={item} upcoming={selected.status === 'upcoming'} />
+          <Amounts item={item} upcoming={selected.status === 'upcoming'} trailing={trailing} />
           <td>{item.count ? item.over + ' of ' + item.count : '—'}</td>
         </tr>
         {expanded === item.name && <tr className="dist-drip-detail"><td colSpan={columns.length}>
@@ -88,7 +94,7 @@ function Breakdown({ months, selected, providers }) {
       </Fragment>)}</tbody>
       <tfoot><tr>
         <th scope="row">All tickers ({selected.rows.length}){selected.partial && ' · partial period'}</th>
-        <Amounts item={selected} upcoming={selected.status === 'upcoming'} />
+        <Amounts item={selected} upcoming={selected.status === 'upcoming'} trailing={trailing} />
         <td>—</td>
       </tr></tfoot>
     </table>
@@ -304,7 +310,10 @@ export default function ForecastAccuracy({ refreshKey }) {
   // A month without a saved forecast belongs with the historical estimates.
   const historical = Boolean(selected.basis) || !selected.captured
   const history = trackRecord(months, historical)
+  const trailingHistory = historical ? null : trackRecord(months, false, 'trailing')
+  const methods = historical ? null : methodComparison(months)
   const visible = months.filter(m => m === selected || m.rows.length)
+  const showTrailing = visible.some(m => m.trailing_captured)
   return <>
     <div className="dist-controls">
       <h2>Income Forecast Accuracy</h2>
@@ -325,26 +334,38 @@ export default function ForecastAccuracy({ refreshKey }) {
     <p className="dist-note">{estimator
       ? 'Historical estimates use past payment dates and amounts, adjusted for trades recorded before the month began.'
       : 'Historical estimates average payments over the selected lookback.'}
-      {' '}The Dashboard and this tab save next month’s calendar forecast. Changing the historical method leaves saved forecasts unchanged.</p>
+      {' '}The Dashboard and this tab save next month’s calendar forecast and the trailing-year monthly rate. Changing the historical method leaves saved forecasts unchanged.</p>
     {data.warning && <p className="alert alert-error" role="alert">{data.warning}</p>}
       <LookbackComparison months={months} lookback={lookback} choose={changeLookback} estimator={estimator} />
-      {history && <div className="summary-strip">
-        <div className="summary-card dist-metric"><div className="summary-label">{historical ? 'Historical estimates' : 'Saved forecasts'} · all-time weighted accuracy</div>
+      {(history || trailingHistory) && <div className="summary-strip">
+        {history && <div className="summary-card dist-metric"><div className="summary-label">{historical ? 'Historical estimates' : 'Calendar forecasts'} · all-time weighted accuracy</div>
           <div className="summary-value">{percent(history.accuracy)}</div>
-          <div className="summary-sub">{history.count} full {history.count === 1 ? 'month' : 'months'} scored</div></div>
-        <div className="summary-card dist-metric"><div className="summary-label">Monthly error range</div>
+          <div className="summary-sub">{history.count} full {history.count === 1 ? 'month' : 'months'} scored</div></div>}
+        {trailingHistory && <div className="summary-card dist-metric"><div className="summary-label">Trailing-rate · all-time weighted accuracy</div>
+          <div className="summary-value">{percent(trailingHistory.accuracy)}</div>
+          <div className="summary-sub">{trailingHistory.count} full {trailingHistory.count === 1 ? 'month' : 'months'} scored</div></div>}
+        {history && <div className="summary-card dist-metric"><div className="summary-label">{historical ? 'Monthly error range' : 'Calendar error range'}</div>
           <div className="summary-value">{percent(history.low)}{percent(history.low) !== percent(history.high) && ' to ' + percent(history.high)}</div>
-          <div className="summary-sub">Negative means receipts fell short</div></div>
+          <div className="summary-sub">Negative means receipts fell short</div></div>}
+        {methods && <div className="summary-card dist-metric"><div className="summary-label">Closer method</div>
+          <div className="summary-value">{methods.calendarCloser === methods.trailingCloser ? 'Tied'
+            : methods.calendarCloser > methods.trailingCloser ? 'Calendar' : 'Trailing-rate'}</div>
+          <div className="summary-sub">{methods.calendarCloser} calendar · {methods.trailingCloser} trailing-rate
+            {methods.ties ? ' · ' + methods.ties + ' tied' : ''} across {methods.count} {methods.count === 1 ? 'month' : 'months'}</div></div>}
       </div>}
+      {!historical && !trailingHistory && <p className="dist-note">Trailing-rate scores appear after the first full month that saved both methods. Partial months keep the calendar score only, because the trailing-year rate is a full-month estimate.</p>}
       <IncomeGaps pf={pf} version={version} changed={() => setVersion(v => v + 1)} />
       <div ref={table} className="holdings-table-wrap dist-table-wrap forecast-months">
         <table className="holdings-table dist-table">
-          <thead><tr><th>Month</th><th>Saved on</th><th>Forecast or estimate</th><th>Received</th><th>Difference</th><th>Accuracy</th><th>Status</th></tr></thead>
+          <thead><tr><th>Month</th><th>Saved on</th><th>{showTrailing ? 'Calendar' : 'Forecast or estimate'}</th>
+            {showTrailing && <th>Trailing-rate</th>}<th>Received</th><th>Difference</th>
+            <th>{showTrailing ? 'Calendar accuracy' : 'Accuracy'}</th>
+            {showTrailing && <th>Trailing accuracy</th>}<th>Status</th></tr></thead>
           <tbody>{visible.map(m => <tr key={m.month} className={selected === m ? 'dist-selected-row' : ''}>
             <td><button type="button" className="dist-ticker" aria-pressed={m === selected} onClick={() => setChoice(m.month)}>
               {monthName(m)}{m.partial && ' · partial'}</button></td>
-            <td>{m.captured || '—'}</td>
-            <Amounts item={m} upcoming={m.status === 'upcoming'} />
+            <td>{m.captured || '—'}{m.trailing_captured && m.trailing_captured !== m.captured ? ' · trailing ' + m.trailing_captured : ''}</td>
+            <Amounts item={m} upcoming={m.status === 'upcoming'} trailing={showTrailing} />
             <td>{status[m.status]}</td>
           </tr>)}</tbody>
         </table>
@@ -356,6 +377,7 @@ export default function ForecastAccuracy({ refreshKey }) {
         <p>Past amounts are scaled to the estimated opening shares using the trade ledger before each payment as a proxy for shares entitled. Incomplete trades, splits and payment date shifts can distort this estimate. Neither method can anticipate unexpected payout changes or new trades during the month.</p>
         <p>Difference is received minus forecast. Accuracy is 100% minus the absolute difference as a percentage of the forecast, with a minimum of 0%. A zero forecast has no score. For weighted accuracy, subtract the sum of absolute monthly differences as a percentage of total forecast income from 100%. Partial months are excluded from historical statistics.</p>
         <p>Receipts include reinvested and manually recorded payments. Projected payments are excluded. Each payment counts on its recorded date, even if it moves into another month. Changes in shares or timing can affect the result. All holdings in the selected accounts count, including those later sold.</p>
+        <p>The trailing-rate forecast is each holding’s annual income estimate divided by 12, frozen on the same day as the calendar forecast. It is the previous Dashboard method: a typical month, so a quarterly fund contributes every month. Both methods are scored against the same receipts on full months. Partial months keep the calendar score only. The closer-method card counts months, not dollars.</p>
       </details>
       <div className="dist-controls">
         <h2>{day(selected.start)} – {day(selected.end)}, {selected.month.slice(0, 4)}</h2>
@@ -365,11 +387,13 @@ export default function ForecastAccuracy({ refreshKey }) {
       </div>
       {selected.rows.length > 0 && <div className="forecast-totals" role="group" aria-label="All ticker totals">
         <strong>All {selected.rows.length} {selected.rows.length === 1 ? 'ticker' : 'tickers'}{selected.partial && ' · partial period'}</strong>
-        <span>{selected.basis ? 'Historical estimate' : 'Forecast'} <strong>{selected.forecast == null ? '—' : cash(selected.forecast)}</strong></span>
+        <span>{selected.basis ? 'Historical estimate' : 'Calendar'} <strong>{selected.forecast == null ? '—' : cash(selected.forecast)}</strong></span>
+        {selected.trailing != null && <span>Trailing-rate <strong>{cash(selected.trailing)}</strong></span>}
         <span>{selected.status === 'open' ? 'Received so far' : 'Received'} <strong>{selected.status === 'upcoming' ? '—' : cash(selected.actual)}</strong></span>
         {selected.difference != null && <span>Difference <strong className={selected.difference < 0 ? 'dist-negative' : selected.difference > 0 ? 'dist-positive' : ''}>
           {selected.difference === 0 ? cash(0) : formatMoneyDelta(selected.difference / 100)}</strong></span>}
-        {selected.accuracy != null && <span>Accuracy <strong>{percent(selected.accuracy)}</strong></span>}
+        {selected.accuracy != null && <span>Calendar accuracy <strong>{percent(selected.accuracy)}</strong></span>}
+        {selected.trailingAccuracy != null && <span>Trailing accuracy <strong>{percent(selected.trailingAccuracy)}</strong></span>}
       </div>}
       {selected.status === 'incomplete' && (selected.income_gaps?.length
         ? <p className="dist-note"><strong>Dividend records look incomplete: {selected.income_gaps.map(g => g.account + ' (' + g.reason + ')').join(', ')}.</strong> This month is left out of scores and the error range. See Missing income records above.</p>
@@ -379,6 +403,8 @@ export default function ForecastAccuracy({ refreshKey }) {
         {' '}({selected.basis.map(key => monthName({ start: key + '-01' })).reverse().join(', ')}). Expand a row for the calculation. Missing imports, trades and irregular payouts can affect this comparison.
         “Estimate too high” counts historical estimates that exceeded receipts.</p>}
       {['open', 'upcoming'].includes(selected.status) && <p className="dist-note">Scores appear after month-end when imports cover this period for every account.</p>}
+      {selected.trailing_captured && selected.partial && <p className="dist-note">Trailing-rate is a full-month estimate, so this partial period keeps the calendar score only.</p>}
+      {selected.captured && !selected.trailing_captured && selected.status !== 'historical' && <p className="dist-note">This month saved a calendar forecast before trailing-rate tracking began. Later months keep both methods.</p>}
       {selected.status === 'untracked' && <p className="dist-note">No forecast was saved for {monthName(selected)}. Accuracy is unavailable.
         {selected.rows.length > 0 && ' Expand a row to see recorded payments.'}</p>}
       {selected.rows.length ? <>
