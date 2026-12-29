@@ -205,6 +205,7 @@ from refresh_sessions import (
 )
 from dividend_ledger import build_ledger as build_dividend_ledger, week_start_for
 from distribution_analysis import (
+    CADENCES as DISTRIBUTION_CADENCES,
     ESTIMATE_SOURCES as DISTRIBUTION_ESTIMATE_SOURCES,
     analyze_distribution_market,
     build_distribution_history,
@@ -18356,10 +18357,19 @@ def _distribution_health_rows(pids=None):
     conn = get_connection()
     try:
         held = [dict(r) for r in conn.execute(
-            f"""SELECT ticker, MAX(description) AS description, MAX(div_frequency) AS frequency,
+            f"""WITH holdings AS (
+                    SELECT ticker, description, current_value, estim_payment_per_year,
+                           FIRST_VALUE(TRIM(div_frequency)) OVER (
+                               PARTITION BY UPPER(ticker)
+                               ORDER BY NULLIF(TRIM(div_frequency), '') IS NULL,
+                                        COALESCE(div_frequency_locked, 0) DESC, quantity DESC,
+                                        profile_id
+                           ) AS frequency
+                    FROM all_account_info WHERE {where}
+                )
+                SELECT ticker, MAX(description) AS description, frequency,
                        SUM(current_value) AS value, SUM(estim_payment_per_year) AS annual_income
-                FROM all_account_info
-                WHERE {where}
+                FROM holdings
                 GROUP BY UPPER(ticker)""", args)]
     finally:
         conn.close()
@@ -18378,12 +18388,15 @@ def _distribution_health_rows(pids=None):
 
     def assess(f):
         ticker = f["ticker"]
+        saved = str(f.get("frequency") or "").upper()
+        cadence = _distribution_frequency_code(saved) or saved or None
         try:
             market_symbol = _yahoo_symbol_for_ticker(ticker)
             end = _distribution_market_end(market_symbol, today)
             market = _nav_screen_market_history(market_symbol, datetime.date(1900, 1, 1), end)
-            hint = str(f.get("frequency") or "").upper()
-            analysis = analyze_distribution_market(market, end, _distribution_frequency_code(hint) or hint)
+            # Prefer Holdings for the current schedule. Missing Yahoo payouts
+            # can make a weekly fund appear biweekly. Keep historical events intact.
+            analysis = analyze_distribution_market(market, end, frequency_locked=cadence)
             prices = {}
             for p in (market or {}).get("prices") or []:
                 try:
@@ -18399,6 +18412,10 @@ def _distribution_health_rows(pids=None):
             app.logger.warning("Distribution health unavailable for %s", ticker, exc_info=True)
             result = {"kind": f["kind"], "status": "unknown",
                       "reasons": ["Could not load market history. Try again later."]}
+        # A missing price or payout history prevents coverage analysis, but
+        # the saved schedule is still available to display.
+        if cadence in DISTRIBUTION_CADENCES:
+            result["frequency"] = DISTRIBUTION_CADENCES[cadence][0]
         return {
             "ticker": ticker,
             "name": f.get("description"),
