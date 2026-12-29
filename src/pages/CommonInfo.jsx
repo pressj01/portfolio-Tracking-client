@@ -1219,6 +1219,8 @@ const COLUMN_DEFS = {
   },
 }
 
+const EMPTY_CATEGORY_DATA = { categories: [], unallocated: [] }
+
 async function readJson(responsePromise) {
   const response = await responsePromise
   const data = await response.json()
@@ -1377,12 +1379,22 @@ export function CommonInfoPanel({
   onNavChange,
   tickerGrades = {},
   tickerRisk = {},
+  // The Dashboard already reads /api/holdings (and re-reads it after each
+  // market refresh); it passes those rows here so the page asks once. Left
+  // undefined, as on the standalone page, the panel reads them itself.
+  holdings: sharedHoldings,
+  // Same arrangement for /api/categories/data: the Dashboard reads it for its
+  // overview and passes it here. Null means its read has not finished yet.
+  categoryData: sharedCategoryData,
 }) {
   const pf = useProfileFetch()
   const { selection, basisMode } = useProfile()
-  const [holdings, setHoldings] = useState([])
+  const holdingsShared = sharedHoldings !== undefined
+  const [holdings, setHoldings] = useState(() => (Array.isArray(sharedHoldings) ? sharedHoldings : []))
   const [gainsLosses, setGainsLosses] = useState(null)
-  const [categoryData, setCategoryData] = useState({ categories: [], unallocated: [] })
+  const categoriesShared = sharedCategoryData !== undefined
+  const [ownCategoryData, setCategoryData] = useState(EMPTY_CATEGORY_DATA)
+  const categoryData = categoriesShared ? (sharedCategoryData || EMPTY_CATEGORY_DATA) : ownCategoryData
   const [dividendGrowth, setDividendGrowth] = useState({})
   const { data: navAssessment, error: navError } = useNavAssessment(navRange, { enabled: navEnabled })
   const navStatus = !navEnabled ? 'disabled' : navAssessment ? 'ready' : navError ? 'error' : 'loading'
@@ -1405,15 +1417,15 @@ export function CommonInfoPanel({
     setLoading(true)
     setError(null)
     Promise.all([
-      readJson(pf('/api/holdings')),
+      holdingsShared ? null : readJson(pf('/api/holdings')),
       readJson(pf('/api/gains-losses/summary')),
-      readJson(pf('/api/categories/data')),
+      categoriesShared ? null : readJson(pf('/api/categories/data')),
     ])
       .then(([holdingRows, glRows, catRows]) => {
         if (!alive) return
-        setHoldings(Array.isArray(holdingRows) ? holdingRows : [])
+        if (!holdingsShared) setHoldings(Array.isArray(holdingRows) ? holdingRows : [])
         setGainsLosses(glRows || null)
-        setCategoryData(catRows || { categories: [], unallocated: [] })
+        if (!categoriesShared) setCategoryData(catRows || EMPTY_CATEGORY_DATA)
       })
       .catch(err => {
         if (!alive) return
@@ -1423,7 +1435,15 @@ export function CommonInfoPanel({
         if (alive) setLoading(false)
       })
     return () => { alive = false }
-  }, [pf, selection, basisMode])
+  }, [pf, selection, basisMode, holdingsShared, categoriesShared])
+
+  // Take each new set of shared rows (a refresh's fresh prices) as they come.
+  // Local optimistic edits (NAV scope) apply on top until the next set arrives.
+  const [syncedSharedHoldings, setSyncedSharedHoldings] = useState(sharedHoldings)
+  if (holdingsShared && sharedHoldings !== syncedSharedHoldings) {
+    setSyncedSharedHoldings(sharedHoldings)
+    setHoldings(Array.isArray(sharedHoldings) ? sharedHoldings : [])
+  }
 
   const growthTickers = useMemo(() => {
     const tickers = new Set()
