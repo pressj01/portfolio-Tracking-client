@@ -199,6 +199,41 @@ Section is the app.py section header the module came from.
 | `routes/watchlist.py` | Watchlist | 8 |
 | `routes/watchlist_io.py` | Watchlist Export / Import | 4 |
 
+## Moving shared helpers (`--helpers`)
+
+The route split keeps every helper that app.py, another route module or a test
+patch uses, which is why about 21,000 lines are still in app.py. `--helpers`
+moves such a group to a plain module, `backend/<module>.py`:
+
+```
+py -3.13 scripts/split_app_routes.py --helpers --start "def _is_money_market_holding" --end "def _safe_float" --module dividend_calendar_data --dry-run
+```
+
+`--start`/`--end` can be any line prefix, such as a `def`, since section
+headers in app.py don't always match what follows them. What changes:
+
+- **Shared names move too.** A moved name that the rest of app.py, a route
+  module (`_app.<name>`) or a test patch uses is listed as "moved but shared".
+  Every use of it, including calls between the moved functions, becomes
+  `_app.<name>`, so `patch.object(app_module, "<name>")` still reaches every
+  caller. Names only the moved code uses are called directly.
+- **app.py binds and re-exports the module** in the registration block
+  (`bind(sys.modules[__name__])`, then `from <module> import ...`), and the
+  module is added to `backend.spec`.
+- **It refuses** to move a route handler, or code that rebinds a shared name
+  (`global X; X = ...`), because app.py's re-export would keep the old object.
+- **New tests** for a moved helper that only the module itself uses must patch
+  it on the module (`patch.object(dividend_calendar_data, ...)`); the shared
+  ones can still be patched on the app module.
+
+Then run the suite and compare the endpoints that use the helpers before and
+after, as for a route group. `backend/test_split_app_routes_helpers.py` checks
+the tool itself.
+
+| Module | Moved from | Lines |
+|---|---|---|
+| `dividend_calendar_data.py` | `_is_money_market_holding` … `_recorded_month_cash_outside_holdings` (under "Annual Tax Report") | ~800 |
+
 ## What's left in app.py
 
 About 21,000 lines of shared code and no routes: helpers, caches and

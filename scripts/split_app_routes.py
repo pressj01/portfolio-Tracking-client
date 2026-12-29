@@ -1,4 +1,5 @@
-"""Move one section of backend/app.py into its own module under backend/routes/.
+"""Move one section of backend/app.py into its own module under backend/routes/
+(or, with --helpers, shared helpers into a plain backend/<module>.py).
 
 Usage (from the repository root):
 
@@ -344,7 +345,7 @@ def external_reads(module):
     return names
 
 
-def plan(start, end, module):
+def plan(start, end, module, helpers=False):
     text = APP.read_text(encoding="utf-8")
     lines = text.splitlines(keepends=True)
     s, e = find_section(lines, start, end)
@@ -364,6 +365,10 @@ def plan(start, end, module):
     # reaches both the moved code and app.py's other callers.
     rest_reads = {n.id for n in ast.walk(rest_tree) if isinstance(n, ast.Name)}
     rest_reads |= external_reads(module)
+    # --helpers: a shared helper may move to a plain module. app.py re-exports
+    # it, and every use of it, inside the new module too, goes through the app
+    # module (_app.<name>), so there is still one name a test patch replaces.
+    shared_ok = helpers
     spans, keep, move = [], [], []
     prev_end = 0
     for node in sec_tree.body:
@@ -374,7 +379,7 @@ def plan(start, end, module):
         blocked = names & (rest_rebinds | rest_import_time | rest_assigned)
         # A route handler moves even when app.py calls it (through the
         # re-export); any other shared name stays in app.py.
-        if not is_route_handler(node):
+        if not is_route_handler(node) and not shared_ok:
             blocked |= names & rest_reads
         (keep if blocked else move).append((span, node, names, blocked))
         del first
@@ -431,7 +436,14 @@ def plan(start, end, module):
             continue  # @app.route -> @_route
         loads.setdefault(node.id, []).append((node, import_time))
     imports, host, problems = set(), set(), []
+    kept_reads = {n.id for n in ast.walk(kept_tree) if isinstance(n, ast.Name)}
+    shared = moved_names & (rest_reads | kept_reads) if helpers else set()
     for name in sorted(loads):
+        if name in shared:
+            host.add(name)
+            if any(t for _, t in loads[name]):
+                problems.append(f"moved code reads shared {name!r} at import time")
+            continue
         if name in moved_names:
             continue
         kind = bindings.get(name)
@@ -452,6 +464,11 @@ def plan(start, end, module):
     rebinds = declared_globals & set(bindings) - moved_names
     if rebinds:
         problems.append(f"moved code rebinds app globals: {sorted(rebinds)}")
+    if declared_globals & shared:
+        # app.py's re-export would keep the old object while the module rebinds its own.
+        problems.append(f"moved code rebinds shared names: {sorted(declared_globals & shared)}")
+    if helpers and any(is_route_handler(node) for node in moved_tree.body):
+        problems.append("--helpers moves no routes; end the section before the first @app.route")
     if problems:
         raise SplitError("; ".join(problems))
 
@@ -462,7 +479,7 @@ def plan(start, end, module):
     return {
         "lines": lines, "s": s, "e": e, "keep": keep, "move": move, "kept_src": kept_src,
         "trailing": trailing, "body": body, "imports": sorted(imports), "host": sorted(host),
-        "moved_names": sorted(moved_names), "start": start,
+        "moved_names": sorted(moved_names), "start": start, "shared": sorted(shared),
     }
 
 
@@ -506,15 +523,45 @@ def register_routes(app_module):
 '''
 
 
-def apply(p, module, title):
-    ROUTES.mkdir(exist_ok=True)
-    init = ROUTES / "__init__.py"
-    if not init.exists():
-        init.write_text('"""Route groups moved out of app.py; see docs/backend-routes.md."""\n', encoding="utf-8")
-    target = ROUTES / f"{module}.py"
+HELPERS_TEMPLATE = '''"""{title}
+
+Moved out of backend/app.py by scripts/split_app_routes.py --helpers (see
+docs/backend-routes.md). app.py re-exports every name here. Names app.py
+owns, and the names here that app.py, route modules or tests also use, are
+read as ``_app.<name>`` when the code runs, so a test patch on the app module
+reaches every caller, including the ones in this module.
+"""
+
+{imports}
+
+_app = None  # the app module (app.py), set by bind
+
+
+{body}
+
+def bind(app_module):
+    """Read app.py's names from ``app_module``. The first module bound wins:
+    a test run can import app.py twice, as ``app`` and ``backend.app``."""
+    global _app
+    if _app is None:
+        _app = app_module
+'''
+
+
+def apply(p, module, title, helpers=False):
+    if helpers:
+        target = BACKEND / f"{module}.py"
+        template, package = HELPERS_TEMPLATE, ""
+    else:
+        ROUTES.mkdir(exist_ok=True)
+        init = ROUTES / "__init__.py"
+        if not init.exists():
+            init.write_text('"""Route groups moved out of app.py; see docs/backend-routes.md."""\n', encoding="utf-8")
+        target = ROUTES / f"{module}.py"
+        template, package = MODULE_TEMPLATE, "routes."
     if target.exists():
         raise SplitError(f"{target} already exists")
-    content = MODULE_TEMPLATE.format(title=title, imports="\n".join(p["imports"]), body=p["body"].rstrip() + "\n\n")
+    content = template.format(title=title, imports="\n".join(p["imports"]), body=p["body"].rstrip() + "\n\n")
     ast.parse(content)
     target.write_text(content, encoding="utf-8", newline="\n")
 
@@ -525,13 +572,22 @@ def apply(p, module, title):
         raise SplitError(f"registration anchor not found: {REGISTER_ANCHOR!r}")
     names = p["moved_names"]
     reexport = ",\n    ".join(names)
-    block = (
-        f"\n# {title}: moved to routes/{module}.py (scripts/split_app_routes.py).\n"
-        f"from routes import {module} as _routes_{module}  # noqa: E402\n"
-        f"_routes_{module}.register_routes(sys.modules[__name__])\n"
-        f"from routes.{module} import (  # noqa: E402,F401  re-exported: app.<name> keeps working\n"
-        f"    {reexport},\n)\n"
-    )
+    if helpers:
+        block = (
+            f"\n# {title}: moved to {module}.py (scripts/split_app_routes.py --helpers).\n"
+            f"import {module} as _helpers_{module}  # noqa: E402\n"
+            f"_helpers_{module}.bind(sys.modules[__name__])\n"
+            f"from {module} import (  # noqa: E402,F401  re-exported: app.<name> keeps working\n"
+            f"    {reexport},\n)\n"
+        )
+    else:
+        block = (
+            f"\n# {title}: moved to routes/{module}.py (scripts/split_app_routes.py).\n"
+            f"from routes import {module} as _routes_{module}  # noqa: E402\n"
+            f"_routes_{module}.register_routes(sys.modules[__name__])\n"
+            f"from routes.{module} import (  # noqa: E402,F401  re-exported: app.<name> keeps working\n"
+            f"    {reexport},\n)\n"
+        )
     text = text.replace(REGISTER_ANCHOR, REGISTER_ANCHOR + block, 1)
     ast.parse(text)
     APP.write_text(text, encoding="utf-8", newline="")
@@ -540,7 +596,7 @@ def apply(p, module, title):
     spec = BACKEND / "backend.spec"
     if spec.exists():
         s = spec.read_text(encoding="utf-8")
-        for mod in ("routes", f"routes.{module}"):
+        for mod in ((module,) if helpers else ("routes", f"routes.{module}")):
             if f"'{mod}'" not in s:
                 s = s.replace("'curl_cffi'] + curl_hiddenimports", f"'{mod}', 'curl_cffi'] + curl_hiddenimports", 1)
         spec.write_text(s, encoding="utf-8")
@@ -554,9 +610,12 @@ def main():
     ap.add_argument("--module", required=True)
     ap.add_argument("--title", help="one-line description for the module docstring")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--helpers", action="store_true",
+                    help="move shared helpers (no routes) to backend/<module>.py; every use of a "
+                         "shared name goes through the app module, so test patches still reach it")
     args = ap.parse_args()
     try:
-        p = plan(args.start, args.end, args.module)
+        p = plan(args.start, args.end, args.module, helpers=args.helpers)
     except SplitError as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
@@ -567,9 +626,11 @@ def main():
         print(f"  keep {sorted(names)} (used by the rest of app.py, other route modules or test patches: {sorted(blocked)})")
     print(f"Direct imports: {p['imports']}")
     print(f"Read from app.py as _app.<name> ({len(p['host'])}): {', '.join(p['host'])}")
+    if args.helpers:
+        print(f"Moved but shared, so used through _app ({len(p['shared'])}): {', '.join(p['shared'])}")
     if args.dry_run:
         return 0
-    target = apply(p, args.module, args.title or args.start.strip("# ─").strip())
+    target = apply(p, args.module, args.title or args.start.strip("# ─").strip(), helpers=args.helpers)
     print(f"Wrote {target.relative_to(ROOT)} and updated backend/app.py")
     return 0
 
