@@ -1062,11 +1062,7 @@ def _build_cal_events_locked(holdings=None, is_aggregate=None, profile_ids=None)
         return official_cache[key]
 
     # Pre-fetch yfinance pay dates for non-weekly tickers
-    yf_pay_dates = {}
-    for tkr in df.loc[~df["freq"].isin(["52", "W"]), "ticker"].tolist():
-        pd_date = _app._yf_div_pay_date(tkr)
-        if pd_date:
-            yf_pay_dates[tkr] = pd_date
+    yf_pay_dates = _app._yf_div_pay_dates(df.loc[~df["freq"].isin(["52", "W"]), "ticker"].tolist())
 
     events = []
 
