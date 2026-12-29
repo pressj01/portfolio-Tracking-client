@@ -22,13 +22,12 @@ export function isPaletteToggle(event) {
 const PAGE_KEYWORDS = {
   dashboard: ['home', 'overview'],
   'action-center': ['inbox', 'todo', 'tasks'],
-  growth: ['growth 2', 'portfolio growth 2', 'performance', 'vs market', 'dollars'],
-  'gains-losses': ['lots', 'g&l', 'gains'],
-  'total-return': ['return', 'performance'],
+  growth: ['growth', 'growth 2', 'portfolio growth 2', 'vs market', 'dollars', 'return'],
   'dividend-ledger': ['payments', 'paid', 'daily', 'weekly', 'monthly'],
   'dividend-calendar': ['div calendar', 'pay date'],
   dividends: ['yield', 'safety', 'payout'],
-  distributions: ['distribution health', 'coverage', 'return of capital', 'roc', 'analyzer', 'drip ledger', 'income floor'],
+  distributions: ['payments', 'analyzer', 'drip ledger', 'income floor'],
+  'income-health': ['safety', 'coverage', 'return of capital', 'roc', 'cut', 'sustainable'],
   diversification: ['stress test', 'crash', 'drawdown', 'scenario', 'x-ray', 'look-through'],
   'dividend-history': ['history', 'paid'],
   'dividend-compare': ['compare dividends'],
@@ -40,7 +39,6 @@ const PAGE_KEYWORDS = {
   'growth-income-freedom': ['freedom', 'retirement'],
   'menu-control': ['nav', 'menu', 'hide', 'preset'],
   holdings: ['positions', 'lots'],
-  'time-machine': ['history', 'as of', 'past portfolio', 'reconstruct'],
   'security-research': ['research', 'lookup', 'ticker'],
   'closed-cef-information': ['cef', 'discount', 'nav'],
   'general-option-scanner': ['gos', 'scanner'],
@@ -72,9 +70,21 @@ export function helpCatalogItems() {
   }))
 }
 
+// Words for a hub tab that its label and question do not already contain.
+const TAB_KEYWORDS = {
+  'time-machine': ['history', 'as of', 'past portfolio', 'reconstruct'],
+  lots: ['g&l', 'gains', 'losses', 'realized'],
+  'total-return': ['return'],
+  attribution: ['performance attribution', 'waterfall'],
+}
+
+/**
+ * Every menu page, then each tab of a hub page (Performance, Income health) as
+ * its own result, so a search for "Opportunity cost" opens that tab.
+ */
 export function pageCatalogItems(hiddenIds = []) {
   const hidden = new Set(hiddenIds)
-  return MENU_LINKS.map(link => ({
+  const pages = MENU_LINKS.map(link => ({
     id: `page:${link.id}`,
     type: 'page',
     label: link.label,
@@ -83,6 +93,16 @@ export function pageCatalogItems(hiddenIds = []) {
     hidden: hidden.has(link.id),
     keywords: PAGE_KEYWORDS[link.id] || [],
   }))
+  const tabs = MENU_LINKS.flatMap(link => link.tabs.map(tab => ({
+    id: `page:${link.id}:${tab.id}`,
+    type: 'page',
+    label: tab.label,
+    hint: `${link.label} tab${hidden.has(link.id) ? ' · Hidden' : ''}`,
+    path: `${link.path}?tab=${encodeURIComponent(tab.id)}`,
+    hidden: hidden.has(link.id),
+    keywords: [tab.title, ...(TAB_KEYWORDS[tab.id] || [])],
+  })))
+  return [...pages, ...tabs]
 }
 
 export function actionCatalogItems({ isRefreshing = false, basisMode = 'original', profiles = [], aggregates = [] } = {}) {

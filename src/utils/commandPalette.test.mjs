@@ -72,3 +72,15 @@ test('isPaletteToggle accepts Ctrl/Cmd+K and ignores Shift', () => {
   assert.equal(isPaletteToggle({ key: 'K', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }), true)
   assert.equal(isPaletteToggle({ key: 'k', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false }), false)
 })
+
+test('each hub tab is its own search result that opens that tab', () => {
+  const pages = pageCatalogItems([])
+  const opportunity = pages.find(page => page.id === 'page:growth:opportunity-cost')
+  assert.equal(opportunity.path, '/performance?tab=opportunity-cost')
+  assert.equal(opportunity.hint, 'Performance tab')
+  const risk = pages.find(page => page.id === 'page:income-health:at-risk')
+  assert.equal(risk.label, 'Income at Risk')
+  assert.equal(risk.path, '/income-health?tab=at-risk')
+  const hidden = pageCatalogItems(['growth']).find(page => page.id === 'page:growth:time-machine')
+  assert.equal(hidden.hidden, true)
+})

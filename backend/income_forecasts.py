@@ -1,4 +1,4 @@
-"""Original calendar forecasts and the ledger entries that can verify them."""
+"""Original calendar and trailing-rate forecasts, and the ledger that can verify them."""
 
 import calendar
 import json
@@ -140,30 +140,81 @@ def missing_months(conn, ids, today):
     return wanted.difference(row[0] for row in saved)
 
 
-def capture(conn, ids, today, projections):
-    """First nonempty forecast wins, even when two views load concurrently."""
-    pending = missing_months(conn, ids, today)
-    if not pending or not ids:
+def missing_trailing(conn, ids, today):
+    """Saved months that still need a trailing-rate snapshot, while they can be scored."""
+    if not ids:
+        return set()
+    pending = set()
+    for month, trailing in conn.execute(
+        "SELECT month, trailing FROM income_forecasts WHERE account_ids = ?",
+        (_scope(ids),),
+    ):
+        if trailing is None and valid_month(month) and _end(date.fromisoformat(month + "-01")) >= today:
+            pending.add(month)
+    return pending
+
+
+def trailing_rates(holdings):
+    """Each ticker's trailing-year monthly income, in cents.
+
+    This is the old Dashboard estimate: annual income / 12. It is a typical
+    month, not a list of pay dates, so a quarterly fund contributes every month.
+    """
+    amounts = defaultdict(int)
+    for holding in holdings or []:
+        ticker = str(holding.get("ticker") or "").strip().upper()
+        try:
+            monthly = float(holding.get("annual_income") or 0) / 12
+        except (TypeError, ValueError):
+            continue
+        if ticker and isfinite(monthly) and monthly > 0:
+            amounts[ticker] += round(monthly * 100)
+    return [[ticker, cents] for ticker, cents in sorted(amounts.items()) if cents > 0]
+
+
+def capture(conn, ids, today, projections, holdings=None):
+    """First nonempty forecast wins, even when two views load concurrently.
+
+    When holdings are supplied, the same capture also freezes the trailing-year
+    monthly rate. A month saved before that rate was stored can still receive
+    it until the month ends; the first trailing snapshot then wins.
+    """
+    if not ids:
         return
+    pending = missing_months(conn, ids, today)
     months = defaultdict(list)
-    for row in projections:
+    for row in projections or []:
         day = row["calendar_pay_date"]
         ticker = row["ticker"].strip().upper()
         amount = float(row.get("payment_income") or 0)
         if (day[:7] in pending and day > today.isoformat() and ticker
                 and not row.get("calendar_recorded") and isfinite(amount) and amount > 0):
             months[day[:7]].append([ticker, day, round(amount * 100)])
+    snapshot = json.dumps(trailing_rates(holdings)) if holdings is not None else None
+    captured = today.isoformat()
     for month, payments in months.items():
         conn.execute(
-            """INSERT INTO income_forecasts (account_ids, month, captured_on, payments)
-               VALUES (?, ?, ?, ?) ON CONFLICT(account_ids, month) DO NOTHING""",
-            (_scope(ids), month, today.isoformat(), json.dumps(sorted(payments))),
+            """INSERT INTO income_forecasts
+                   (account_ids, month, captured_on, payments, trailing, trailing_captured_on)
+               VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(account_ids, month) DO NOTHING""",
+            (_scope(ids), month, captured, json.dumps(sorted(payments)), snapshot,
+             captured if snapshot is not None else None),
+        )
+    if snapshot is None:
+        return
+    for month in missing_trailing(conn, ids, today):
+        conn.execute(
+            """UPDATE income_forecasts
+               SET trailing = ?, trailing_captured_on = ?
+               WHERE account_ids = ? AND month = ? AND trailing IS NULL""",
+            (snapshot, captured, _scope(ids), month),
         )
 
 
 def report(conn, ids, today, covers_window):
     snapshots = conn.execute(
-        """SELECT month, captured_on, payments FROM income_forecasts
+        """SELECT month, captured_on, payments, trailing, trailing_captured_on
+           FROM income_forecasts
            WHERE account_ids = ? ORDER BY month DESC""", (_scope(ids),)
     ).fetchall()
     result = {"as_of": today.isoformat(), "months": []}
@@ -213,10 +264,11 @@ def report(conn, ids, today, covers_window):
         FROM etf_provider_funds f JOIN etf_providers p ON p.id = f.provider_id
         GROUP BY 1 HAVING COUNT(DISTINCT p.id) = 1
     """))
-    saved = {month: (captured, payments) for month, captured, payments in snapshots}
+    saved = {month: (captured, payments, trailing, trailing_on)
+             for month, captured, payments, trailing, trailing_on in snapshots}
     missing = income_gaps(conn, ids, today)
     for month in sorted(saved.keys() | actuals.keys(), reverse=True):
-        captured, payments = saved.get(month, (None, "[]"))
+        captured, payments, trailing, trailing_on = saved.get(month, (None, "[]", None, None))
         month_start = date.fromisoformat(month + "-01")
         start = max(month_start, date.fromisoformat(captured) + timedelta(days=1)) if captured else month_start
         end = _end(month_start)
@@ -234,15 +286,22 @@ def report(conn, ids, today, covers_window):
         rows = defaultdict(lambda: {"expected": [], "received": []})
         for ticker, day, cents in json.loads(payments):
             rows[ticker]["expected"].append([day, cents])
+        trailing_rates_saved = None
+        if trailing is not None:
+            trailing_rates_saved = {ticker: cents for ticker, cents in json.loads(trailing)}
+            for ticker, cents in trailing_rates_saved.items():
+                rows[ticker]["trailing"] = cents
         for ticker, day, cents in actuals[month]:
             if day >= start.isoformat():
                 rows[ticker]["received"].append([day, cents])
         for ticker, row in rows.items():
             row.update(ticker=ticker, provider=providers.get(ticker),
                        trades=[t for t in trades[ticker] if captured < t[0] <= end.isoformat()] if captured else [])
+            if trailing_rates_saved is not None:
+                row.setdefault("trailing", 0)
         result["months"].append({
             "month": month, "captured": captured, "start": start.isoformat(), "end": end.isoformat(),
             "partial": start != month_start, "status": status, "gaps": gaps, "income_gaps": income,
-            "rows": list(rows.values()),
+            "trailing_captured": trailing_on, "rows": list(rows.values()),
         })
     return result

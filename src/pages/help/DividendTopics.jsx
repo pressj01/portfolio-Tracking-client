@@ -540,18 +540,26 @@ export function DistributionsHelp() {
     <div>
       <h2>Distributions</h2>
       <p style={{ marginBottom: '1rem' }}>
-        The Distributions page (Portfolio → Distributions) tracks what your holdings paid, how their payouts have changed, and
-        whether that income covers your spending. The ten tabs are <strong>Monthly Income</strong>, <strong>Forecast Accuracy</strong>, <strong>Dividend Reliability</strong>,
-        <strong> Distribution Analyzer</strong>, <strong>Distribution Changes</strong>, <strong>Income Change Analyzer</strong>, <strong>Distribution Health</strong>, <strong>Portfolio Income</strong>,
+        The Distributions page (Portfolio → Distributions) keeps the payment records: what your holdings paid, how their payouts have changed, and
+        whether that income covers your spending. Its seven tabs are <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>,
+        <strong> Distribution Changes</strong>, <strong>Income Change Analyzer</strong>, <strong>Portfolio Income</strong>,
         <strong> Income Floor</strong> and <strong>DRIP Ledger</strong>. Tabs use the portfolio selected in the navbar.
-        Most can also test a Portfolio Builder model. <strong>Refresh data</strong> at
+      </p>
+      <p style={{ marginBottom: '1rem' }}>
+        Whether that income is safe is on <strong>Income health</strong> (Portfolio → Income health), one page whose tabs each answer one
+        question: <strong>Income Quality</strong>, <strong>Sustainability Timeline</strong>, <strong>Income at Risk</strong>,
+        <strong> Income Concentration</strong>, <strong>Distribution Health</strong>, <strong>Dividend Reliability</strong> and
+        <strong> Forecast Accuracy</strong>. These used to be tabs of Distributions (and Diversification, for Income Concentration);
+        old links open the matching Income health tab. They are described below under their own headings.
+        Most Distributions tabs, and Distribution Health and Dividend Reliability, can also test a Portfolio Builder model.
+        On both pages <strong>Refresh data</strong> at
         the top right reloads the page&apos;s data.
       </p>
 
       <h3 style={h3}>Choosing which holdings count</h3>
       <p style={{ marginBottom: '0.75rem' }}>
         A bar at the top of <strong>Monthly Income</strong>, <strong>Distribution Analyzer</strong>, <strong>Portfolio Income</strong> and
-        <strong> Income Floor</strong> sets which holdings those four tabs count. Forecast Accuracy, Distribution Changes, Income Change Analyzer, Distribution Health and the DRIP Ledger don&apos;t have it
+        <strong> Income Floor</strong> sets which holdings those four tabs count. Distribution Changes, Income Change Analyzer, the DRIP Ledger and the Income health tabs don&apos;t have it
         and aren&apos;t affected by it.
       </p>
       <ul style={ul}>
@@ -633,9 +641,9 @@ export function DistributionsHelp() {
       {shot('distributions-income-changes.png', 'Income Change Analyzer waterfall with DRIP reinvestments selected and ALFA expanded to show its purchases and rate changes', 'In this sample portfolio, reinvestments added $82.80 to estimated monthly income across three holdings. The expanded ticker shows how much each trade contributed.')}
 
       <h3 style={h3}>Forecast Accuracy</h3>
-      <p>Compare the original Dividend Calendar forecast with the distributions recorded for the selected accounts.</p>
+      <p>Compare the original Dividend Calendar forecast and the trailing-year monthly rate with the distributions recorded for the selected accounts.</p>
       <ul style={ul}>
-        <li>Open the Dashboard or Forecast Accuracy each month to save the first available forecast for next month. If this month has no forecast yet, the app also saves upcoming payments from tomorrow through month-end. Empty forecasts are skipped.</li>
+        <li>Open the Dashboard or Forecast Accuracy each month to save the first available forecast for next month. If this month has no forecast yet, the app also saves upcoming payments from tomorrow through month-end. Empty forecasts are skipped. The same save also freezes the trailing-year monthly rate (each holding’s annual estimate ÷ 12), so both income methods can be scored against the same receipts.</li>
         <li>Each combination of accounts has its own history. Changing aggregate membership changes the history shown. Models and the holdings filters do not apply.</li>
         <li>Click a month in the table, pick any month and year, or use the arrows to step one month at a time. All twelve months are available for each year from the earliest payment or forecast through the latest forecast or current year.</li>
         <li><strong>Historical method</strong> chooses how months with no saved forecast are estimated. <strong>Schedule &amp; shares</strong> (the default) reads each fund&apos;s payment pattern: a weekly payer is counted on its usual weekday in the target month, a quarterly payer only in the month its payment is due, and a monthly payer once. It uses the median past payment and scales it to the shares held when the month began, from the trades recorded before then. <strong>Simple average</strong> spreads each ticker&apos;s earlier receipts evenly across the lookback, so a quarterly payment shows up as a smaller estimate in every month. Expand a ticker to see the pattern, the payments used and any share adjustment. Saved forecasts are never changed by this setting.</li>
@@ -647,6 +655,7 @@ export function DistributionsHelp() {
         <li>Expand a ticker or provider to compare dates, amounts and trades since the forecast. Receipts include recorded cash and reinvestments, including payments from positions sold since then. A payment that moves into another month counts in the month received.</li>
         <li>After month-end, import activity covering the entire comparison period for each account and select <strong>Refresh data</strong>. Estimates never count as receipts. A gap leaves the difference and accuracy blank.</li>
         <li>A forecast of $8,500 and receipts of $8,420 give a difference of −$80 and accuracy of 99.1%. Accuracy subtracts the absolute percentage error from 100%, down to zero. Full months contribute to the weighted score in proportion to forecast dollars. Partial months are scored separately. “Forecast too high” counts full scored months with a shortfall out of all full scored months with a forecast for that row.</li>
+        <li>Calendar and trailing-rate each have an all-time weighted score. Trailing-rate is a typical-month estimate, so it is scored only on full months. The closer-method card counts how many of those months each forecast came nearer to receipts. A month saved before trailing-rate tracking began keeps its calendar score only, unless the month had not yet ended when tracking started.</li>
       </ul>
 
       <h3 style={h3}>Dividend Reliability Score</h3>

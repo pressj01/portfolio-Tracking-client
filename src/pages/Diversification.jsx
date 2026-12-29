@@ -4,7 +4,6 @@ import { useProfileFetch } from '../context/ProfileContext'
 import { useTheme } from '../context/ThemeContext'
 import ThemedPlot from '../components/ThemedPlot'
 import SectorExposurePanel from '../components/SectorExposurePanel'
-import IncomeConcentrationPanel from '../components/IncomeConcentrationPanel'
 import StressTest from './StressTest'
 import { formatMoney } from '../utils/money'
 import LotSortHeader from '../components/LotSortHeader'
@@ -303,12 +302,6 @@ export default function Diversification({ initialTab = 'holdings' }) {
             to the companies underneath — three S&amp;P funds then become one NVDA slice
             rather than three fund slices.
           </>
-        ) : tab === 'income' ? (
-          <>
-            Where your income actually comes from. Holdings are weighted by the income they pay, not their
-            value, then grouped by holding, issuer, underlying index, strategy, sector, covered-call exposure
-            and payment frequency.
-          </>
         ) : tab === 'stress' ? (
           <>
             What would these holdings be worth, and what would they pay, if a past crash happened again? Each
@@ -325,7 +318,7 @@ export default function Diversification({ initialTab = 'holdings' }) {
       </p>
 
       <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '1rem' }}>
-        {[['holdings', 'Holdings'], ['sectors', 'Sectors'], ['income', 'Income'], ['stress', 'Stress Test']].map(([key, label]) => (
+        {[['holdings', 'Holdings'], ['sectors', 'Sectors'], ['stress', 'Stress Test']].map(([key, label]) => (
           <button
             key={key}
             className={`btn btn-sm ${tab === key ? 'btn-active' : ''}`}
@@ -338,7 +331,6 @@ export default function Diversification({ initialTab = 'holdings' }) {
       </div>
 
       {tab === 'sectors' && <SectorExposurePanel />}
-      {tab === 'income' && <IncomeConcentrationPanel />}
       {tab === 'stress' && <StressTest />}
 
       {tab === 'holdings' && (

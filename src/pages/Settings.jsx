@@ -10,6 +10,7 @@ import SnapTradeSettingsCard from '../components/SnapTradeSettingsCard'
 import SnapTradeSyncCard from '../components/SnapTradeSyncCard'
 import { ETRADE_DATA, SNAPTRADE_DATA } from '../features'
 import LicenseSettingsCard from '../components/LicenseSettingsCard'
+import LazySection from '../components/LazySection'
 import { desktopNotificationsAvailable, readNotificationLevel } from '../components/DesktopNotifier'
 import { NOTIFICATION_LEVEL_KEY } from '../utils/desktopNotifications'
 import { readTickerTapeShown, writeTickerTapeShown } from '../utils/tickerTapePreference'
@@ -85,6 +86,7 @@ export default function Settings() {
   // label or datalist pointing at a repeated id resolves to the other pane's
   // field.
   const uid = useId()
+  const [tickerEditorOpened, setTickerEditorOpened] = useState(false)
   const { selection, currentProfileName, isAggregate } = useProfile()
   const { theme, setTheme, isDark, fontScale, setFontScale } = useTheme()
   const { displayCurrency, usdToCadRate, rateAsOf, rateInfo, loading: currencyLoading, setDisplayCurrency, refreshCadRate, setCadManualRate } = useCurrency()
@@ -947,10 +949,11 @@ export default function Settings() {
               </span>
             </span>
           </label>
-          <details style={{ marginTop: '0.75rem', marginLeft: '1.6rem' }}>
+          <details style={{ marginTop: '0.75rem', marginLeft: '1.6rem' }} onToggle={e => { if (e.currentTarget.open) setTickerEditorOpened(true) }}>
             <summary style={{ cursor: 'pointer', color: 'var(--accent)', fontSize: '0.9rem' }}>Edit banner tickers</summary>
             <div style={{ marginTop: '0.6rem' }}>
-              <TickerTapeEditor />
+              {/* Quotes load the first time the editor is opened. */}
+              {tickerEditorOpened && <TickerTapeEditor />}
             </div>
           </details>
         </div>
@@ -1343,16 +1346,21 @@ export default function Settings() {
         </div>
       </div>
 
-      <AlphaVantageSettingsCard />
+      {/* These cards load their own data, some from outside services; each
+          loads when it scrolls near the screen (components/LazySection.jsx). */}
+      <LazySection label="Alpha Vantage"><AlphaVantageSettingsCard /></LazySection>
 
-      <AssistantKeyCards />
+      <LazySection label="Ask Your Portfolio" minHeight={540}><AssistantKeyCards /></LazySection>
 
-      {ETRADE_DATA && <ETradeSettingsCard />}
+      {/* Owner-only cards: the inner gates are the exact expressions the
+          customer-build tests look for (test_etrade_customer_builds.py,
+          test_snaptrade_personal.py, test_snaptrade_sync.py). */}
+      {ETRADE_DATA && <LazySection label="E*TRADE">{ETRADE_DATA && <ETradeSettingsCard />}</LazySection>}
 
-      {SNAPTRADE_DATA && <SnapTradeSettingsCard />}
-      {SNAPTRADE_DATA && <SnapTradeSyncCard />}
+      {SNAPTRADE_DATA && <LazySection label="SnapTrade" minHeight={320}>{SNAPTRADE_DATA && <SnapTradeSettingsCard />}</LazySection>}
+      {SNAPTRADE_DATA && <LazySection label="Sync from Schwab">{SNAPTRADE_DATA && <SnapTradeSyncCard />}</LazySection>}
 
-      <LicenseSettingsCard />
+      <LazySection label="License"><LicenseSettingsCard /></LazySection>
 
       {/* FRED API Key */}
       <div className="card">

@@ -20,7 +20,24 @@ function periodTotals(month, rows) {
   const result = totals(rows, month.status === 'complete' || month.status === 'historical')
   // Months with missing income records arrive as incomplete, never estimated.
   if (month.status === 'untracked' || (month.status === 'incomplete' && !month.captured)) result.forecast = null
-  return result
+  return { ...result, ...trailingTotals(month, rows) }
+}
+
+// Trailing-rate is a full-month run-rate, so a partial window cannot score it.
+function trailingTotals(month, rows) {
+  if (!month.trailing_captured) {
+    return { trailing: null, trailingDifference: null, trailingError: null, trailingAccuracy: null }
+  }
+  const trailing = rows.reduce((total, row) => total + (row.trailing || 0), 0)
+  const complete = month.status === 'complete' && !month.partial
+  const actual = rows.reduce((total, row) =>
+    total + row.received.reduce((n, [, cents]) => n + cents, 0), 0)
+  const trailingDifference = complete ? actual - trailing : null
+  const trailingError = complete && trailing > 0 ? trailingDifference / trailing * 100 : null
+  return {
+    trailing, trailingDifference, trailingError,
+    trailingAccuracy: trailingError == null ? null : Math.max(0, 100 - Math.abs(trailingError)),
+  }
 }
 
 export const MAX_LOOKBACK = 12
@@ -114,13 +131,35 @@ export function paymentComparison(row) {
   return timing + ' · ' + amount
 }
 
-export function trackRecord(months, historical = false) {
-  const scored = months.filter(m => !m.partial && m.accuracy != null && (m.status === 'historical') === historical)
+export function trackRecord(months, historical = false, method = 'calendar') {
+  const scored = method === 'trailing'
+    ? months.filter(m => !m.partial && m.trailingAccuracy != null)
+    : months.filter(m => !m.partial && m.accuracy != null && (m.status === 'historical') === historical)
   if (!scored.length) return null
-  const errors = scored.map(m => m.error)
+  const errors = scored.map(m => method === 'trailing' ? m.trailingError : m.error)
   return {
     count: scored.length, low: Math.min(...errors), high: Math.max(...errors),
-    ...errorStats(scored),
+    ...errorStats(scored.map(m => method === 'trailing'
+      ? { forecast: m.trailing, difference: m.trailingDifference } : m)),
+  }
+}
+
+// Score only months where both saved methods can be compared with the same receipts.
+export function methodComparison(months) {
+  const both = months.filter(m => !m.partial && m.accuracy != null && m.trailingAccuracy != null)
+  if (!both.length) return null
+  let calendarCloser = 0, trailingCloser = 0, ties = 0
+  for (const month of both) {
+    const calendar = Math.abs(month.difference)
+    const trailing = Math.abs(month.trailingDifference)
+    if (calendar < trailing) calendarCloser++
+    else if (trailing < calendar) trailingCloser++
+    else ties++
+  }
+  return {
+    count: both.length, calendarCloser, trailingCloser, ties,
+    calendar: errorStats(both),
+    trailing: errorStats(both.map(m => ({ forecast: m.trailing, difference: m.trailingDifference }))),
   }
 }
 
@@ -185,6 +224,10 @@ export function breakdown(months, selected, byProvider) {
       if (!month.partial && result.accuracy != null) {
         item.count++
         if (result.difference < 0) item.over++
+      }
+      if (!month.partial && result.trailingAccuracy != null) {
+        item.trailingCount = (item.trailingCount || 0) + 1
+        if (result.trailingDifference < 0) item.trailingOver = (item.trailingOver || 0) + 1
       }
     }
   }

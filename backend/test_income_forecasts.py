@@ -31,6 +31,10 @@ def payment(day, amount, ticker="TEST"):
     return dict(ticker=ticker, calendar_pay_date=day, payment_income=amount)
 
 
+def holding(ticker, annual):
+    return dict(ticker=ticker, annual_income=annual)
+
+
 def report(db, ids, day="2027-02-01"):
     return forecasts.report(db, ids, date.fromisoformat(day), app._distribution_coverage_contains_window)["months"]
 
@@ -138,6 +142,36 @@ def test_delete_profile_removes_only_its_forecasts(conn):
         forecasts.capture(conn, ids, date(2026, 12, 31), [payment("2027-01-05", 24)])
     profiles._delete_profile_records(conn, 2)
     assert [r[0] for r in conn.execute("SELECT account_ids FROM income_forecasts")] == ["12"]
+
+
+def test_trailing_rate_is_saved_beside_the_calendar_and_kept(conn):
+    forecasts.capture(conn, [2], date(2026, 12, 16), [payment("2027-01-03", 84.25)],
+                      [holding("TEST", 1200), holding("QUAD", 360)])
+    forecasts.capture(conn, [2], date(2026, 12, 21), [payment("2027-01-03", 200)],
+                      [holding("TEST", 600)])
+    month, = [m for m in forecasts.report(conn, [2], date(2026, 12, 28),
+                                          app._distribution_coverage_contains_window)["months"]
+              if m["month"] == "2027-01"]
+    assert month["captured"] == "2026-12-16"
+    assert month["trailing_captured"] == "2026-12-16"
+    by_ticker = {row["ticker"]: row for row in month["rows"]}
+    assert by_ticker["TEST"]["expected"] == [["2027-01-03", 8425]]
+    assert by_ticker["TEST"]["trailing"] == 10000
+    assert by_ticker["QUAD"]["trailing"] == 3000
+    assert by_ticker["QUAD"]["expected"] == []
+
+
+def test_existing_calendar_month_receives_trailing_rate_until_month_end(conn):
+    forecasts.capture(conn, [2], date(2026, 12, 16), [payment("2027-01-03", 84.25)])
+    assert forecasts.missing_trailing(conn, [2], date(2026, 12, 28)) == {"2027-01"}
+    forecasts.capture(conn, [2], date(2026, 12, 28), [], [holding("TEST", 960)])
+    forecasts.capture(conn, [2], date(2026, 12, 30), [], [holding("TEST", 120)])
+    month, = [m for m in forecasts.report(conn, [2], date(2026, 12, 28),
+                                          app._distribution_coverage_contains_window)["months"]
+              if m["month"] == "2027-01"]
+    assert month["trailing_captured"] == "2026-12-28"
+    assert month["rows"][0]["trailing"] == 8000
+    assert forecasts.missing_trailing(conn, [2], date(2027, 2, 1)) == set()
 
 
 def test_history_stays_readable_if_new_calendar_fails(conn, monkeypatch):

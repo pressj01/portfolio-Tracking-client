@@ -1494,7 +1494,7 @@ export default function Dashboard() {
       title: `Open positions are ${pct(-belowCost)} below cost`,
       detail: `Unrealized ${fmt(gainLoss)} on ${fmt(purchaseValue)} invested, at the selected cost basis. `
         + `Distributions received to date: ${fmt(totals.totalDivs)}.`,
-      route: '/gains-losses',
+      route: '/performance?tab=lots',
     } : null
     if (!flagged.length && !belowCostItem) return items.slice(0, 4)
     return [...flagged.slice(0, belowCostItem ? 3 : 4), belowCostItem].filter(Boolean)
@@ -2164,7 +2164,7 @@ export default function Dashboard() {
             value={pct(d.share)}
             title={dependencyHelp(d.n)}
             sub={d.count ? `${fmt(d.annual)} per year from ${d.count} ticker${d.count === 1 ? '' : 's'}` : 'No positive income estimates'}
-            action={<NavLink to="/diversification/income">Income Concentration</NavLink>} />)}
+            action={<NavLink to="/income-health?tab=concentration">Income Concentration</NavLink>} />)}
           <SummaryCard label="Avg Yield on Cost" value={pct(totals.avgYoc)} />
           <SummaryCard label="Current Yield" value={pct(totals.currentYield)} />
           <SummaryCard label="Est. Mo$ Reinvested" value={fmt(totals.monthlyReinvested)} color="var(--accent-bright)" sub={forwardIncomeSub} />

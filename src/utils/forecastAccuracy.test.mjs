@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { periods, trackRecord, breakdown, paymentComparison, calendarMonths, compareLookbacks } from './forecastAccuracy.js'
+import { periods, trackRecord, breakdown, paymentComparison, calendarMonths, compareLookbacks, methodComparison } from './forecastAccuracy.js'
 
 const row = (ticker, forecast, actual, provider = 'Funds') => ({
   ticker, provider, expected: [['2027-01-03', forecast]], received: [['2027-01-04', actual]],
@@ -163,6 +163,33 @@ test('group by provider before scoring and count overestimates only for forecast
   const ticker = breakdown(months, months[0], false).find(r => r.name === 'A')
   assert.equal(ticker.over, 2)
   assert.equal(ticker.accuracy, 90)
+})
+
+test('trailing-rate scores sit beside the calendar on full months only', () => {
+  const saved = {
+    ...month(row('AB', 100, 90)), month: '2027-01', start: '2027-01-01', end: '2027-01-31',
+    captured: '2026-12-16', trailing_captured: '2026-12-16',
+    rows: [{ ...row('AB', 100, 90), trailing: 120 }],
+  }
+  const [scored] = periods([saved])
+  assert.equal(scored.forecast, 100)
+  assert.equal(scored.trailing, 120)
+  assert.equal(scored.difference, -10)
+  assert.equal(scored.trailingDifference, -30)
+  assert.equal(scored.accuracy, 90)
+  assert.equal(scored.trailingAccuracy, 75)
+  const [partial] = periods([{ ...saved, partial: true }])
+  assert.equal(partial.accuracy, 90)
+  assert.equal(partial.trailing, 120)
+  assert.equal(partial.trailingAccuracy, null)
+  const history = trackRecord(periods([saved]), false, 'trailing')
+  assert.equal(history.count, 1)
+  assert.equal(history.accuracy, 75)
+  const comparison = methodComparison(periods([saved, { ...saved, month: '2027-02',
+    rows: [{ ...row('AB', 80, 80), trailing: 50 }] }]))
+  assert.equal(comparison.count, 2)
+  assert.equal(comparison.calendarCloser, 2)
+  assert.equal(comparison.trailingCloser, 0)
 })
 
 test('a month with missing income records is never scored and is not used for later estimates', () => {

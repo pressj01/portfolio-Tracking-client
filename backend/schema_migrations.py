@@ -311,6 +311,16 @@ def _investment_theses(conn):
     conn.execute("ALTER TABLE investment_decisions ADD COLUMN thesis_json TEXT")
 
 
+def _income_forecast_trailing(conn):
+    """Version 20: freeze the trailing-year monthly rate beside each calendar
+    snapshot, so Forecast Accuracy can keep scoring both income methods."""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(income_forecasts)")}
+    if "trailing" not in cols:
+        conn.execute("ALTER TABLE income_forecasts ADD COLUMN trailing TEXT")
+    if "trailing_captured_on" not in cols:
+        conn.execute("ALTER TABLE income_forecasts ADD COLUMN trailing_captured_on TEXT")
+
+
 MIGRATIONS = [
     Migration(1, "baseline", _baseline),
     Migration(2, "distribution_health_log", _distribution_health_log),
@@ -331,6 +341,7 @@ MIGRATIONS = [
     Migration(17, "activity_review", _activity_review),
     Migration(18, "action_deferrals", _action_deferrals),
     Migration(19, "investment_theses", _investment_theses),
+    Migration(20, "income_forecast_trailing", _income_forecast_trailing),
 ]
 
 

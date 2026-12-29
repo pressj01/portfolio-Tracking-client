@@ -135,7 +135,7 @@ export function AskPortfolioKeysHelp() {
 export function TimeMachineHelp() {
   return <div>
     <h2>Portfolio Time Machine</h2>
-    <p>Open Portfolio → Portfolio Time Machine and choose a date. The page rebuilds share counts from today by undoing later buys and sells, then prices those shares with the close on that date or the prior session. Later splits are reversed so the share count and price match that day. Allocation, cost basis, recorded distributions, a reconstructed income forecast and concentration are shown for the same date.</p>
+    <p>Open Portfolio → Performance, choose the <strong>Time machine</strong> tab, and choose a date. The page rebuilds share counts from today by undoing later buys and sells, then prices those shares with the close on that date or the prior session. Later splits are reversed so the share count and price match that day. Allocation, cost basis, recorded distributions, a reconstructed income forecast and concentration are shown for the same date.</p>
     <p>Choose a second date to compare holdings value, income and holdings. Added, removed and resized positions are listed. Cash is shown only for today, because past cash balances are not stored as a daily history. Total-value change is omitted when either date has no cash figure.</p>
     <p>The income forecast uses the last payment recorded on or before the chosen date and the shares held on that payment’s ex-date. A saved calendar forecast is used only when it was captured on or before that date. Missing prices, imported share counts with no earlier trade, and incomplete cost lots are listed under Missing or reconstructed records.</p>
   </div>
@@ -1505,12 +1505,15 @@ export function CategoriesHelp() {
 export function GrowthHelp() {
   return (
     <div>
-      <h2>Growth</h2>
+      <h2>Performance</h2>
       <p style={{ marginBottom: '1rem' }}>
-        Growth is one page with three tabs. They share the account selector, the Shared
-        Performance Date Range, and the same transaction-aware return calculation — what
-        changes between them is the question being asked, and therefore the units the answer
-        comes back in. Switching tabs never re-asks for a date range or a portfolio.
+        Performance (Portfolio → Performance) is one page with seven tabs. It replaces the separate
+        Growth, Total Return, Gains &amp; Losses and Portfolio Time Machine pages, and the Performance
+        Attribution and Opportunity Cost cards that sat at the foot of Total Return. The old addresses
+        still open the matching tab. The tabs share the account selector, the Shared Performance Date
+        Range, and the same transaction-aware return calculation — what changes between them is the
+        question being asked, and therefore the units the answer comes back in. Switching tabs never
+        re-asks for a date range or a portfolio.
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
         <li>
@@ -1524,9 +1527,25 @@ export function GrowthHelp() {
           and everything is measured against a benchmark ticker you choose.
         </li>
         <li>
-          <strong>Lots</strong> — Where did the dollars come from after buys, sells, and a
-          full sale plus rebuy? This tab is the Gains &amp; Losses page; it is documented in
-          its own <strong>Gains &amp; Losses</strong> section.
+          <strong>Total return</strong> — What did each holding return once price and income are
+          counted together? Documented in the <strong>Total Return</strong> section.
+        </li>
+        <li>
+          <strong>Attribution</strong> — Why did the account&apos;s value change over the range:
+          deposits, income, fees or the market? A waterfall for the whole account, described under
+          Performance Attribution in the <strong>Total Return</strong> section.
+        </li>
+        <li>
+          <strong>Opportunity cost</strong> — How would the same deposits and withdrawals have done
+          in a single fund or a simple blend? Also whole-account only.
+        </li>
+        <li>
+          <strong>Gains &amp; losses</strong> — Where did the dollars come from after buys, sells, and a
+          full sale plus rebuy? Documented in its own <strong>Gains &amp; Losses</strong> section.
+        </li>
+        <li>
+          <strong>Time machine</strong> — What did the portfolio hold, earn and look like on a past
+          date? Documented in the <strong>Portfolio Time Machine</strong> section.
         </li>
       </ul>
       <p style={{ marginBottom: '1rem' }}>
@@ -1545,10 +1564,10 @@ export function GrowthHelp() {
       <GrowthDollarsHelp />
       <GrowthVsMarketHelp />
 
-      <h2 style={{ color: 'var(--accent)', marginTop: '2.5rem', paddingTop: '1.25rem', borderTop: '1px solid var(--border)' }}>Lots tab</h2>
+      <h2 style={{ color: 'var(--accent)', marginTop: '2.5rem', paddingTop: '1.25rem', borderTop: '1px solid var(--border)' }}>Gains &amp; losses tab</h2>
       <p style={{ marginBottom: '1rem' }}>
-        The Lots tab is the Gains &amp; Losses page rendered inside Growth, so the two always show
-        the same numbers. Open it from the <strong>Gains &amp; Losses</strong> section of this help
+        The Gains &amp; losses tab is what used to be the Gains &amp; Losses page, rendered inside
+        Performance. See the <strong>Gains &amp; Losses</strong> section of this help
         for the full walkthrough of realized and unrealized lots, wash sales, and the cost-basis
         reconciliation. Note that Broker Positions Gain/Loss (Schwab and Fidelity) is a
         cost-to-current figure that lives on this tab — it is not Tracker Total Return %.
@@ -1898,15 +1917,15 @@ export function TotalReturnHelp() {
       {/* ── Summary Strip ───────────────────────────────────────── */}
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Performance Attribution</h3>
       <p style={{ marginBottom: '0.75rem' }}>
-        A collapsible card near the top of the page that explains why the whole account&apos;s value changed over the
-        selected range. Open it to see a waterfall from the beginning value to the ending value, with one bar per reason.
+        The <strong>Attribution</strong> tab of Performance explains why the whole account&apos;s value changed over the
+        selected range, with the same Shared Performance Date Range as this tab. It shows a waterfall from the beginning value to the ending value, with one bar per reason.
       </p>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9', marginBottom: '1rem' }}>
         <li><strong>Measured sources</strong>: deposits, withdrawals and taxes withheld from imported broker activity; distributions actually received from the dividend ledger (estimates left out); interest earned; realized option profits from the option trade tracker; and fees and charges.</li>
         <li><strong>Market appreciation</strong> is what remains, so the bars always add up to the ending value. It is mostly the price change of your holdings, and also carries anything without its own line, such as gains on stocks you sold or the change in value of option positions still open.</li>
         <li><strong>Investment result</strong> is the change in value excluding your deposits and withdrawals.</li>
         <li>It always covers the whole account, so the Categories filter does not apply. It needs recorded daily account values and the accounts&apos; imported broker history; when that history starts later than the range, the card says the range was shortened and shows the dates it used.</li>
-        <li>Unclassified activities make it provisional. Classify them with Review Unclassified Activities in Opportunity Cost.</li>
+        <li>Unclassified activities make it provisional. Classify them with Review Unclassified Activities on the Opportunity cost tab.</li>
       </ul>
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Summary Strip</h3>
       <p style={{ marginBottom: '0.75rem' }}>

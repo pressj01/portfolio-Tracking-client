@@ -39,7 +39,7 @@ function ActivityReview({ row, disabled, onResolve }) {
   </div>
 }
 
-export default function OpportunityCost({ period, start, end, lifetime, filtered }) {
+export default function OpportunityCost({ period, start, end, lifetime, filtered, defaultOpen = false }) {
   const pf = useProfileFetch()
   const { confirm: showConfirm, alert: showAlert } = useDialog()
   const [funds, setFunds] = useState(defaultFunds)
@@ -136,9 +136,9 @@ export default function OpportunityCost({ period, start, end, lifetime, filtered
     }
   }
 
-  return <details className="card oc">
+  return <details className="card oc" open={defaultOpen}>
     <summary><strong>Opportunity Cost</strong> · Compare your account with individual funds and a custom blend</summary>
-    {lifetime || filtered ? <p>Choose All Holdings and a dated performance range to compare the whole account.</p> : <>
+    {lifetime || filtered ? <p>{filtered ? 'Choose All Holdings and a dated performance range to compare the whole account.' : 'Open G/L is not a dated range. Pick a market range such as YTD or 1Y to compare the whole account.'}</p> : <>
       <fieldset disabled={busy}>
         <div className="oc-line">
           <label>Saved comparisons

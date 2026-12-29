@@ -71,7 +71,7 @@ export const HELP_GROUPS = [
       { id: 'reinvestment-impact', label: 'Reinvestment Impact' },
       { id: 'categories', label: 'Categories' },
       { id: 'holding-targets', label: 'Holding Targets' },
-      { id: 'growth', label: 'Growth' },
+      { id: 'growth', label: 'Performance' },
       { id: 'retirement-readiness', label: 'Retirement Readiness' },
       { id: 'cash-flow', label: 'Cash Flow & Sustainability' },
       { id: 'cash-flow-calendar', label: 'Cash Flow Calendar' },

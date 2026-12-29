@@ -1,4 +1,4 @@
-// Total Return → Performance Attribution: why the whole account's value
+// Performance → Attribution: why the whole account's value
 // changed over the selected range, as a waterfall from the beginning value to
 // the ending value. Measured sources come from recorded activity; market
 // appreciation is the remainder, so the bars always add up.
@@ -20,7 +20,7 @@ function Help() {
         <section className="tracker-help-wide">
           <h3>How to use it</h3>
           <ol>
-            <li>Choose a range with the Shared Performance Date Range at the top of the page, such as YTD or 1Y.</li>
+            <li>Choose a range with the Shared Performance Date Range above, such as YTD or 1Y.</li>
             <li>Open this card. The waterfall starts at the account&apos;s value on the first day and ends at its value on the last day.</li>
             <li>Each bar in between is one reason the value moved: green adds, red subtracts. Hover a bar for its amount.</li>
             <li>The table lists every source, including ones that were zero, with each as a share of the beginning value.</li>
@@ -59,9 +59,9 @@ function Help() {
   )
 }
 
-export default function PerformanceAttribution({ period, start, end, lifetime }) {
+export default function PerformanceAttribution({ period, start, end, lifetime, defaultOpen = false }) {
   const pf = useProfileFetch()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const [result, setResult] = useState(null)
 
   useEffect(() => {
@@ -99,7 +99,7 @@ export default function PerformanceAttribution({ period, start, end, lifetime })
   }]
 
   return (
-    <details className="card pa" onToggle={event => setOpen(event.currentTarget.open)}>
+    <details className="card pa" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary><strong>Performance Attribution</strong> · why your account value changed over this range</summary>
       {lifetime ? (
         <p className="pa-note">Open G/L is cost-basis gain or loss, not a change in value over a range. Pick a market range such as YTD or 1Y.</p>

@@ -15,7 +15,7 @@ function Metric({ label, value, note }) {
     <div className="summary-value">{value}</div><div className="summary-sub">{note}</div></div>
 }
 
-function Timeline({ rows, dates, margin, focus }) {
+function Timeline({ rows, dates, margin, focus, historyControl }) {
   const [ticker, setTicker] = useState(focus || '')
   const [selected, select] = useState(null)
   const visible = rows.filter(r => r.ticker.includes(ticker.toUpperCase().trim()))
@@ -26,6 +26,7 @@ function Timeline({ rows, dates, margin, focus }) {
   const metrics = monthly.data?.results?.find(r => r.ticker === active?.ticker)?.metrics
   return <section>
     <div className="dist-controls"><h2>Distribution Sustainability Timeline</h2>
+      {historyControl}
       <label>Find a ticker<input type="search" value={ticker} onChange={e => setTicker(e.target.value)} /></label></div>
     <p className="dist-note">Select a month for details. Held means price held up after payouts. Watch indicates a price decline, Decline a material shortfall against a supportive reference, and Over a decline beyond the payout margin. Market means the fund kept pace with a falling reference. Lowercase ratings come from recorded Distribution Health when price data is unavailable. A dash means no observation.</p>
     {signal && <div className="card" aria-live="polite"><strong>{active.ticker} · {selected.month} · {signal.label}</strong>
@@ -49,7 +50,10 @@ function Timeline({ rows, dates, margin, focus }) {
   </section>
 }
 
-export default function IncomeQuality({ holdings: storedHoldings, asOf, marketRows, loading, focus, planning = true }) {
+// `view` picks the section to show: the score ('score'), the month-by-month
+// sustainability timeline ('timeline') or the cut scenarios ('risk'). They are
+// tabs of Income health but share one calculation, so they live together here.
+export default function IncomeQuality({ view = 'score', holdings: storedHoldings, asOf, marketRows, loading, focus, planning = true }) {
   // Weighted by the same planning income as every other income screen.
   const holdings = usePlanningIncome(storedHoldings, { enabled: planning })
   const pf = useProfileFetch()
@@ -95,32 +99,18 @@ export default function IncomeQuality({ holdings: storedHoldings, asOf, marketRo
   const remaining = total - lost
   const trend = report.trend.slice(-length)
   const missing = [!sources.health && 'Distribution Health and DRIP', !sources.forecasts && 'forecast accuracy', nav.error && 'NAV and TR/Und'].filter(Boolean)
-  const timeline = <Timeline rows={rows} dates={trend.map(t => t.end)} margin={margin} focus={focus} />
-  return <section className="iq">
-    <div className="dist-controls"><h2>Income Quality</h2>
-      <label>History<select value={length} onChange={e => setLength(Number(e.target.value))}><option value={6}>6 months</option><option value={12}>12 months</option></select></label></div>
-    {missing.length > 0 && <p role="alert">Partial score. Unavailable sources include {missing.join(', ')}.</p>}
-    <div className="iq-grid">
-      <Metric label="Income quality" value={score == null ? '—' : score + ' / 100'} note={pct(scored / total) + ' of annual income scored'} />
-      <Metric label="Annual income" value={money(total)} note={rows.length + ' recurring income holdings'} />
-      <Metric label="Elevated + high risk" value={money(amounts[2] + amounts[3])} note={pct((amounts[2] + amounts[3]) / total) + ' of income'} />
-      <Metric label="Unscored" value={money(total - scored)} note="Excluded from the weighted score" />
-    </div>
-    <div className="iq-bar">{bands.map((name, i) => <span key={name} title={name + ' ' + pct(amounts[i] / total)} style={{ background: colors[i], width: pct(amounts[i] / total) }} />)}</div>
-    <details><summary>How the score works</summary><p>Each holding contributes in proportion to estimated annual income. One-time payouts are excluded. The score uses three-year Dividend Reliability (45%), Distribution Health (30%, Covered 100, Watch 55, Uncovered 0), NAV finding (15%, positive 100, warning 50, negative 0) and the latest saved DRIP opportunity score run and ending within 90 days (10%). Available factors share missing weights. Reliability or Health is required. A one-year over-distribution flag deducts 15 points unless explained by the market.</p>
-      <p>Strong starts at 85, Monitor at 70, Elevated risk at 50 and High risk below 50. These are screening rules. They do not predict the probability of a cut.</p></details>
-    <h3>Historical quality estimate</h3>
-    <div className="iq-trend">{trend.map(t => <div key={t.end} title={pct(t.scored / total) + ' scored'}>
-      <strong>{t.score ?? '—'}</strong><meter min="0" max="100" value={t.score ?? 0} aria-label={t.end} />
-      {t.end.slice(2, 7)}<small>{pct(t.scored / total)}</small></div>)}</div>
-    <p className="dist-note">Month-end estimates use today’s holdings and income weights, payout reliability and available health records. Percentages show coverage. Historical estimates omit NAV, TR/Und and DRIP adjustments.</p>
-    {focus && timeline}
+  const historyControl = <label>History<select value={length} onChange={e => setLength(Number(e.target.value))}><option value={6}>6 months</option><option value={12}>12 months</option></select></label>
+  const partial = missing.length > 0 && <p role="alert">Partial score. Unavailable sources include {missing.join(', ')}.</p>
+  if (view === 'timeline') return <section className="iq">{partial}
+    <Timeline key={focus || ''} rows={rows} dates={trend.map(t => t.end)} margin={margin} focus={focus} historyControl={historyControl} /></section>
+  if (view === 'risk') return <section className="iq">{partial}
     <div className="dist-controls"><h2>Income at Risk</h2>
       <label>Scenario<select value={scenario} onChange={e => { setScenario(e.target.value); setCuts(scenarios[e.target.value]); setOverrides({}) }}>
         {Object.keys(scenarios).map(name => <option key={name}>{name}</option>)}</select></label>
       <label>Monthly spending ({getDisplayCurrency()})<input type="number" min="0" value={budget} placeholder="Optional" onChange={e => setBudget(e.target.value)} /></label>
       <button className="btn" onClick={() => { setCuts(scenarios[scenario]); setOverrides({}) }}>Reset assumptions</button>
     </div>
+    <p className="dist-note">Each holding falls in a quality band from the Income Quality tab. A scenario cuts each band by the percentage shown.</p>
     <div className="iq-grid">{bands.map((name, i) => <label key={name} className="summary-card" style={{ borderTop: '3px solid ' + colors[i] }}>
       <strong>{name}</strong><p>{money(amounts[i])} · {pct(amounts[i] / total)}</p>Cut % <input type="number" min="0" max="100" value={cuts[i]}
         onChange={e => setCuts(cuts.map((v, j) => i === j ? clamp(e.target.value) : v))} /></label>)}</div>
@@ -143,6 +133,24 @@ export default function IncomeQuality({ holdings: storedHoldings, asOf, marketRo
           value={overrides[r.ticker] ?? ''} onChange={e => setOverrides({ ...overrides, [r.ticker]: clamp(e.target.value) })} /></td>
         <td>{money(r.lost)}</td><td>{money(r.income - r.lost)}</td></tr>)}</tbody>
     </table></div>
-    {!focus && timeline}
+  </section>
+  return <section className="iq">
+    <div className="dist-controls"><h2>Income Quality</h2>
+      {historyControl}</div>
+    {partial}
+    <div className="iq-grid">
+      <Metric label="Income quality" value={score == null ? '—' : score + ' / 100'} note={pct(scored / total) + ' of annual income scored'} />
+      <Metric label="Annual income" value={money(total)} note={rows.length + ' recurring income holdings'} />
+      <Metric label="Elevated + high risk" value={money(amounts[2] + amounts[3])} note={pct((amounts[2] + amounts[3]) / total) + ' of income'} />
+      <Metric label="Unscored" value={money(total - scored)} note="Excluded from the weighted score" />
+    </div>
+    <div className="iq-bar">{bands.map((name, i) => <span key={name} title={name + ' ' + pct(amounts[i] / total)} style={{ background: colors[i], width: pct(amounts[i] / total) }} />)}</div>
+    <details><summary>How the score works</summary><p>Each holding contributes in proportion to estimated annual income. One-time payouts are excluded. The score uses three-year Dividend Reliability (45%), Distribution Health (30%, Covered 100, Watch 55, Uncovered 0), NAV finding (15%, positive 100, warning 50, negative 0) and the latest saved DRIP opportunity score run and ending within 90 days (10%). Available factors share missing weights. Reliability or Health is required. A one-year over-distribution flag deducts 15 points unless explained by the market.</p>
+      <p>Strong starts at 85, Monitor at 70, Elevated risk at 50 and High risk below 50. These are screening rules. They do not predict the probability of a cut.</p></details>
+    <h3>Historical quality estimate</h3>
+    <div className="iq-trend">{trend.map(t => <div key={t.end} title={pct(t.scored / total) + ' scored'}>
+      <strong>{t.score ?? '—'}</strong><meter min="0" max="100" value={t.score ?? 0} aria-label={t.end} />
+      {t.end.slice(2, 7)}<small>{pct(t.scored / total)}</small></div>)}</div>
+    <p className="dist-note">Month-end estimates use today’s holdings and income weights, payout reliability and available health records. Percentages show coverage. Historical estimates omit NAV, TR/Und and DRIP adjustments.</p>
   </section>
 }
