@@ -1,11 +1,15 @@
 """Calendar-month reporting using stored valuations and account ledgers."""
 import json
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, timedelta
 from math import prod
 
 import income_forecasts
 from market_calendar import is_nyse_trading_day
+
+# Share replay can leave a few leftover units from rounding. Treat those as flat.
+SHARE_EPSILON = 1e-7
 
 
 def window(month, today):
@@ -101,15 +105,23 @@ def income(conn, ids, first, last, covers):
                 comparable=comparable / 100 if saved and start <= last and (totals or covered) else None)
 
 
+def _session_on_or_before(market, day):
+    index = bisect_right(market.days, day)
+    return market.days[index - 1] if index else None
+
+
 def price_contribution(accounts, payload, start, end):
     """Change in marked position value less net purchases, before distributions."""
     from drip_ledger import Market
     from income_changes import _share_changes
     market = Market(payload)
     opening, changes, inferred = _share_changes(accounts, market, start, end)
+    if opening < SHARE_EPSILON:
+        opening = 0.0
     if not opening and not changes:
         return None
-    if opening and close_date(start) not in {d.isoformat() for d in market.days}:
+    sessions = {d.isoformat() for d in market.days}
+    if opening and close_date(start) not in sessions:
         return None
     cost = opening * (market.close_on_or_before(start) or 0)
     shares = opening
@@ -123,7 +135,13 @@ def price_contribution(accounts, payload, start, end):
                 return None
             shares += trade["signed"]
             cost += trade["signed"] * price
-    if shares > 1e-7 and close_date(end) not in {d.isoformat() for d in market.days}:
-        return None
+    if abs(shares) < SHARE_EPSILON:
+        shares = 0.0
+    if shares > SHARE_EPSILON:
+        # Use the latest close on or before the report end. Thinly traded
+        # symbols, and the month in progress, often lack that exact session.
+        end_day = _session_on_or_before(market, end)
+        if end_day is None or end_day.isoformat() < close_date(start):
+            return None
     return {"price_gain": round(shares * (market.close_on_or_before(end) or 0) - cost, 2),
             "estimated": inferred}

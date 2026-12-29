@@ -45,7 +45,7 @@ export async function downloadFile(url, fallbackName, { fetchImpl = fetch, save 
   return filename
 }
 
-function saveBlob(blob, filename) {
+export function saveBlob(blob, filename) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
   link.download = filename
