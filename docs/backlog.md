@@ -9,10 +9,18 @@ session's own findings. The older product review from August 2026 lives
 separately in [improvement-suggestions.md](improvement-suggestions.md).
 
 The [December 16 recommendations](portfolio-improvements-2026-12-16.md)
-cover ten additions, starting with Income Forecast Accuracy.
+cover ten additions, starting with Income Forecast Accuracy. All ten are on
+master (checked 2026-12-29): Income Forecast Accuracy, Portfolio Replacement
+Analyzer, Income Stress Test & Cash Runway, Monthly Portfolio Report,
+Investment Decision Journal, Options Assignment Calendar, "Since your last
+visit" on the Dashboard, Dividend Reliability, Privacy Mode and the Portfolio
+Time Machine.
 
 The [December 14 portfolio improvement proposals](portfolio-improvements-2026-12-14.md)
 cover income changes, personal alerts, cash timing, a decision journal and options assignment.
+All five are on master (checked 2026-12-29): Income Change Analyzer, Portfolio
+Guardrails (Action Center → My Rules), Cash Flow Calendar, Investment Decision
+Journal and Options Assignment Calendar.
 
 ## Regime model (Macro Regime Dashboard → Regime Quadrants)
 
@@ -137,7 +145,9 @@ first: 1, 5 and 8.
 
 - [ ] **7. Release notes and Help screenshots.** The features above need a
   `RELEASE_NOTES_<version>.md`, a version bump, and Help screenshots for the
-  new tabs (other Help sections have them).
+  new tabs (other Help sections have them). Help screenshots done 2026-12-29:
+  the Income health and Performance tabs, ten screens that had none, and the
+  Dashboard. Release notes and the version bump go with v1.37.26.
 
 - [x] **8. Fix the dev server missing edits.** Done: `vite.config.js` polls
   (`server.watch.usePolling`, 300 ms) and skips the folders with no UI source
@@ -198,14 +208,18 @@ Grok sessions). Tick an item and add where it landed when it ships.
   dev server (unminified Plotly, React development mode). E*TRADE and
   SnapTrade are switched on by `import.meta.env.DEV`, so this needs an owner
   build mode that keeps them (see AGENTS.md before touching either).
-- [ ] **Quarterly payers counted 3 of 4 times in the calendar's next twelve
-  months** (seen on ARCC), probably the window edge around a late-December
-  payment. Not confirmed.
-- [ ] **Load holdings once on the Dashboard.** `/api/holdings` is requested from
-  three places, and `/api/categories/data` more than once.
+- [x] **Quarterly payers counted 3 of 4 times in the calendar's next twelve
+  months.** Done in PR #163: a full year of calendar payments is counted
+  around year-end.
+- [x] **Load holdings once on the Dashboard.** Done in PR #165: the Dashboard
+  reads holdings and categories once.
 - [ ] **Split `src/index.css` by page.** It is about 650 KB and loads at startup.
 - [ ] **Ship a release.** The last tag is v1.37.25 (2026-12-17); many features
   since then are unreleased.
+- [ ] **Privacy Mode misses the ticker badges in Upcoming Dividends This Week.**
+  With tickers hidden, the Dashboard calendar still shows each holding's
+  two-letter logo badge (seen 2026-12-29 while capturing Help screenshots).
+  Mask the badge text with the ticker setting.
 - [ ] **Check the numbers against the 1099s.** The Annual Tax Report only
   estimates a 1099-DIV; there is no way to enter or import the real forms
   and compare.
