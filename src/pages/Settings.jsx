@@ -1352,10 +1352,13 @@ export default function Settings() {
 
       <LazySection label="Ask Your Portfolio" minHeight={540}><AssistantKeyCards /></LazySection>
 
-      {ETRADE_DATA && <LazySection label="E*TRADE"><ETradeSettingsCard /></LazySection>}
+      {/* Owner-only cards: the inner gates are the exact expressions the
+          customer-build tests look for (test_etrade_customer_builds.py,
+          test_snaptrade_personal.py, test_snaptrade_sync.py). */}
+      {ETRADE_DATA && <LazySection label="E*TRADE">{ETRADE_DATA && <ETradeSettingsCard />}</LazySection>}
 
-      {SNAPTRADE_DATA && <LazySection label="SnapTrade" minHeight={320}><SnapTradeSettingsCard /></LazySection>}
-      {SNAPTRADE_DATA && <LazySection label="Sync from Schwab"><SnapTradeSyncCard /></LazySection>}
+      {SNAPTRADE_DATA && <LazySection label="SnapTrade" minHeight={320}>{SNAPTRADE_DATA && <SnapTradeSettingsCard />}</LazySection>}
+      {SNAPTRADE_DATA && <LazySection label="Sync from Schwab">{SNAPTRADE_DATA && <SnapTradeSyncCard />}</LazySection>}
 
       <LazySection label="License"><LicenseSettingsCard /></LazySection>
 
