@@ -986,8 +986,8 @@ def _clear_dividend_actuals(conn, profile_id, ticker):
     )
 
 
-DIVIDEND_REPAIR_SOURCE_KEYS = ("schwab", "fidelity", "snowball", "etrade", "robinhood", "shear_group", "interactive_brokers", "rbc", "imported", "snapshot", "yahoo", "none")
-IMPORTED_DIVIDEND_SOURCES = {"schwab", "fidelity", "snowball", "etrade", "robinhood", "shear_group", "interactive_brokers", "rbc", "imported"}
+DIVIDEND_REPAIR_SOURCE_KEYS = ("schwab", "fidelity", "snowball", "etrade", "robinhood", "shear_group", "interactive_brokers", "rbc", "wells_fargo", "imported", "snapshot", "yahoo", "none")
+IMPORTED_DIVIDEND_SOURCES = {"schwab", "fidelity", "snowball", "etrade", "robinhood", "shear_group", "interactive_brokers", "rbc", "wells_fargo", "imported"}
 
 
 def _source_count_template():

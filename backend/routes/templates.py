@@ -373,6 +373,34 @@ def download_rbc_activity_template():
     )
 
 
+@_route("/api/template/wells-fargo-positions-download", methods=["GET"])
+def download_wells_fargo_positions_template():
+    template_path = os.path.join(_app._BACKEND_DIR, '..', 'templates', 'wells_fargo_positions_template.csv')
+    if not os.path.exists(template_path):
+        from create_template import create_wells_fargo_positions_template
+        create_wells_fargo_positions_template()
+    return send_file(
+        os.path.abspath(template_path),
+        as_attachment=True,
+        download_name='wells_fargo_positions_template.csv',
+        mimetype='text/csv',
+    )
+
+
+@_route("/api/template/wells-fargo-activity-download", methods=["GET"])
+def download_wells_fargo_activity_template():
+    template_path = os.path.join(_app._BACKEND_DIR, '..', 'templates', 'wells_fargo_activity_template.csv')
+    if not os.path.exists(template_path):
+        from create_template import create_wells_fargo_activity_template
+        create_wells_fargo_activity_template()
+    return send_file(
+        os.path.abspath(template_path),
+        as_attachment=True,
+        download_name='wells_fargo_activity_template.csv',
+        mimetype='text/csv',
+    )
+
+
 
 def register_routes(app_module):
     """Add this module's routes to the Flask app in ``app_module`` (app.py).

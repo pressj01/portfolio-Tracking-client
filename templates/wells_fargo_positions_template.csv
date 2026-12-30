@@ -1,0 +1,31 @@
+Priced as of 16:00 ET on 04/10/2026
+Nick Name: <Account Nickname>
+Account Number: *1234
+
+Portfolio Positions View
+
+Cash/Cash Alternatives & Margin
+Description,Market Value
+Cash Balance,150.25
+Bank Deposit Sweep,1200.00
+Total Cash/Cash Alternatives & Margin,1350.25
+
+Stocks
+Description,Symbol,Last Price ($),Market Value,Cost Basis,Shares,Total Cost1,Unrealized Gain/Loss ($)1,Est. Annual Income
+Preferred Stock
+BANK AMER CORP 4.375%PFD,BAC.PRO,15.20,1520.00,18.00,100,1800.00,-280.00,109.38
+Total Stocks,,,1520.00,,,1800.00,-280.00,109.38
+
+ETFs
+Description,Symbol,Last Price ($),Market Value,Cost Basis,Shares,Total Cost1,Unrealized Gain/Loss ($)1,Est. Annual Income
+SCHWAB STRATEGIC TR US DIV ETF,SCHD,27.50,5500.00,25.00,200,5000.00,500.00,200.00
+JPMORGAN EQUITY PREMIUM INC ETF,JEPI,57.20,5720.00,55.50,100,5550.00,170.00,450.00
+Total ETFs,,,11220.00,,,10550.00,670.00,650.00
+
+Mutual Funds
+Description,Symbol,Last Price ($),Market Value,Cost Basis,Shares,Total Cost1,Unrealized Gain/Loss ($)1,Est. Annual Income
+Closed End
+NUVEEN AMT-FREE MUN,NEA,11.00,1100.00,12.00,100,1200.00,-100.00,91.20
+Total Mutual Funds,,,1100.00,,,1200.00,-100.00,91.20
+
+Total Portfolio
