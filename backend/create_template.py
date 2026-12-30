@@ -1145,7 +1145,7 @@ def create_wells_fargo_positions_template():
 
     Wells Fargo stacks one table per asset class, each with its own header and
     a Total row: cash and the bank sweep, Stocks (with a preferred, written
-    BAC.PRO), ETFs and Mutual Funds (with a closed-end fund).
+    PSA.PRH), ETFs and Mutual Funds (with a closed-end fund).
     """
     stock_header = ["Description", "Symbol", "Last Price ($)", "Market Value", "Cost Basis",
                     "Shares", "Total Cost1", "Unrealized Gain/Loss ($)1", "Est. Annual Income"]
@@ -1165,8 +1165,8 @@ def create_wells_fargo_positions_template():
         ["Stocks"],
         stock_header,
         ["Preferred Stock"],
-        ["BANK AMER CORP 4.375%PFD", "BAC.PRO", "15.20", "1520.00", "18.00", "100", "1800.00", "-280.00", "109.38"],
-        ["Total Stocks", "", "", "1520.00", "", "", "1800.00", "-280.00", "109.38"],
+        ["PUBLIC STORAGE 5.60% PFD H", "PSA.PRH", "15.20", "1520.00", "18.00", "100", "1800.00", "-280.00", "140.00"],
+        ["Total Stocks", "", "", "1520.00", "", "", "1800.00", "-280.00", "140.00"],
         [],
         ["ETFs"],
         stock_header,
@@ -1177,7 +1177,7 @@ def create_wells_fargo_positions_template():
         ["Mutual Funds"],
         stock_header,
         ["Closed End"],
-        ["NUVEEN AMT-FREE MUN", "NEA", "11.00", "1100.00", "12.00", "100", "1200.00", "-100.00", "91.20"],
+        ["REAVES UTILITY INCOME FD", "UTG", "11.00", "1100.00", "12.00", "100", "1200.00", "-100.00", "91.20"],
         ["Total Mutual Funds", "", "", "1100.00", "", "", "1200.00", "-100.00", "91.20"],
         [],
         ["Total Portfolio"],
@@ -1202,8 +1202,8 @@ def create_wells_fargo_activity_template():
         ["Date ", "Account ", "Activity ", "Symbol ", "CUSIP ", "Description ", "Quantity ", "Price 1", "Amount 2"],
         ["04/09/2026", account, "Buy", "SCHD", "808524797", "SCHWAB STRATEGIC TR US DIVIDEND EQUITY ETF", "20", "27.50", "-550.00"],
         ["04/08/2026", account, "Sell", "JEPI", "46641Q332", "JPMORGAN EQUITY PREMIUM INCOME ETF", "-10", "57.25", "572.48"],
-        ["04/01/2026", account, "Dividend ", "NEA", "670657105", "NUVEEN AMT FREE QUALITY MUNI INCOME FUND", "", "", "7.60"],
-        ["04/01/2026", account, "Reinvest Dividend ", "NEA", "670657105", "NUVEEN AMT FREE QUALITY MUNI INCOME FUND", "0.691", "", "-7.60"],
+        ["04/01/2026", account, "Dividend ", "UTG", "756158101", "REAVES UTILITY INCOME FUND", "", "", "7.60"],
+        ["04/01/2026", account, "Reinvest Dividend ", "UTG", "756158101", "REAVES UTILITY INCOME FUND", "0.691", "", "-7.60"],
         ["03/31/2026", account, "Interest ", "", "", "BANK DEPOSIT SWEEP", "", "", "0.45"],
         ["03/20/2026", account, "Ach Activity ", "", "", "AUTOMATED CREDIT ONLINE TRANSFER", "", "", "1000.00"],
         [],

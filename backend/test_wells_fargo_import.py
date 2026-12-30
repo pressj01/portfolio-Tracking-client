@@ -44,20 +44,20 @@ class WellsFargoParserTest(unittest.TestCase):
         result = parse_wells_fargo_positions(str(path), path.name)
 
         by_ticker = {p["ticker"]: p for p in result["positions"]}
-        self.assertEqual(set(by_ticker), {"BAC-PRO", "SCHD", "JEPI", "NEA"})
+        self.assertEqual(set(by_ticker), {"PSA-PRH", "SCHD", "JEPI", "UTG"})
         self.assertEqual(result["source_format"], "wells_fargo")
         self.assertEqual(result["account_number"], "1234")
         self.assertEqual(result["as_of"], "2026-04-10")
         self.assertEqual(result["summary"]["cash"], 1350.25)
         self.assertEqual(result["summary"]["account_value"], 15190.25)
-        bac = by_ticker["BAC-PRO"]
-        self.assertEqual(bac["quantity"], 100)
-        self.assertEqual(bac["purchase_value"], 1800.0)
-        self.assertEqual(bac["cost_per_share"], 18.0)
-        self.assertEqual(bac["current_value"], 1520.0)
-        self.assertEqual(bac["gain_or_loss"], -280.0)
-        self.assertEqual(bac["description"], "BANK AMER CORP 4.375%PFD")
-        self.assertEqual(by_ticker["NEA"]["asset_type"], "Closed End")
+        pref = by_ticker["PSA-PRH"]
+        self.assertEqual(pref["quantity"], 100)
+        self.assertEqual(pref["purchase_value"], 1800.0)
+        self.assertEqual(pref["cost_per_share"], 18.0)
+        self.assertEqual(pref["current_value"], 1520.0)
+        self.assertEqual(pref["gain_or_loss"], -280.0)
+        self.assertEqual(pref["description"], "PUBLIC STORAGE 5.60% PFD H")
+        self.assertEqual(by_ticker["UTG"]["asset_type"], "Closed End")
 
     def test_activity_template_reads_trades_dividends_and_cash(self):
         path = Path(create_wells_fargo_activity_template())
@@ -71,8 +71,8 @@ class WellsFargoParserTest(unittest.TestCase):
         txns = result["transactions"]
         self.assertEqual([t["date"] for t in txns], sorted(t["date"] for t in txns))
         dividend, drip = txns[0], txns[1]
-        self.assertEqual((dividend["type"], dividend["ticker"], dividend["dividend_amount"]), ("DIVIDEND", "NEA", 7.6))
-        self.assertEqual((drip["type"], drip["ticker"], drip["shares"]), ("BUY", "NEA", 0.691))
+        self.assertEqual((dividend["type"], dividend["ticker"], dividend["dividend_amount"]), ("DIVIDEND", "UTG", 7.6))
+        self.assertEqual((drip["type"], drip["ticker"], drip["shares"]), ("BUY", "UTG", 0.691))
         self.assertTrue(drip["notes"].startswith("[DRIP]"))
         sell = next(t for t in txns if t["type"] == "SELL")
         self.assertEqual((sell["ticker"], sell["shares"], sell["price_per_share"], sell["fees"]), ("JEPI", 10.0, 57.25, 0.02))
@@ -87,32 +87,54 @@ class WellsFargoParserTest(unittest.TestCase):
                 "Account Number: *9876",
                 "ETFs",
                 header,
-                "ISHARES SELECT DIV ETF,DVY,150.00,4500.00,140.00,30,2700.00,2800.00,200.00",
+                "SAMPLE DIVIDEND ETF,AAAA,150.00,4500.00,140.00,30,2700.00,2800.00,200.00",
                 "Total ETFs,,,4500.00,,,2700.00,2800.00,200.00",
             ])
             result = parse_wells_fargo_positions(str(path), path.name)
 
-        dvy = result["positions"][0]
+        etf = result["positions"][0]
         # 20 shares at Total Cost (wash-sale adjusted, not Original Cost) + 10 at $150.
-        self.assertEqual(dvy["purchase_value"], 4300.0)
-        self.assertEqual(dvy["gain_or_loss"], 200.0)
-        self.assertEqual(result["summary"]["intraday_cost_estimated"], ["DVY"])
+        self.assertEqual(etf["purchase_value"], 4300.0)
+        self.assertEqual(etf["gain_or_loss"], 200.0)
+        self.assertEqual(result["summary"]["intraday_cost_estimated"], ["AAAA"])
 
     def test_options_are_skipped_and_preferreds_renamed(self):
         header = "Description,Symbol,Last Price ($),Market Value,Shares,Total Cost1"
         with tempfile.TemporaryDirectory() as tmp:
             path = _write(tmp, "positions.csv", [
                 "Stocks", header, "Preferred Stock",
-                "TELEPHONE&DATA PFD,TDS.PRU,20.00,2000.00,100,2500.00",
+                "SAMPLE CORP 6.00% PFD,BBBB.PRA,20.00,2000.00,100,2500.00",
                 "Total Stocks,,,2000.00,,2500.00",
                 "Options", header,
-                "CALL SCHD 06/18/26 30,SCHD 260618C30,1.00,100.00,1,50.00",
+                "CALL CCCC 06/18/26 30,CCCC 260618C30,1.00,100.00,1,50.00",
                 "Total Options,,,100.00,,50.00",
             ])
             result = parse_wells_fargo_positions(str(path), path.name)
 
-        self.assertEqual([p["ticker"] for p in result["positions"]], ["TDS-PRU"])
+        self.assertEqual([p["ticker"] for p in result["positions"]], ["BBBB-PRA"])
         self.assertEqual(result["summary"]["options"], 1)
+
+    def test_description_starting_with_total_is_a_holding_not_a_section_total(self):
+        header = "Description,Symbol,Last Price ($),Market Value,Shares,Total Cost1"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write(tmp, "positions.csv", [
+                "Stocks", header,
+                "SAMPLE ONE INC,AAAA,10.00,1000.00,100,900.00",
+                "TOTALSAMPLE SE ADR,BBBB,20.00,2000.00,100,1800.00",
+                "TOTAL SAMPLE RETURN FUND,CCCC,30.00,3000.00,100,2700.00",
+                "SAMPLE TWO CORP,DDDD,40.00,4000.00,100,3600.00",
+                "Total Stocks,,,10000.00,,9000.00",
+                "ETFs", header,
+                "SAMPLE ETF,EEEE,50.00,5000.00,100,4500.00",
+                "Total ETFs,,,5000.00,,4500.00",
+            ])
+            result = parse_wells_fargo_positions(str(path), path.name)
+
+        self.assertEqual(
+            [p["ticker"] for p in result["positions"]],
+            ["AAAA", "BBBB", "CCCC", "DDDD", "EEEE"],
+        )
+        self.assertEqual(result["summary"]["filtered"], 0)
 
     def test_wrong_file_for_the_step_names_the_right_format(self):
         positions = create_wells_fargo_positions_template()
@@ -221,7 +243,7 @@ class BrokerImportDescriptionApiTest(unittest.TestCase):
     def test_wells_fargo_positions_then_activity(self):
         self._post(create_wells_fargo_positions_template(), "wells_fargo", self.WF_PROFILE)
         holdings = self._holdings(self.WF_PROFILE)
-        self.assertEqual(set(holdings), {"BAC-PRO", "SCHD", "JEPI", "NEA"})
+        self.assertEqual(set(holdings), {"PSA-PRH", "SCHD", "JEPI", "UTG"})
         self.assertEqual(holdings["SCHD"]["quantity"], 200)
         self.assertEqual(holdings["SCHD"]["description"], "SCHWAB STRATEGIC TR US DIV ETF")
 
@@ -243,7 +265,7 @@ class BrokerImportDescriptionApiTest(unittest.TestCase):
             conn.close()
         self.assertIn(("SCHD", "BUY"), types)
         self.assertIn(("JEPI", "SELL"), types)
-        self.assertIn(("NEA", 7.6), {(row["ticker"], row["amount"]) for row in dividends})
+        self.assertIn(("UTG", 7.6), {(row["ticker"], row["amount"]) for row in dividends})
         # The positions file set the share counts; the activity file only adds history.
         self.assertEqual(self._holdings(self.WF_PROFILE)["SCHD"]["quantity"], 200)
 

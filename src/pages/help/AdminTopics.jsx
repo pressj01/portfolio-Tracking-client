@@ -312,7 +312,7 @@ export function ImportHelp() {
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
         <li>In WellsTrade, open <strong>Portfolio &gt; Positions</strong> and choose <strong>Export</strong>. The .xls file imports as it is; there is no need to re-save it.</li>
         <li>On Broker Import, choose <strong>Wells Fargo</strong> and the <strong>Positions</strong> step.</li>
-        <li>Stocks, preferreds, ETFs, mutual funds, and closed-end funds import with Wells Fargo&apos;s Total Cost, which includes wash-sale adjustments. Preferreds written <strong>BAC.PRO</strong> import as <strong>BAC-PRO</strong>.</li>
+        <li>Stocks, preferreds, ETFs, mutual funds, and closed-end funds import with Wells Fargo&apos;s Total Cost, which includes wash-sale adjustments. Preferreds written <strong>PSA.PRH</strong> import as <strong>PSA-PRH</strong>.</li>
         <li>The cash balance and the Bank Deposit Sweep set the account&apos;s cash. Options are not imported as holdings.</li>
         <li>Wells Fargo leaves a security&apos;s shares bought today out of its Total Cost until the next day. Those shares are costed at today&apos;s price; import the Activity file, or export again tomorrow, for their exact cost.</li>
       </ul>

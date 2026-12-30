@@ -13,8 +13,8 @@ Total Cash/Cash Alternatives & Margin,1350.25
 Stocks
 Description,Symbol,Last Price ($),Market Value,Cost Basis,Shares,Total Cost1,Unrealized Gain/Loss ($)1,Est. Annual Income
 Preferred Stock
-BANK AMER CORP 4.375%PFD,BAC.PRO,15.20,1520.00,18.00,100,1800.00,-280.00,109.38
-Total Stocks,,,1520.00,,,1800.00,-280.00,109.38
+PUBLIC STORAGE 5.60% PFD H,PSA.PRH,15.20,1520.00,18.00,100,1800.00,-280.00,140.00
+Total Stocks,,,1520.00,,,1800.00,-280.00,140.00
 
 ETFs
 Description,Symbol,Last Price ($),Market Value,Cost Basis,Shares,Total Cost1,Unrealized Gain/Loss ($)1,Est. Annual Income
@@ -25,7 +25,7 @@ Total ETFs,,,11220.00,,,10550.00,670.00,650.00
 Mutual Funds
 Description,Symbol,Last Price ($),Market Value,Cost Basis,Shares,Total Cost1,Unrealized Gain/Loss ($)1,Est. Annual Income
 Closed End
-NUVEEN AMT-FREE MUN,NEA,11.00,1100.00,12.00,100,1200.00,-100.00,91.20
+REAVES UTILITY INCOME FD,UTG,11.00,1100.00,12.00,100,1200.00,-100.00,91.20
 Total Mutual Funds,,,1100.00,,,1200.00,-100.00,91.20
 
 Total Portfolio

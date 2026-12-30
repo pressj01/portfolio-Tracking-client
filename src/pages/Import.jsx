@@ -2297,7 +2297,7 @@ export default function Import() {
 
           {txnFormat === 'wells_fargo' && (
             <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
-              <strong>Wells Fargo positions template available:</strong> the downloadable CSV is laid out like the Portfolio Positions export this importer reads: the account ending, cash and the bank sweep, then one table per asset class with its own header and Total row. Preferreds written BAC.PRO import as BAC-PRO.
+              <strong>Wells Fargo positions template available:</strong> the downloadable CSV is laid out like the Portfolio Positions export this importer reads: the account ending, cash and the bank sweep, then one table per asset class with its own header and Total row. Preferreds written PSA.PRH import as PSA-PRH.
               <div style={{ marginTop: '0.75rem' }}>
                 <button className="btn btn-secondary" onClick={handleDownloadWellsFargoPositionsTemplate}>
                   Download Wells Fargo Positions Template

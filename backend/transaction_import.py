@@ -5351,8 +5351,8 @@ def parse_rbc_activity(file_path, filename):
 # Positions stacks one table per asset class (Cash, Stocks, ETFs, Mutual Funds,
 # Fixed Income, Options), each with its own header row, sub-group labels
 # ("Preferred Stock", "Closed End") and a "Total ..." row. Account Activity is
-# one flat table, newest first. Preferreds are written BAC.PRO; the app stores
-# them as BAC-PRO, the spelling Interactive Brokers imports use.
+# one flat table, newest first. Preferreds are written PSA.PRH; the app stores
+# them as PSA-PRH, the spelling Interactive Brokers imports use.
 
 _WELLS_FARGO_POSITION_ALIASES = {
     "Description": ["Security Description", "Name"],
@@ -5384,6 +5384,7 @@ _WELLS_FARGO_ACTIVITY_REQUIRED = {"Date", "Activity", "Symbol", "Amount"}
 _WELLS_FARGO_HEADER_SCAN = 60
 _WELLS_FARGO_ACCOUNT_RE = re.compile(r"\*\s*(\d{3,6})")
 _WELLS_FARGO_AS_OF_RE = re.compile(r"\b(?:priced\s+as\s+of|as\s+of)\b.*?(\d{1,2}/\d{1,2}/\d{4})", re.I)
+_WELLS_FARGO_TOTAL_RE = re.compile(r"^total\b", re.I)
 _WELLS_FARGO_PREFERRED_RE = re.compile(r"^([A-Z]{1,6})\.PR([A-Z])$")
 # Sections and products that are not shares the app can price.
 _WELLS_FARGO_SKIPPED_SECTIONS = ("option",)
@@ -5393,7 +5394,7 @@ _WELLS_FARGO_DIVIDEND_ACTIVITIES = (
 
 
 def _wells_fargo_ticker(value):
-    """Wells Fargo's symbol in the app's spelling (BAC.PRO -> BAC-PRO)."""
+    """Wells Fargo's symbol in the app's spelling (PSA.PRH -> PSA-PRH)."""
     text = re.sub(r"\s+", "", str(value or "").strip().upper())
     if not text or text in {"-", "--", "N/A"}:
         return ""
@@ -5401,6 +5402,21 @@ def _wells_fargo_ticker(value):
     if preferred:
         return f"{preferred.group(1)}-PR{preferred.group(2)}"
     return text
+
+
+def _wells_fargo_is_section_total(first, record):
+    """True for a table's "Total ETFs" row.
+
+    It is the only row that opens with "Total" and names no security. A
+    holding's own description can start with the word (TOTALENERGIES SE),
+    so a row with a symbol, CUSIP or share count is always a holding.
+    """
+    if not _WELLS_FARGO_TOTAL_RE.match(first):
+        return False
+    return not any(
+        str(record.get(field) or "").strip() not in {"", "-", "--", "N/A"}
+        for field in ("Symbol", "CUSIP", "Shares")
+    )
 
 
 def _wells_fargo_first_cell(row):
@@ -5455,7 +5471,7 @@ def _wells_fargo_cash(rows):
         if lowered == "description":
             continue
         value = _safe_float(_row_cell(row, 1, None))
-        if lowered.startswith("total"):
+        if lowered.startswith("total cash"):
             total = value
             break
         if value is not None:
@@ -5500,14 +5516,13 @@ def parse_wells_fargo_positions(file_path, filename):
             if first and len(populated) == 1:
                 section = first
             continue
-        if first.lower().startswith("total"):
-            header = None
-            continue
-
         record = _row_record(header, row)
         symbol = _wells_fargo_ticker(record.get("Symbol"))
         ticker, is_bond = _resolve_security(symbol, record.get("CUSIP"))
         quantity = _safe_float(record.get("Shares"))
+        if _wells_fargo_is_section_total(first, record):
+            header = None
+            continue
         if any(word in section.lower() for word in _WELLS_FARGO_SKIPPED_SECTIONS):
             options += 1
             filtered += 1
