@@ -34,8 +34,8 @@ function fakeStorage(initial = {}) {
   }
 }
 
-test('keeps the 23 brokerage import formats', () => {
-  assert.equal(TXN_FORMATS.length, 23)
+test('keeps the 25 brokerage import formats', () => {
+  assert.equal(TXN_FORMATS.length, 25)
   assert.deepEqual(TXN_FORMATS.map((item) => item.value), [
     'schwab',
     'schwab_all_accounts',
@@ -55,6 +55,8 @@ test('keeps the 23 brokerage import formats', () => {
     'interactive_brokers_transactions',
     'rbc',
     'rbc_transactions',
+    'wells_fargo',
+    'wells_fargo_transactions',
     'portfolio_export',
     'generic_transactions',
     'snowball_holdings',
@@ -95,6 +97,24 @@ test('RBC Direct Investing is a single-account workflow', () => {
   })
   assert.equal(isPositionsFormat('rbc'), true)
   assert.equal(isPositionsFormat('rbc_transactions'), false)
+})
+
+test('Wells Fargo is a single-account workflow', () => {
+  assert.deepEqual(describeWorkflow('wells_fargo'), {
+    brokerId: 'wells_fargo',
+    role: 'positions',
+    schwabAllAccounts: false,
+    kind: 'positions',
+  })
+  assert.deepEqual(describeWorkflow('wells_fargo_transactions'), {
+    brokerId: 'wells_fargo',
+    role: 'transactions',
+    schwabAllAccounts: false,
+    kind: 'transactions',
+  })
+  assert.equal(isPositionsFormat('wells_fargo'), true)
+  assert.equal(isPositionsFormat('wells_fargo_transactions'), false)
+  assert.equal(brokerIdFromSource('wells_fargo'), 'wells_fargo')
 })
 
 test('Schwab, Fidelity, and Shear Group have All-Accounts positions formats', () => {

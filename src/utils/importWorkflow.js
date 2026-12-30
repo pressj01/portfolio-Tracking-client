@@ -66,6 +66,13 @@ export const IMPORT_BROKERS = [
     positionsFormat: 'rbc',
     transactionsFormat: 'rbc_transactions',
   },
+  {
+    id: 'wells_fargo',
+    label: 'Wells Fargo',
+    source: 'wells_fargo',
+    positionsFormat: 'wells_fargo',
+    transactionsFormat: 'wells_fargo_transactions',
+  },
 ]
 
 export const TXN_FORMATS = [
@@ -87,6 +94,8 @@ export const TXN_FORMATS = [
   { value: 'interactive_brokers_transactions', label: 'Interactive Brokers (Transactions)' },
   { value: 'rbc', label: 'RBC Direct Investing (Holdings)' },
   { value: 'rbc_transactions', label: 'RBC Direct Investing (Activity)' },
+  { value: 'wells_fargo', label: 'Wells Fargo (Positions)' },
+  { value: 'wells_fargo_transactions', label: 'Wells Fargo (Activity)' },
   { value: 'portfolio_export', label: 'Portfolio Export (Holdings + Transactions)' },
   { value: 'generic_transactions', label: 'Generic Transactions' },
   { value: 'snowball_holdings', label: 'Snowball Holdings (Migration)' },
@@ -105,6 +114,7 @@ export const POSITIONS_FORMATS = new Set([
   'shear_group_all_accounts',
   'interactive_brokers',
   'rbc',
+  'wells_fargo',
   'snowball_holdings',
 ])
 
@@ -119,6 +129,7 @@ export const TRANSACTION_FORMATS = new Set([
   'shear_group_all_accounts_activity',
   'interactive_brokers_transactions',
   'rbc_transactions',
+  'wells_fargo_transactions',
 ])
 
 export const MULTI_ACCOUNT_FORMATS = new Set([

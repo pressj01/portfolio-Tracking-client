@@ -1486,7 +1486,7 @@ def parse_schwab_all_accounts_csv(file_path, filename):
 _ETRADE_POSITION_ALIASES = {
     "Symbol": ["Ticker"],
     "Cusip": ["CUSIP", "CUSIP #", "Cusip #"],
-    "Description": ["Security Description", "Security Name", "Name"],
+    "Description": ["Security Description", "Security Name", "Name", "Symbol Description"],
     "Qty #": ["Qty", "Quantity", "Shares", "Quantity #", "Qty (Quantity)"],
     "Price Paid $": ["Price Paid", "Cost/Share", "Average Cost", "Average Cost Basis", "Cost Basis/Share"],
     "Last Price $": ["Last Price", "Current Price", "Market Price", "Price", "Price $"],
@@ -1594,7 +1594,7 @@ def parse_etrade_csv(file_path, filename):
 
         positions.append({
             "ticker": ticker,
-            "description": str(record.get("Description") or "").strip(),
+            "description": clean_security_description(record.get("Description")),
             "quantity": qty,
             "cost_per_share": cost_per_share or 0.0,
             "current_price": current_price or 0.0,
@@ -5345,6 +5345,409 @@ def parse_rbc_activity(file_path, filename):
     }
 
 
+# ── Wells Fargo (WellsTrade / Wells Fargo Advisors) ──────────────────────────
+#
+# Wells Fargo exports both files as Excel 97-2003 workbooks (.xls). Portfolio
+# Positions stacks one table per asset class (Cash, Stocks, ETFs, Mutual Funds,
+# Fixed Income, Options), each with its own header row, sub-group labels
+# ("Preferred Stock", "Closed End") and a "Total ..." row. Account Activity is
+# one flat table, newest first. Preferreds are written PSA.PRH; the app stores
+# them as PSA-PRH, the spelling Interactive Brokers imports use.
+
+_WELLS_FARGO_POSITION_ALIASES = {
+    "Description": ["Security Description", "Name"],
+    "Symbol": ["Ticker", "Symbol/CUSIP"],
+    "CUSIP": ["Cusip"],
+    "Shares": ["Quantity", "Qty", "Units", "Face Value", "Current Face Value"],
+    "Last Price ($)": ["Last Price", "Price", "Current Price"],
+    "Market Value": ["Value", "Current Value"],
+    "Cost Basis": ["Cost Basis/Current Face Value", "Unit Cost", "Average Cost"],
+    "Total Cost": ["Total Cost1", "Adjusted Total Cost"],
+    "Original Cost": [],
+    "Unrealized Gain/Loss ($)": ["Unrealized Gain/Loss ($)1", "Unrealized Gain/Loss", "Unrealized Gain/Loss $"],
+}
+_WELLS_FARGO_POSITION_REQUIRED = {"Symbol", "Shares"}
+
+_WELLS_FARGO_ACTIVITY_ALIASES = {
+    "Date": ["Trade Date", "Activity Date"],
+    "Account": ["Account Name"],
+    "Activity": ["Activity Type", "Transaction Type", "Type"],
+    "Symbol": ["Ticker"],
+    "CUSIP": ["Cusip"],
+    "Description": ["Security Description"],
+    "Quantity": ["Qty", "Shares"],
+    "Price": ["Price 1", "Price1", "Unit Price"],
+    "Amount": ["Amount 2", "Amount2", "Net Amount"],
+}
+_WELLS_FARGO_ACTIVITY_REQUIRED = {"Date", "Activity", "Symbol", "Amount"}
+
+_WELLS_FARGO_HEADER_SCAN = 60
+_WELLS_FARGO_ACCOUNT_RE = re.compile(r"\*\s*(\d{3,6})")
+_WELLS_FARGO_AS_OF_RE = re.compile(r"\b(?:priced\s+as\s+of|as\s+of)\b.*?(\d{1,2}/\d{1,2}/\d{4})", re.I)
+_WELLS_FARGO_TOTAL_RE = re.compile(r"^total\b", re.I)
+_WELLS_FARGO_PREFERRED_RE = re.compile(r"^([A-Z]{1,6})\.PR([A-Z])$")
+# Sections and products that are not shares the app can price.
+_WELLS_FARGO_SKIPPED_SECTIONS = ("option",)
+_WELLS_FARGO_DIVIDEND_ACTIVITIES = (
+    "dividend", "capital gain", "cap gain", "interest", "return of capital",
+)
+
+
+def _wells_fargo_ticker(value):
+    """Wells Fargo's symbol in the app's spelling (PSA.PRH -> PSA-PRH)."""
+    text = re.sub(r"\s+", "", str(value or "").strip().upper())
+    if not text or text in {"-", "--", "N/A"}:
+        return ""
+    preferred = _WELLS_FARGO_PREFERRED_RE.match(text)
+    if preferred:
+        return f"{preferred.group(1)}-PR{preferred.group(2)}"
+    return text
+
+
+def _wells_fargo_is_section_total(first, record):
+    """True for a table's "Total ETFs" row.
+
+    It is the only row that opens with "Total" and names no security. A
+    holding's own description can start with the word (TOTALENERGIES SE),
+    so a row with a symbol, CUSIP or share count is always a holding.
+    """
+    if not _WELLS_FARGO_TOTAL_RE.match(first):
+        return False
+    return not any(
+        str(record.get(field) or "").strip() not in {"", "-", "--", "N/A"}
+        for field in ("Symbol", "CUSIP", "Shares")
+    )
+
+
+def _wells_fargo_first_cell(row):
+    return clean_security_description(_row_cell(row, 0)) if row else ""
+
+
+def _wells_fargo_account_number(rows):
+    """The masked account ending Wells Fargo prints above the tables."""
+    for row in rows[:_WELLS_FARGO_HEADER_SCAN]:
+        text = _wells_fargo_first_cell(row)
+        lowered = text.lower()
+        if "account number" in lowered or "account activity for" in lowered:
+            match = _WELLS_FARGO_ACCOUNT_RE.search(text)
+            if match:
+                return match.group(1)
+    return ""
+
+
+def _wells_fargo_as_of(rows):
+    for row in rows[:_WELLS_FARGO_HEADER_SCAN]:
+        match = _WELLS_FARGO_AS_OF_RE.search(_wells_fargo_first_cell(row))
+        if match:
+            return _parse_date_str(match.group(1))
+    return None
+
+
+def _wells_fargo_is_activity(rows):
+    return _find_header_row(
+        rows, _WELLS_FARGO_ACTIVITY_ALIASES, _WELLS_FARGO_ACTIVITY_REQUIRED,
+        max_scan=_WELLS_FARGO_HEADER_SCAN,
+    )[0] is not None
+
+
+def _wells_fargo_cash(rows):
+    """Cash/Cash Alternatives total: the cash balance plus the bank sweep."""
+    in_cash = False
+    total = None
+    running = 0.0
+    seen = False
+    for row in rows:
+        first = _wells_fargo_first_cell(row)
+        lowered = first.lower()
+        if lowered.startswith("cash/cash alternatives"):
+            in_cash = True
+            continue
+        if not in_cash:
+            continue
+        if not _row_has_values(row):
+            if seen:
+                break
+            continue
+        if lowered == "description":
+            continue
+        value = _safe_float(_row_cell(row, 1, None))
+        if lowered.startswith("total cash"):
+            total = value
+            break
+        if value is not None:
+            running += value
+            seen = True
+    if total is not None:
+        return round(total, 2), True
+    return round(running, 2), seen
+
+
+def parse_wells_fargo_positions(file_path, filename):
+    """Parse a Wells Fargo Portfolio Positions export (.xls, .xlsx or .csv)."""
+    rows = _read_table_rows(file_path, filename)
+    if not rows:
+        raise ValueError("The file is empty.")
+
+    if _wells_fargo_is_activity(rows):
+        raise ValueError(
+            "This is a Wells Fargo Activity export. Import it with 'Wells Fargo (Activity)'."
+        )
+
+    positions = []
+    filtered = 0
+    options = 0
+    intraday_estimated = []
+    header = None
+    section = ""
+    found_header = False
+
+    for row in rows:
+        if not _row_has_values(row):
+            continue
+        candidate = _canonical_header([str(c or "").strip() for c in row], _WELLS_FARGO_POSITION_ALIASES)
+        if _WELLS_FARGO_POSITION_REQUIRED.issubset(set(candidate)):
+            header = candidate
+            found_header = True
+            continue
+        first = _wells_fargo_first_cell(row)
+        populated = [c for c in row if c is not None and str(c).strip() != ""]
+        if header is None or len(populated) == 1:
+            # A section title ("ETFs") or sub-group label ("Closed End").
+            if first and len(populated) == 1:
+                section = first
+            continue
+        record = _row_record(header, row)
+        symbol = _wells_fargo_ticker(record.get("Symbol"))
+        ticker, is_bond = _resolve_security(symbol, record.get("CUSIP"))
+        quantity = _safe_float(record.get("Shares"))
+        if _wells_fargo_is_section_total(first, record):
+            header = None
+            continue
+        if any(word in section.lower() for word in _WELLS_FARGO_SKIPPED_SECTIONS):
+            options += 1
+            filtered += 1
+            continue
+        if not ticker or not (is_bond or TICKER_RE.match(ticker)) or not quantity or quantity <= 0:
+            filtered += 1
+            continue
+
+        current_value = _safe_float(record.get("Market Value"))
+        current_price = _safe_float(record.get("Last Price ($)"))
+        # Total Cost carries wash-sale adjustments, as Wells Fargo's own
+        # gain/loss does; Original Cost is the fallback.
+        purchase_value = _safe_float(record.get("Total Cost"))
+        if purchase_value is None:
+            purchase_value = _safe_float(record.get("Original Cost"))
+        unit_cost = _safe_float(record.get("Cost Basis"))
+        gain_or_loss = _safe_float(record.get("Unrealized Gain/Loss ($)"))
+        if current_value is None:
+            current_value = quantity * (current_price or 0.0)
+        if is_bond and current_value:
+            # Bonds are quoted as % of par; store the per-unit value.
+            current_price = current_value / quantity
+        if purchase_value is None and unit_cost is not None:
+            purchase_value = unit_cost * quantity
+        elif purchase_value and unit_cost and not is_bond and current_price:
+            # Shares bought today are in Shares and Market Value but not yet in
+            # Total Cost or gain/loss. Cost them at today's price until the
+            # next export (or the Activity import) has their real cost.
+            uncovered = quantity - purchase_value / unit_cost
+            if uncovered > max(0.001, quantity * 0.005):
+                purchase_value += uncovered * current_price
+                gain_or_loss = None
+                intraday_estimated.append(ticker)
+        purchase_value = purchase_value or 0.0
+        cost_per_share = purchase_value / quantity if purchase_value else (unit_cost or 0.0)
+        if gain_or_loss is None:
+            gain_or_loss = current_value - purchase_value
+
+        positions.append({
+            "ticker": ticker,
+            "description": clean_security_description(record.get("Description")),
+            "quantity": quantity,
+            "cost_per_share": round(cost_per_share, 4),
+            "current_price": current_price or 0.0,
+            "purchase_value": round(purchase_value, 2),
+            "current_value": round(current_value, 2),
+            "gain_or_loss": round(gain_or_loss, 2),
+            "dividend_yield": None,
+            "reinvest_dividends": None,
+            "asset_type": section,
+        })
+
+    if not found_header:
+        raise ValueError(
+            "Could not find Wells Fargo's positions tables (Description, Symbol, Shares, Market Value). "
+            "In WellsTrade, open Portfolio > Positions and choose Export."
+        )
+
+    positions = _merge_positions_by_ticker(positions)
+    if not positions:
+        raise ValueError("No holdings rows were found in the Wells Fargo positions file.")
+    if all(p["purchase_value"] == 0 for p in positions):
+        raise ValueError(
+            "No cost basis data found - every position has a $0 cost. "
+            "Wells Fargo leaves cost blank for securities traded today; export again tomorrow."
+        )
+
+    cash, cash_seen = _wells_fargo_cash(rows)
+    summary = {
+        "holdings": len(positions),
+        "filtered": filtered,
+        "options": options,
+    }
+    if cash_seen:
+        summary["cash"] = cash
+    summary["account_value"] = round(sum(p["current_value"] for p in positions) + cash, 2)
+    if intraday_estimated:
+        summary["intraday_cost_estimated"] = sorted(set(intraday_estimated))
+    return {
+        "positions": positions,
+        "account_name": "Wells Fargo",
+        "account_number": _wells_fargo_account_number(rows),
+        "summary": summary,
+        "as_of": _wells_fargo_as_of(rows),
+        "format_type": "positions",
+        "source_format": "wells_fargo",
+    }
+
+
+def _wells_fargo_txn(kind, ticker, date_str, *, shares=None, price=None, fees=0.0,
+                     dividend_amount=None, notes=""):
+    return {
+        "type": kind,
+        "ticker": ticker,
+        "date": date_str,
+        "shares": shares,
+        "price_per_share": price,
+        "fees": round(fees or 0.0, 4),
+        "dividend_amount": dividend_amount,
+        "notes": notes,
+    }
+
+
+def parse_wells_fargo_activity(file_path, filename):
+    """Parse a Wells Fargo Account Activity export (.xls, .xlsx or .csv).
+
+    Buy and Sell rows become trades, with the difference between the gross
+    and the net Amount kept as fees. Dividend, capital gain and interest rows
+    for a security become dividends; "Reinvest ..." rows become [DRIP] buys.
+    ACH transfers, sweep interest, fees and other cash rows are kept as
+    account activity.
+    """
+    rows = _read_table_rows(file_path, filename)
+    header_idx, header = _find_header_row(
+        rows, _WELLS_FARGO_ACTIVITY_ALIASES, _WELLS_FARGO_ACTIVITY_REQUIRED,
+        max_scan=_WELLS_FARGO_HEADER_SCAN,
+    )
+    if header_idx is None:
+        for row in rows[:_WELLS_FARGO_HEADER_SCAN * 2]:
+            candidate = _canonical_header([str(c or "").strip() for c in row], _WELLS_FARGO_POSITION_ALIASES)
+            if _WELLS_FARGO_POSITION_REQUIRED.issubset(set(candidate)):
+                raise ValueError(
+                    "This is a Wells Fargo Portfolio Positions export. "
+                    "Import it with 'Wells Fargo (Positions)'."
+                )
+        raise ValueError(
+            "Could not find Wells Fargo's activity table (Date, Activity, Symbol, Quantity, Price, Amount). "
+            "In WellsTrade, open Activity, choose the time period, and choose Export."
+        )
+
+    kept = []
+    account_activity = []
+    filtered = 0
+    account_number = ""
+
+    for row in rows[header_idx + 1:]:
+        if not _row_has_values(row):
+            continue
+        record = _row_record(header, row)
+        date_str = _parse_date_str(record.get("Date"))
+        if not date_str:
+            # Footnotes under the table.
+            continue
+        activity = clean_security_description(record.get("Activity"))
+        kind = activity.lower()
+        description = clean_security_description(record.get("Description"))
+        if not account_number:
+            match = _WELLS_FARGO_ACCOUNT_RE.search(str(record.get("Account") or ""))
+            account_number = match.group(1) if match else ""
+        symbol = _wells_fargo_ticker(record.get("Symbol"))
+        ticker, is_bond = _resolve_security(symbol, record.get("CUSIP"))
+        valid_ticker = bool(ticker and (is_bond or TICKER_RE.match(ticker)))
+        quantity = _safe_float(record.get("Quantity"))
+        price = _safe_float(record.get("Price"))
+        amount = _safe_float(record.get("Amount"))
+
+        if kind in {"buy", "sell", "bought", "sold"} and valid_ticker and quantity:
+            side = "BUY" if kind in {"buy", "bought"} else "SELL"
+            shares = abs(quantity)
+            net = abs(amount) if amount is not None else None
+            if is_bond:
+                price = _bond_unit_price(amount, quantity, 0.0, price, side)
+            if not price and net and shares:
+                price = net / shares
+            if not price or price <= 0:
+                filtered += 1
+                continue
+            gross = shares * price
+            fees = 0.0
+            if net is not None:
+                fees = (net - gross) if side == "BUY" else (gross - net)
+            kept.append(_wells_fargo_txn(side, ticker, date_str, shares=shares, price=price,
+                                         fees=round(max(0.0, fees), 2), notes=activity))
+            continue
+
+        if kind.startswith("reinvest") and valid_ticker and quantity:
+            shares = abs(quantity)
+            cost = abs(amount) if amount is not None else 0.0
+            unit = price or (cost / shares if shares else None)
+            if not unit or unit <= 0:
+                filtered += 1
+                continue
+            kept.append(_wells_fargo_txn("BUY", ticker, date_str, shares=shares, price=unit,
+                                         notes=f"[DRIP] {activity}"))
+            continue
+
+        if (valid_ticker and amount and not quantity
+                and any(word in kind for word in _WELLS_FARGO_DIVIDEND_ACTIVITIES)
+                and not _ACTIVITY_TAX_RE.search(_activity_words(activity))):
+            kept.append(_wells_fargo_txn("DIVIDEND", ticker, date_str,
+                                         dividend_amount=round(amount, 2), notes=activity))
+            continue
+
+        activity_row = _account_activity_row(
+            activity or "Other", date_str, amount=amount,
+            ticker=ticker if valid_ticker else None,
+            quantity=quantity, price_per_share=price, description=description,
+        )
+        if activity_row is None:
+            filtered += 1
+            continue
+        account_activity.append(activity_row)
+
+    # Oldest first, and a dividend ahead of the reinvestment it paid for.
+    kept.sort(key=lambda t: (t["date"], 0 if t["type"] == "DIVIDEND" else 1))
+    account_activity.sort(key=lambda r: r["date"])
+
+    return {
+        "account_name": "Wells Fargo",
+        "account_number": account_number or _wells_fargo_account_number(rows),
+        "transactions": kept,
+        "account_activity": account_activity,
+        "source_format": "wells_fargo_transactions",
+        "summary": {
+            "buys": sum(1 for t in kept if t["type"] == "BUY"),
+            "sells": sum(1 for t in kept if t["type"] == "SELL"),
+            "dividends": sum(1 for t in kept if t["type"] == "DIVIDEND"),
+            "account_activity": len(account_activity),
+            "filtered": filtered,
+            "drip_detected": sum(1 for t in kept if t["type"] == "BUY" and "[DRIP]" in (t["notes"] or "")),
+            "splits_applied": 0,
+        },
+    }
+
+
 PARSERS = {
     "generic_transactions": parse_generic_transactions,
     "snowball": parse_snowball_csv,
@@ -5368,6 +5771,8 @@ PARSERS = {
     "interactive_brokers_transactions": parse_interactive_brokers_transactions,
     "rbc": parse_rbc_holdings,
     "rbc_transactions": parse_rbc_activity,
+    "wells_fargo": parse_wells_fargo_positions,
+    "wells_fargo_transactions": parse_wells_fargo_activity,
 }
 
 # Labels shown in the UI format dropdown
@@ -5394,4 +5799,6 @@ PARSER_LABELS = {
     "interactive_brokers_transactions": "Interactive Brokers (Transactions)",
     "rbc": "RBC Direct Investing (Holdings)",
     "rbc_transactions": "RBC Direct Investing (Activity)",
+    "wells_fargo": "Wells Fargo (Positions)",
+    "wells_fargo_transactions": "Wells Fargo (Activity)",
 }

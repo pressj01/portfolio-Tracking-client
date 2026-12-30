@@ -2585,7 +2585,7 @@ export default function Dashboard() {
         </details>
       </DashSection>
 
-      <DashSection id="holdings" title="Allocation and holdings" summary={holdingsGlance}>
+      <DashSection id="holdings" title="Allocation and holdings" summary={holdingsGlance} defaultOpen>
         {/* Portfolio Overview — Donut + Category Table */}
         {overviewGroups && (
           <PortfolioOverview

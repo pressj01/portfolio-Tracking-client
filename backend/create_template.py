@@ -23,6 +23,8 @@ IB_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'i
 IB_TRANSACTIONS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'interactive_brokers_transactions_template.csv')
 RBC_HOLDINGS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'rbc_holdings_template.csv')
 RBC_ACTIVITY_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'rbc_activity_template.csv')
+WELLS_FARGO_POSITIONS_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'wells_fargo_positions_template.csv')
+WELLS_FARGO_ACTIVITY_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), '..', 'templates', 'wells_fargo_activity_template.csv')
 
 
 def _write_csv_template(path, rows):
@@ -475,7 +477,12 @@ def create_generic_transactions_template():
 
 
 def create_etrade_template():
-    """Create a CSV template that matches the exact E*TRADE positions import shape."""
+    """Create a CSV template that matches the exact E*TRADE positions import shape.
+
+    E*TRADE's own download has no security name, so the template adds a
+    Description column after Symbol: what is typed there becomes the holding's
+    description, as Schwab's Description column does.
+    """
     os.makedirs(os.path.dirname(ETRADE_TEMPLATE_PATH), exist_ok=True)
 
     rows = [
@@ -486,6 +493,7 @@ def create_etrade_template():
         ["View Summary - Dividends"],
         [
             "Symbol",
+            "Description",
             "Price Paid $",
             "Last Price $",
             "Change %",
@@ -503,6 +511,7 @@ def create_etrade_template():
         ],
         [
             "JEPI",
+            "JPMorgan Equity Premium Income ETF",
             "55.5000",
             "57.2000",
             "0.45%",
@@ -518,8 +527,8 @@ def create_etrade_template():
             "6.60",
             "5550.00",
         ],
-        ["CASH", "", "", "", "", "", "", "", "833.45", "", "", "", "", "", ""],
-        ["TOTAL", "", "", "", "", "", "", "", "6553.45", "", "", "", "", "", ""],
+        ["CASH", "", "", "", "", "", "", "", "", "833.45", "", "", "", "", "", ""],
+        ["TOTAL", "", "", "", "", "", "", "", "", "6553.45", "", "", "", "", "", ""],
     ]
 
     with open(ETRADE_TEMPLATE_PATH, "w", newline="", encoding="utf-8") as fh:
@@ -1131,6 +1140,79 @@ def create_rbc_activity_template():
     return _write_csv_template(RBC_ACTIVITY_TEMPLATE_PATH, rows)
 
 
+def create_wells_fargo_positions_template():
+    """Create a CSV template laid out like a Wells Fargo Portfolio Positions export.
+
+    Wells Fargo stacks one table per asset class, each with its own header and
+    a Total row: cash and the bank sweep, Stocks (with a preferred, written
+    PSA.PRH), ETFs and Mutual Funds (with a closed-end fund).
+    """
+    stock_header = ["Description", "Symbol", "Last Price ($)", "Market Value", "Cost Basis",
+                    "Shares", "Total Cost1", "Unrealized Gain/Loss ($)1", "Est. Annual Income"]
+    rows = [
+        ["Priced as of 16:00 ET on 04/10/2026"],
+        ["Nick Name: <Account Nickname>"],
+        ["Account Number: *1234"],
+        [],
+        ["Portfolio Positions View"],
+        [],
+        ["Cash/Cash Alternatives & Margin"],
+        ["Description", "Market Value"],
+        ["Cash Balance", "150.25"],
+        ["Bank Deposit Sweep", "1200.00"],
+        ["Total Cash/Cash Alternatives & Margin", "1350.25"],
+        [],
+        ["Stocks"],
+        stock_header,
+        ["Preferred Stock"],
+        ["PUBLIC STORAGE 5.60% PFD H", "PSA.PRH", "15.20", "1520.00", "18.00", "100", "1800.00", "-280.00", "140.00"],
+        ["Total Stocks", "", "", "1520.00", "", "", "1800.00", "-280.00", "140.00"],
+        [],
+        ["ETFs"],
+        stock_header,
+        ["SCHWAB STRATEGIC TR US DIV ETF", "SCHD", "27.50", "5500.00", "25.00", "200", "5000.00", "500.00", "200.00"],
+        ["JPMORGAN EQUITY PREMIUM INC ETF", "JEPI", "57.20", "5720.00", "55.50", "100", "5550.00", "170.00", "450.00"],
+        ["Total ETFs", "", "", "11220.00", "", "", "10550.00", "670.00", "650.00"],
+        [],
+        ["Mutual Funds"],
+        stock_header,
+        ["Closed End"],
+        ["REAVES UTILITY INCOME FD", "UTG", "11.00", "1100.00", "12.00", "100", "1200.00", "-100.00", "91.20"],
+        ["Total Mutual Funds", "", "", "1100.00", "", "", "1200.00", "-100.00", "91.20"],
+        [],
+        ["Total Portfolio"],
+    ]
+    return _write_csv_template(WELLS_FARGO_POSITIONS_TEMPLATE_PATH, rows)
+
+
+def create_wells_fargo_activity_template():
+    """Create a CSV template laid out like a Wells Fargo Account Activity export.
+
+    Newest first, as Wells Fargo writes it: a buy and a sell, a dividend and
+    the reinvestment it paid for, sweep interest, and an ACH deposit.
+    """
+    account = "<Account Nickname>(*1234)"
+    rows = [
+        ["Account Activity For: <Account Nickname> / *1234"],
+        ["Time Period: Last 90 Days"],
+        ["Date: As Of 16:00 ET on 04/10/2026"],
+        [],
+        ["Activity View"],
+        [],
+        ["Date ", "Account ", "Activity ", "Symbol ", "CUSIP ", "Description ", "Quantity ", "Price 1", "Amount 2"],
+        ["04/09/2026", account, "Buy", "SCHD", "808524797", "SCHWAB STRATEGIC TR US DIVIDEND EQUITY ETF", "20", "27.50", "-550.00"],
+        ["04/08/2026", account, "Sell", "JEPI", "46641Q332", "JPMORGAN EQUITY PREMIUM INCOME ETF", "-10", "57.25", "572.48"],
+        ["04/01/2026", account, "Dividend ", "UTG", "756158101", "REAVES UTILITY INCOME FUND", "", "", "7.60"],
+        ["04/01/2026", account, "Reinvest Dividend ", "UTG", "756158101", "REAVES UTILITY INCOME FUND", "0.691", "", "-7.60"],
+        ["03/31/2026", account, "Interest ", "", "", "BANK DEPOSIT SWEEP", "", "", "0.45"],
+        ["03/20/2026", account, "Ach Activity ", "", "", "AUTOMATED CREDIT ONLINE TRANSFER", "", "", "1000.00"],
+        [],
+        ["1   Price is the unit price without commission and fees factored in. "],
+        ["2   Net amount with commission and fees factored in if applicable. "],
+    ]
+    return _write_csv_template(WELLS_FARGO_ACTIVITY_TEMPLATE_PATH, rows)
+
+
 if __name__ == "__main__":
     path = create_template()
     print(f"Template created at: {path}")
@@ -1164,3 +1246,7 @@ if __name__ == "__main__":
     print(f"RBC Direct Investing holdings template created at: {rbc_path}")
     rbc_activity_path = create_rbc_activity_template()
     print(f"RBC Direct Investing activity template created at: {rbc_activity_path}")
+    wf_path = create_wells_fargo_positions_template()
+    print(f"Wells Fargo positions template created at: {wf_path}")
+    wf_activity_path = create_wells_fargo_activity_template()
+    print(f"Wells Fargo activity template created at: {wf_activity_path}")

@@ -1620,6 +1620,14 @@ export default function Import() {
     downloadTemplate('rbc-activity-download', 'rbc_activity_template.csv')
   }
 
+  const handleDownloadWellsFargoPositionsTemplate = () => {
+    downloadTemplate('wells-fargo-positions-download', 'wells_fargo_positions_template.csv')
+  }
+
+  const handleDownloadWellsFargoActivityTemplate = () => {
+    downloadTemplate('wells-fargo-activity-download', 'wells_fargo_activity_template.csv')
+  }
+
   const handleDownloadWatchlistTemplate = () => {
     downloadTemplate('watchlist-download', 'watchlist_template.xlsx')
   }
@@ -2069,6 +2077,10 @@ export default function Import() {
                     ? <>Import current holdings from an RBC Direct Investing <strong>Holdings CSV</strong>. In RBC Direct Investing, open Holdings and choose Export. Amounts are converted from CAD to USD at the export&apos;s own exchange rate, and the preview asks which US listing each RBC symbol should import under.</>
                   : txnFormat === 'rbc_transactions'
                     ? <>Import history from an RBC Direct Investing <strong>Account Activity CSV</strong>. In RBC Direct Investing, open Account Activity, choose the date range, and choose Export. Imports buys, sells, cash dividends and DRIP reinvestments (with RBC&apos;s DRIP price corrections), converted from CAD to USD at each date&apos;s USD/CAD rate. RBC keeps 15 months of activity, so import Holdings first.</>
+                  : txnFormat === 'wells_fargo'
+                    ? <>Import current positions from a Wells Fargo <strong>Portfolio Positions</strong> export (.xls). In WellsTrade, open Portfolio {'>'} Positions and choose Export. Stocks, preferreds, ETFs, mutual funds and closed-end funds import with their cost basis; cash and the bank deposit sweep set the account&apos;s cash, and options are skipped.</>
+                  : txnFormat === 'wells_fargo_transactions'
+                    ? <>Import history from a Wells Fargo <strong>Account Activity</strong> export (.xls). In WellsTrade, open Activity, choose the time period, and choose Export. Imports buys, sells, dividends and dividend reinvestments; ACH transfers and sweep interest are kept as account activity. Wells Fargo exports at most a limited period, so import Positions first.</>
                   : txnFormat === 'interactive_brokers_transactions'
                     ? <>Import transaction history from an Interactive Brokers <strong>Transaction History CSV</strong>. In IBKR, go to Performance &amp; Reports {'>'} Transaction History and download CSV. An Activity Statement CSV also works: Trades become buys/sells and Dividends become payments. Imports buys, sells, assignments, cash dividends, payment in lieu, and DRIP reinvestments.</>
                  : <>Import BUY/SELL transactions and dividend payments from your broker or tracking app.
@@ -2076,7 +2088,7 @@ export default function Import() {
             }
           </p>
 
-          {['generic_transactions', 'snowball', 'schwab_transactions', 'etrade_transactions', 'fidelity_transactions', 'robinhood_transactions', 'shear_group_activity', 'shear_group_all_accounts_activity', 'interactive_brokers_transactions', 'rbc_transactions'].includes(txnFormat) && (
+          {['generic_transactions', 'snowball', 'schwab_transactions', 'etrade_transactions', 'fidelity_transactions', 'robinhood_transactions', 'shear_group_activity', 'shear_group_all_accounts_activity', 'interactive_brokers_transactions', 'rbc_transactions', 'wells_fargo_transactions'].includes(txnFormat) && (
             <div className="alert alert-warning" style={{ marginBottom: '1rem' }}>
               <strong>Partial history warning:</strong> If this file does not cover the full account history
               (e.g. only the last 1–2 years), imported buy/sell transactions will recalculate your share
@@ -2085,7 +2097,7 @@ export default function Import() {
                 {' '}Snowball Analytics exports may also not exactly match the broker's live positions or account value.
               </>)}
               <br /><br />
-              <strong>Recommended approach:</strong> Import a <em>Positions</em> file first (Schwab, E*TRADE, Fidelity, Robinhood, Shear Group, Interactive Brokers, or RBC Direct Investing)
+              <strong>Recommended approach:</strong> Import a <em>Positions</em> file first (Schwab, E*TRADE, Fidelity, Robinhood, Shear Group, Interactive Brokers, RBC Direct Investing, or Wells Fargo)
               to set accurate current holdings, then import transaction history for dividend tracking and
               realized gain records. When a Positions import has been done first, transaction imports store
               history without overwriting your holdings data.
@@ -2107,7 +2119,7 @@ export default function Import() {
           {txnFormat === 'etrade' && (
             <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
               <strong>E*TRADE template available:</strong> the downloadable template contains the exact account summary and holdings field names this importer reads.
-              If you build or edit an E*TRADE CSV/XLSX manually, keep those headers unchanged.
+              If you build or edit an E*TRADE CSV/XLSX manually, keep those headers unchanged. E*TRADE&apos;s own download has no security names, so the template adds a <strong>Description</strong> column: fill it in and each holding shows that description, as Schwab&apos;s does.
               <div style={{ marginTop: '0.75rem' }}>
                 <button className="btn btn-secondary" onClick={handleDownloadEtradeTemplate}>
                   Download E*TRADE Template
@@ -2278,6 +2290,28 @@ export default function Import() {
               <div style={{ marginTop: '0.75rem' }}>
                 <button className="btn btn-secondary" onClick={handleDownloadRbcActivityTemplate}>
                   Download RBC Activity Template
+                </button>
+              </div>
+            </div>
+          )}
+
+          {txnFormat === 'wells_fargo' && (
+            <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+              <strong>Wells Fargo positions template available:</strong> the downloadable CSV is laid out like the Portfolio Positions export this importer reads: the account ending, cash and the bank sweep, then one table per asset class with its own header and Total row. Preferreds written PSA.PRH import as PSA-PRH.
+              <div style={{ marginTop: '0.75rem' }}>
+                <button className="btn btn-secondary" onClick={handleDownloadWellsFargoPositionsTemplate}>
+                  Download Wells Fargo Positions Template
+                </button>
+              </div>
+            </div>
+          )}
+
+          {txnFormat === 'wells_fargo_transactions' && (
+            <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+              <strong>Wells Fargo activity template available:</strong> the downloadable CSV is laid out like the Account Activity export this importer reads for buys, sells, dividends and their reinvestments, sweep interest, and ACH transfers.
+              <div style={{ marginTop: '0.75rem' }}>
+                <button className="btn btn-secondary" onClick={handleDownloadWellsFargoActivityTemplate}>
+                  Download Wells Fargo Activity Template
                 </button>
               </div>
             </div>

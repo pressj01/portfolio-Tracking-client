@@ -2453,6 +2453,7 @@ const DIV_SOURCE_OPTIONS = [
   { value: 'shear_group', label: 'Shear Group' },
   { value: 'interactive_brokers', label: 'Interactive Brokers' },
   { value: 'rbc', label: 'RBC Direct Investing' },
+  { value: 'wells_fargo', label: 'Wells Fargo' },
   { value: 'snapshot', label: 'Snapshot' },
   { value: 'yahoo', label: 'Yahoo' },
   { value: 'mixed', label: 'Mixed' },
@@ -2465,7 +2466,7 @@ const DIV_REPAIR_MODES = [
   { value: 'yahoo', label: 'Yahoo only' },
 ]
 
-const IMPORTED_DIV_SOURCES = ['broker', 'schwab', 'fidelity', 'snowball', 'etrade', 'robinhood', 'shear_group', 'interactive_brokers', 'rbc', 'imported']
+const IMPORTED_DIV_SOURCES = ['broker', 'schwab', 'fidelity', 'snowball', 'etrade', 'robinhood', 'shear_group', 'interactive_brokers', 'rbc', 'wells_fargo', 'imported']
 
 const DIV_SOURCE_META = {
   broker: { label: 'Imported', color: '#81c784' },
@@ -2477,6 +2478,7 @@ const DIV_SOURCE_META = {
   shear_group: { label: 'Shear Group', color: '#9fa8da' },
   interactive_brokers: { label: 'Interactive Brokers', color: '#90caf9' },
   rbc: { label: 'RBC Direct Investing', color: '#90caf9' },
+  wells_fargo: { label: 'Wells Fargo', color: '#ef9a9a' },
   imported: { label: 'Imported', color: '#81c784' },
   snapshot: { label: 'Snapshot', color: '#ce93d8' },
   yahoo: { label: 'Yahoo', color: '#64b5f6' },
@@ -2493,6 +2495,7 @@ const PREVIEW_SOURCE_COLUMNS = [
   { key: 'shear_group', label: 'Shear Group' },
   { key: 'interactive_brokers', label: 'Interactive Brokers' },
   { key: 'rbc', label: 'RBC Direct Investing' },
+  { key: 'wells_fargo', label: 'Wells Fargo' },
   { key: 'imported', label: 'Other' },
   { key: 'snapshot', label: 'Snapshot' },
   { key: 'yahoo', label: 'Yahoo' },
@@ -2509,6 +2512,7 @@ const normalizeDivSource = (source) => {
   if (value.startsWith('shear_group') || value.startsWith('shear group')) return 'shear_group'
   if (value.startsWith('interactive_brokers') || value.startsWith('interactive broker') || value.startsWith('ibkr')) return 'interactive_brokers'
   if (value.startsWith('rbc')) return 'rbc'
+  if (value.startsWith('wells_fargo') || value.startsWith('wells fargo')) return 'wells_fargo'
   if (value.startsWith('generic')) return 'imported'
   return value
 }

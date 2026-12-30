@@ -31,7 +31,7 @@ export function ImportHelp() {
       <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
         <strong>Brokerage templates:</strong> Broker Import and Generic Positions include downloadable brokerage-position templates.
         Use the matching template if you want to paste or export positions from a broker first, then import them into the app.
-        The app currently provides templates for <strong>E*TRADE</strong>, <strong>Charles Schwab</strong>, <strong>Fidelity</strong>, <strong>Robinhood</strong>, <strong>Interactive Brokers</strong>, and <strong>RBC Direct Investing</strong>, plus generic holdings and generic transaction templates and a Snowball holdings migration template.
+        The app currently provides templates for <strong>E*TRADE</strong>, <strong>Charles Schwab</strong>, <strong>Fidelity</strong>, <strong>Robinhood</strong>, <strong>Interactive Brokers</strong>, <strong>RBC Direct Investing</strong>, and <strong>Wells Fargo</strong>, plus generic holdings and generic transaction templates and a Snowball holdings migration template.
       </div>
 
       <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
@@ -63,7 +63,7 @@ export function ImportHelp() {
       </div>
 
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
-        <li><strong>E*TRADE template</strong> — use this when you want a worksheet laid out for E*TRADE position data before importing.</li>
+        <li><strong>E*TRADE template</strong> — use this when you want a worksheet laid out for E*TRADE position data before importing. E*TRADE&apos;s own download has no security names, so the template adds a <strong>Description</strong> column; what you type there becomes the holding&apos;s description.</li>
         <li><strong>Charles Schwab (Positions) template</strong> — use this when preparing Schwab position exports or copy/paste data for import.</li>
         <li><strong>Fidelity (Positions) template</strong> — use this when preparing a Fidelity positions workbook with the exact columns the importer reads.</li>
         <li><strong>Fidelity 401(k) History template</strong> — a NetBenefits workplace-plan history CSV (Date, Investment, Transaction Type, Shares/Unit, Amount). Import it as Fidelity (Transactions); the preview asks for each fund&apos;s ticker.</li>
@@ -73,6 +73,8 @@ export function ImportHelp() {
         <li><strong>Interactive Brokers (Transactions) template</strong> — a Transaction History CSV with Date, Transaction Type, Symbol, Quantity, Price, Gross Amount, and Commission.</li>
         <li><strong>RBC Direct Investing (Holdings) template</strong> — a Holdings export CSV in CAD: the balances, with the combined CAD and USD totals the import converts at, and one row per holding.</li>
         <li><strong>RBC Direct Investing (Activity) template</strong> — an Account Activity CSV with buys, sells, dividends and their reinvestments, withholding tax, and contributions.</li>
+        <li><strong>Wells Fargo (Positions) template</strong> — a CSV laid out like the Portfolio Positions export: the account ending, cash and the bank deposit sweep, then one table per asset class with its own header and Total row.</li>
+        <li><strong>Wells Fargo (Activity) template</strong> — a CSV laid out like the Account Activity export, with buys, sells, a dividend and its reinvestment, sweep interest, and an ACH deposit.</li>
         <li><strong>Snowball Holdings template</strong> — on the Snowball tab, for a migration-style holdings snapshot when moving from Snowball into the app.</li>
         <li><strong>Generic template</strong> — use this when your source does not match a brokerage template and you want the broadest flexible import format.</li>
         <li><strong>Generic Transactions template</strong> — use this broker-neutral Excel template (a CSV version is also offered) for one-row-per-event BUY, SELL, DIVIDEND, and DRIP history, plus the DEPOSIT, WITHDRAWAL, and share TRANSFER rows the Dashboard&apos;s Account Alpha needs.</li>
@@ -150,7 +152,7 @@ export function ImportHelp() {
       <div className="alert alert-info" style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
         <strong>Recommended workflow:</strong>
         <ol style={{ paddingLeft: '1.5rem', marginTop: '0.5rem', marginBottom: 0 }}>
-          <li>On <strong>Broker Import</strong>, pick your broker and import a current <strong>Positions</strong> file for this account (Schwab, E*TRADE, Fidelity, Robinhood, Interactive Brokers, or Shear Group). This sets shares and cost basis. Schwab and Fidelity All Accounts are optional positions shortcuts; Shear Group All Accounts supports both its combined Positions and Activity files. Interactive Brokers uses an Activity Statement CSV rather than a flat positions table.</li>
+          <li>On <strong>Broker Import</strong>, pick your broker and import a current <strong>Positions</strong> file for this account (Schwab, E*TRADE, Fidelity, Robinhood, Interactive Brokers, RBC Direct Investing, Wells Fargo, or Shear Group). This sets shares and cost basis. Schwab and Fidelity All Accounts are optional positions shortcuts; Shear Group All Accounts supports both its combined Positions and Activity files. Interactive Brokers uses an Activity Statement CSV rather than a flat positions table.</li>
           <li>Then import that same account&apos;s <strong>Transaction History</strong> for dividends, DRIP, lots, and realized gains. Do this after the positions snapshot so a partial history file cannot rebuild share counts.</li>
           <li>Optionally run <strong>Refresh Prices &amp; Divs</strong> last to update market data, dividend fields, and pay-date estimates. It is not required for a successful import.</li>
         </ol>
@@ -304,6 +306,22 @@ export function ImportHelp() {
         <li>When RBC corrects a DRIP price, it reverses the original reinvestment and books it again; the reversed one is left out.</li>
         <li>CAD amounts are converted to USD at Yahoo&apos;s USD/CAD rate on each date (or your saved USD/CAD rate if Yahoo is unavailable). A US stock traded from the CAD account uses the exchange rate RBC printed on the trade.</li>
         <li>Symbols use the same US listings as the Holdings import.</li>
+      </ul>
+
+      <h4 style={{ marginBottom: '0.4rem' }}>Wells Fargo (Positions)</h4>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
+        <li>In WellsTrade, open <strong>Portfolio &gt; Positions</strong> and choose <strong>Export</strong>. The .xls file imports as it is; there is no need to re-save it.</li>
+        <li>On Broker Import, choose <strong>Wells Fargo</strong> and the <strong>Positions</strong> step.</li>
+        <li>Stocks, preferreds, ETFs, mutual funds, and closed-end funds import with Wells Fargo&apos;s Total Cost, which includes wash-sale adjustments. Preferreds written <strong>PSA.PRH</strong> import as <strong>PSA-PRH</strong>.</li>
+        <li>The cash balance and the Bank Deposit Sweep set the account&apos;s cash. Options are not imported as holdings.</li>
+        <li>Wells Fargo leaves a security&apos;s shares bought today out of its Total Cost until the next day. Those shares are costed at today&apos;s price; import the Activity file, or export again tomorrow, for their exact cost.</li>
+      </ul>
+
+      <h4 style={{ marginBottom: '0.4rem' }}>Wells Fargo (Activity)</h4>
+      <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.8', marginBottom: '1rem' }}>
+        <li>In WellsTrade, open <strong>Activity</strong>, choose the time period, and choose <strong>Export</strong>. Import Positions first, since the export covers a limited period.</li>
+        <li>Imports: BUY, SELL (with the difference between price and net amount kept as fees), dividends, capital gains, and <strong>Reinvest Dividend</strong> rows as DRIP buys.</li>
+        <li>ACH transfers, bank sweep interest, fees, and other cash rows are kept as account activity for the Dashboard&apos;s Account Alpha.</li>
       </ul>
 
       <div style={{ marginBottom: '1.5rem', marginTop: '1rem' }}>

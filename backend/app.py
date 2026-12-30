@@ -4886,7 +4886,8 @@ def _broker_import_target_error(profile_id, fmt, conn):
 
 
 _SNOWBALL_LAYERED_BROKER_SOURCES = {
-    "schwab", "etrade", "fidelity", "shear_group", "interactive_brokers", "rbc", "generic", "other",
+    "schwab", "etrade", "fidelity", "shear_group", "interactive_brokers", "rbc", "wells_fargo",
+    "generic", "other",
 }
 
 # Formats where one file carries several accounts and routes each to its own
@@ -4919,7 +4920,7 @@ def _should_preserve_positions_for_transaction_import(profile_id, fmt, conn):
     if fmt in {
         "schwab", "schwab_all_accounts", "etrade", "fidelity", "fidelity_all_accounts",
         "snowball_holdings", "robinhood", "shear_group", "shear_group_all_accounts",
-        "interactive_brokers", "rbc",
+        "interactive_brokers", "rbc", "wells_fargo",
     }:
         return False
 
@@ -9822,6 +9823,8 @@ def _normalise_dividend_payment_source(source):
         return "interactive_brokers"
     if value.startswith("rbc"):
         return "rbc"
+    if value.startswith("wells_fargo") or value.startswith("wells fargo"):
+        return "wells_fargo"
     return "imported"
 
 
@@ -19772,6 +19775,8 @@ from routes.templates import (  # noqa: E402,F401  re-exported: app.<name> keeps
     download_interactive_brokers_transactions_template,
     download_rbc_activity_template,
     download_rbc_holdings_template,
+    download_wells_fargo_activity_template,
+    download_wells_fargo_positions_template,
     download_robinhood_holdings_template,
     download_robinhood_transactions_template,
     download_schwab_template,

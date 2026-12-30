@@ -1569,6 +1569,7 @@ _ACCOUNT_MATCH_IGNORED_TOKENS = {
     "traditional",
     "interactive", "broker", "brokers", "ibkr", "ib",
     "rbc", "direct", "investing",
+    "wells", "fargo", "wellstrade", "advisors",
 }
 
 _BROKER_SOURCE_ALIASES = {
@@ -1585,6 +1586,10 @@ _BROKER_SOURCE_ALIASES = {
     "rbc direct investing": "rbc",
     "rbc_direct_investing": "rbc",
     "royal bank": "rbc",
+    "wells fargo": "wells_fargo",
+    "wellsfargo": "wells_fargo",
+    "wellstrade": "wells_fargo",
+    "wells fargo advisors": "wells_fargo",
 }
 
 _BROKER_SOURCE_LABELS = {
@@ -1595,6 +1600,7 @@ _BROKER_SOURCE_LABELS = {
     "shear_group": "Shear Group",
     "interactive_brokers": "Interactive Brokers",
     "rbc": "RBC Direct Investing",
+    "wells_fargo": "Wells Fargo",
     "snowball": "Snowball",
     "other": "Other / Manual",
 }
@@ -1607,6 +1613,7 @@ _BROKER_IMPORT_SOURCE_PREFIXES = (
     ("shear_group", "shear_group"),
     ("interactive_brokers", "interactive_brokers"),
     ("rbc", "rbc"),
+    ("wells_fargo", "wells_fargo"),
 )
 
 

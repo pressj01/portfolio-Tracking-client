@@ -174,6 +174,7 @@ class TransactionImportParserTest(unittest.TestCase):
         self.assertEqual(result["summary"]["account_value"], 6553.45)
         self.assertEqual(result["positions"][0]["purchase_value"], 5550.0)
         self.assertEqual(result["positions"][0]["gain_or_loss"], 170.0)
+        self.assertEqual(result["positions"][0]["description"], "JPMorgan Equity Premium Income ETF")
 
     def test_etrade_dividend_correction_stays_negative_and_unpriced_trade_is_filtered(self):
         content = "\n".join([
