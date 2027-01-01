@@ -325,6 +325,19 @@ def gains_losses_summary():
         except (TypeError, ValueError):
             return None
 
+    def _safe_price(v):
+        """Per-share prices keep six decimals. Rounded to cents, the open-lot
+        panel priced any lot that does not reconcile to the holding at a
+        different price than Holdings and Total Return, which send it unrounded,
+        so the same lots showed a slightly different G/L on this page."""
+        if v is None:
+            return None
+        try:
+            f = float(v)
+            return None if (math.isnan(f) or math.isinf(f)) else round(f, 6)
+        except (TypeError, ValueError):
+            return None
+
     def _safe_str(v):
         """Sanitize string/date values — return None for NaN/NaT."""
         if v is None:
@@ -368,8 +381,8 @@ def gains_losses_summary():
                 "description": _description_for(row["ticker"], row.get("description"), security_names),
                 "category_name": row.get("category_name", ""),
                 "quantity": _safe_shares(row.get("quantity")),
-                "price_paid": _safe(row.get("price_paid")),
-                "current_price": _safe(row.get("current_price")),
+                "price_paid": _safe_price(row.get("price_paid")),
+                "current_price": _safe_price(row.get("current_price")),
                 "purchase_value": _safe(pv),
                 "current_value": _safe(cv),
                 "price_gl": _safe(pgl),

@@ -110,6 +110,23 @@ class GainsLossesCategoryFilterTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return response.get_json()
 
+    def test_open_row_prices_are_not_rounded_to_cents(self):
+        # The open-lot panel prices lots that do not reconcile to the holding
+        # at this figure. Rounded to cents, it put a different G/L on the same
+        # lots than Holdings and Total Return, which send the price unrounded.
+        conn = self._get_connection()
+        conn.execute(
+            "UPDATE all_account_info SET quantity = 572.985, purchase_value = 5408.86, "
+            "original_purchase_value = 5408.86, current_value = 2905.03 WHERE ticker = 'GLD'"
+        )
+        conn.commit()
+        conn.close()
+
+        row = next(r for r in self._summary()["unrealized"] if r["ticker"] == "GLD")
+
+        self.assertAlmostEqual(row["current_price"], 2905.03 / 572.985, places=6)
+        self.assertAlmostEqual(row["price_paid"], 5408.86 / 572.985, places=6)
+
     def test_unfiltered_summary_reports_both_categories(self):
         payload = self._summary()
 
