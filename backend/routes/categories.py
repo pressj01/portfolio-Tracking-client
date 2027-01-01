@@ -1039,6 +1039,345 @@ def copy_categories_to_accounts():
     })
 
 
+# ── Sync Owner's categories from its accounts ────────────────────────────────
+
+_OWNER_PROFILE_ID = 1
+
+
+def _category_paths(conn, profile_ids):
+    """Each account's categories and sub-categories keyed by their path of
+    lower-cased names, e.g. ("metals",) or ("metals", "gold", "miners").
+
+    Returns {profile_id: {"by_key": {key: node}, "order": [key, ...],
+    "cat_key": {category_id: key}, "sub_key": {subcategory_id: key}}}. A node
+    is {"key", "names", "id", "is_sub", "target", "sort"}. Names match without
+    regard to case or surrounding spaces, so "Metals" and " metals" are one
+    bucket; the first one met keeps the id.
+    """
+    out = {
+        pid: {"by_key": {}, "order": [], "cat_key": {}, "sub_key": {}}
+        for pid in profile_ids
+    }
+    if not profile_ids:
+        return out
+    ph = ",".join("?" * len(profile_ids))
+
+    def add(bucket, key, names, row, is_sub):
+        node = bucket["by_key"].get(key)
+        if node is None:
+            node = {
+                "key": key,
+                "names": names,
+                "id": row["id"],
+                "is_sub": is_sub,
+                "target": None if row["target_pct"] is None else float(row["target_pct"]),
+                "sort": int(row["sort_order"] or 0),
+            }
+            bucket["by_key"][key] = node
+            bucket["order"].append(key)
+        return node
+
+    for r in conn.execute(
+        f"SELECT id, name, target_pct, sort_order, profile_id FROM categories "
+        f"WHERE profile_id IN ({ph}) ORDER BY sort_order, name, id",
+        list(profile_ids),
+    ).fetchall():
+        name = (r["name"] or "").strip()
+        if not name:
+            continue
+        bucket = out[r["profile_id"]]
+        key = (name.lower(),)
+        add(bucket, key, (name,), r, False)
+        bucket["cat_key"][r["id"]] = key
+
+    # Tree order puts every parent before the sub-categories inside it.
+    for s in _subcategory_rows(
+        conn, profile_ids, columns="id, category_id, name, target_pct, sort_order, profile_id",
+    ):
+        name = (s["name"] or "").strip()
+        bucket = out.get(s["profile_id"])
+        if not name or bucket is None:
+            continue
+        parent_key = (
+            bucket["cat_key"].get(s["category_id"])
+            if s["parent_id"] is None
+            else bucket["sub_key"].get(s["parent_id"])
+        )
+        if parent_key is None:
+            continue
+        parent = bucket["by_key"][parent_key]
+        key = parent_key + (name.lower(),)
+        add(bucket, key, parent["names"] + (name,), s, True)
+        bucket["sub_key"][s["id"]] = key
+    return out
+
+
+def _sync_owner_categories(conn, owner_id, source_ids):
+    """Bring Owner's categories, sub-categories, targets and holding
+    assignments in line with its included accounts. Additive for structure:
+    nothing in Owner is deleted, and Owner categories no account uses keep
+    their own target. The caller commits or rolls back."""
+    # Account values weight the targets, the same way the "Weighted Owner
+    # Guide" column on the Categories screen does.
+    sph = ",".join("?" * len(source_ids))
+    value_by_profile = {pid: 0.0 for pid in source_ids}
+    held = {}  # (profile_id, TICKER) -> value
+    for r in conn.execute(
+        f"""SELECT profile_id, UPPER(TRIM(ticker)) AS ticker, COALESCE(SUM(current_value), 0) AS value
+            FROM all_account_info
+            WHERE profile_id IN ({sph}) AND IFNULL(quantity, 0) > 0
+            GROUP BY profile_id, UPPER(TRIM(ticker))""",
+        source_ids,
+    ).fetchall():
+        value = float(r["value"] or 0)
+        value_by_profile[r["profile_id"]] += value
+        held[(r["profile_id"], r["ticker"])] = value
+    total_value = sum(value_by_profile.values())
+
+    src = _category_paths(conn, source_ids)
+    own = _category_paths(conn, [owner_id])[owner_id]
+
+    # Every path any account uses. A level sorts by the lowest position any
+    # account gives it, then by name, so parents always come first.
+    names_for, min_sort = {}, {}
+    for pid in source_ids:
+        for key in src[pid]["order"]:
+            node = src[pid]["by_key"][key]
+            names_for.setdefault(key, node["names"])
+            min_sort[key] = min(min_sort.get(key, node["sort"]), node["sort"])
+    union_keys = sorted(
+        names_for,
+        key=lambda k: tuple((min_sort[k[:i + 1]], k[i]) for i in range(len(k))),
+    )
+
+    # 1. Create what Owner is missing.
+    owner_ids = {key: node["id"] for key, node in own["by_key"].items()}
+    next_cat_sort = conn.execute(
+        "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM categories WHERE profile_id = ?",
+        (owner_id,),
+    ).fetchone()["n"]
+    next_sub_sort = {}
+    for r in conn.execute(
+        f"SELECT category_id, {_subcategory_parent_column(conn)} AS parent_id, "
+        "COALESCE(MAX(sort_order), -1) + 1 AS n FROM subcategories WHERE profile_id = ? "
+        "GROUP BY category_id, parent_id",
+        (owner_id,),
+    ).fetchall():
+        next_sub_sort[(r["category_id"], r["parent_id"])] = r["n"]
+
+    cats_created = subs_created = 0
+    for key in union_keys:
+        if key in owner_ids:
+            continue
+        name = names_for[key][-1]
+        if len(key) == 1:
+            cur = conn.execute(
+                "INSERT INTO categories (name, target_pct, profile_id, sort_order) VALUES (?, NULL, ?, ?)",
+                (name, owner_id, next_cat_sort),
+            )
+            next_cat_sort += 1
+            cats_created += 1
+        else:
+            cat_id = owner_ids.get(key[:1])
+            parent_id = owner_ids.get(key[:-1]) if len(key) > 2 else None
+            if cat_id is None or (len(key) > 2 and parent_id is None):
+                continue
+            slot = (cat_id, parent_id)
+            sort_order = next_sub_sort.get(slot, 0)
+            cur = conn.execute(
+                "INSERT INTO subcategories (category_id, parent_id, name, target_pct, profile_id, sort_order) "
+                "VALUES (?, ?, ?, NULL, ?, ?)",
+                (cat_id, parent_id, name, owner_id, sort_order),
+            )
+            next_sub_sort[slot] = sort_order + 1
+            subs_created += 1
+        owner_ids[key] = cur.lastrowid
+
+    # 2. Targets. A category's Owner target is the value-weighted average of
+    # the accounts' targets (an account without that category counts as 0%).
+    # A sub-category's target is a % of its parent, so it is the share of the
+    # accounts' money aimed at the parent that they aim at the sub-category.
+    def target_dollars(pid, key):
+        by_key = src[pid]["by_key"]
+        dollars = value_by_profile[pid]
+        for i in range(1, len(key) + 1):
+            node = by_key.get(key[:i])
+            if node is None or node["target"] is None:
+                return 0.0
+            dollars *= node["target"] / 100
+        return dollars
+
+    current_target = {key: node["target"] for key, node in own["by_key"].items()}
+    targets_updated = 0
+    for key in union_keys:
+        owner_node_id = owner_ids.get(key)
+        if owner_node_id is None:
+            continue
+        with_target = [
+            (pid, src[pid]["by_key"][key]["target"])
+            for pid in source_ids
+            if key in src[pid]["by_key"] and src[pid]["by_key"][key]["target"] is not None
+        ]
+        if not with_target:
+            continue  # no account sets one, so Owner keeps its own
+        new_target = None
+        if len(key) == 1:
+            if total_value > 0:
+                new_target = sum(target_dollars(pid, key) for pid in source_ids) / total_value * 100
+        else:
+            parent_dollars = sum(target_dollars(pid, key[:-1]) for pid in source_ids)
+            if parent_dollars > 0:
+                new_target = sum(target_dollars(pid, key) for pid in source_ids) / parent_dollars * 100
+        if new_target is None:
+            # No money behind the parent's targets: average the accounts that
+            # set this one, weighted by value when there is any.
+            weight = sum(value_by_profile[pid] for pid, _ in with_target)
+            new_target = (
+                sum(value_by_profile[pid] * t for pid, t in with_target) / weight
+                if weight > 0
+                else sum(t for _, t in with_target) / len(with_target)
+            )
+        new_target = round(new_target, 2)
+        old = current_target.get(key)
+        if old is not None and abs(old - new_target) < 0.005:
+            continue
+        table = "subcategories" if len(key) > 1 else "categories"
+        conn.execute(
+            f"UPDATE {table} SET target_pct = ? WHERE id = ? AND profile_id = ?",
+            (new_target, owner_node_id, owner_id),
+        )
+        targets_updated += 1
+
+    # 3. Holding assignments. Each ticker goes where the account holding the
+    # most of it put it (ties go to the lower account id).
+    def assignment_key(bucket, category_id, subcategory_id):
+        if subcategory_id is not None:
+            sub_key = bucket["sub_key"].get(subcategory_id)
+            if sub_key is not None and bucket["cat_key"].get(category_id) == sub_key[:1]:
+                return sub_key
+        return bucket["cat_key"].get(category_id)
+
+    candidates = {}  # TICKER -> [(value, -pid, pid, key)]
+    for r in conn.execute(
+        f"SELECT profile_id, UPPER(TRIM(ticker)) AS ticker, category_id, subcategory_id "
+        f"FROM ticker_categories WHERE profile_id IN ({sph})",
+        source_ids,
+    ).fetchall():
+        ticker = r["ticker"]
+        if not ticker or (r["profile_id"], ticker) not in held:
+            continue
+        key = assignment_key(src[r["profile_id"]], r["category_id"], r["subcategory_id"])
+        if key is None or key not in owner_ids:
+            continue
+        value = held[(r["profile_id"], ticker)]
+        candidates.setdefault(ticker, []).append((value, -r["profile_id"], r["profile_id"], key))
+
+    owner_assignment = {}
+    for r in conn.execute(
+        "SELECT UPPER(TRIM(ticker)) AS ticker, category_id, subcategory_id FROM ticker_categories "
+        "WHERE profile_id = ?",
+        (owner_id,),
+    ).fetchall():
+        owner_assignment[r["ticker"]] = assignment_key(own, r["category_id"], r["subcategory_id"])
+
+    names = {
+        r["id"]: r["name"]
+        for r in conn.execute(
+            f"SELECT id, name FROM profiles WHERE id IN ({sph})", source_ids
+        ).fetchall()
+    }
+    path_label = lambda key: " › ".join(names_for[key])
+    assignments_changed = 0
+    conflicts = []
+    for ticker in sorted(candidates):
+        options = sorted(candidates[ticker], reverse=True)
+        _, _, winner_pid, key = options[0]
+        if len({opt[3] for opt in options}) > 1:
+            conflicts.append({
+                "ticker": ticker,
+                "chosen": path_label(key),
+                "from_account": names.get(winner_pid, f"Profile {winner_pid}"),
+                "others": sorted({
+                    f"{path_label(opt[3])} ({names.get(opt[2], f'Profile {opt[2]}')})"
+                    for opt in options[1:]
+                    if opt[3] != key
+                }),
+            })
+        if owner_assignment.get(ticker) == key:
+            continue
+        category_id = owner_ids[key[:1]]
+        subcategory_id = owner_ids[key] if len(key) > 1 else None
+        _app._replace_ticker_category(conn, owner_id, ticker, category_id, subcategory_id)
+        assignments_changed += 1
+
+    return {
+        "accounts": [names.get(pid, f"Profile {pid}") for pid in source_ids],
+        "categories_created": cats_created,
+        "subcategories_created": subs_created,
+        "targets_updated": targets_updated,
+        "assignments_changed": assignments_changed,
+        "conflicts": conflicts,
+    }
+
+
+def _sync_summary_message(summary, dry_run):
+    def count(n, one, many):
+        return f"{n} {one if n == 1 else many}"
+
+    changes = [
+        (summary["categories_created"], "add", "added", "category", "categories"),
+        (summary["subcategories_created"], "add", "added", "sub-category", "sub-categories"),
+        (summary["targets_updated"], "update", "updated", "target", "targets"),
+        (summary["assignments_changed"], "move", "moved", "holding", "holdings"),
+    ]
+    parts = [
+        f"{will if dry_run else did} {count(n, one, many)}"
+        for n, will, did, one, many in changes
+        if n
+    ]
+    accounts = count(len(summary["accounts"]), "account", "accounts")
+    if not parts:
+        return f"Owner's categories already match its {accounts}."
+    action = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    if dry_run:
+        return f"Syncing from {accounts} will {action}."
+    return f"Synced from {accounts}: {action}."
+
+
+@_route("/api/categories/sync-from-accounts", methods=["POST"])
+def sync_categories_from_accounts():
+    """Make Owner's categories match its included accounts: add the categories
+    and sub-categories they use, set Owner's targets to the value-weighted
+    average of theirs, and put each holding where the account holding the most
+    of it put it. Nothing in Owner is deleted.
+
+    Body: {"dry_run": true} reports what would change without saving it.
+    """
+    if _app._request_aggregate_id() is not None or _app.get_profile_id() != _OWNER_PROFILE_ID:
+        return jsonify({"error": "Sync from Accounts is only available on the Owner portfolio."}), 400
+    data = request.get_json(silent=True) or {}
+    dry_run = bool(data.get("dry_run"))
+    conn = _app.get_connection()
+    try:
+        source_ids = _app._get_owner_source_profile_ids(conn)
+        if not source_ids:
+            return jsonify({
+                "error": "No accounts are included in Owner, so there is nothing to sync from."
+            }), 400
+        summary = _sync_owner_categories(conn, _OWNER_PROFILE_ID, source_ids)
+        if dry_run:
+            conn.rollback()
+        else:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    summary["dry_run"] = dry_run
+    summary["message"] = _sync_summary_message(summary, dry_run)
+    return jsonify(summary)
+
 
 def register_routes(app_module):
     """Add this module's routes to the Flask app in ``app_module`` (app.py).
