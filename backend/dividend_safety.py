@@ -9,7 +9,7 @@ from market_symbols import yahoo_symbol_for_ticker
 
 
 SAFETY_CACHE_TTL_HOURS = 24
-SAFETY_MODEL_VERSION = 26
+SAFETY_MODEL_VERSION = 27
 _NAV_BENCHMARK_OVERRIDE_CACHE = {"ts": 0, "data": {}}
 
 
@@ -402,6 +402,26 @@ def _is_fund(info, holding):
     )
 
 
+# Income funds held in place of bonds: T-bills with a far out-of-the-money
+# SPX put spread (CSHI), and ladders of autocallable notes paying fixed
+# coupons (CAIE). They were scored as covered-call funds, with a reason saying
+# NAV erosion against a stock benchmark is expected.
+BOND_LIKE_INCOME_TICKERS = frozenset({"CSHI"})
+_AUTOCALLABLE_NAME = re.compile(r"auto[- ]?call", re.I)
+
+
+def _bond_like_income_kind(info, holding):
+    """'autocallable', 't_bill_overlay', or None."""
+    ticker = str(holding.get("ticker") or "").upper()
+    name = " ".join(str(part or "") for part in (
+        info.get("longName"), info.get("shortName"), holding.get("description")))
+    if _AUTOCALLABLE_NAME.search(name):
+        return "autocallable"
+    if ticker in BOND_LIKE_INCOME_TICKERS:
+        return "t_bill_overlay"
+    return None
+
+
 def _is_option_income_fund(info, holding):
     qtype = str(info.get("quoteType") or holding.get("classification_type") or "").upper()
     name = str(info.get("longName") or info.get("shortName") or holding.get("description") or "").lower()
@@ -644,6 +664,34 @@ def _score_option_income_fund(metrics):
     return 70
 
 
+def _score_bond_like(metrics):
+    """Distribution record, with nothing taken off for a new fund's short history.
+
+    There is no earnings or NAV-versus-stocks test to apply: the income is a
+    T-bill yield or a note's contractual coupon. What can fail is the payment
+    itself, so the record of regular payments decides the score.
+    """
+    consistency = metrics.get("distribution_consistency") or 0
+    streak = metrics.get("dividend_streak_years")
+    if consistency >= 0.6:
+        return 92
+    if consistency >= 0.4:
+        return 86
+    if streak and streak >= 1:
+        return 82
+    return 70
+
+
+def _bond_like_reasons(metrics):
+    reasons = []
+    if metrics.get("bond_like_kind") == "autocallable":
+        reasons.append("Coupons stop if the index closes below the notes' barrier")
+    streak = metrics.get("dividend_streak_years")
+    if streak is not None and streak < 1:
+        reasons.append("Limited distribution history")
+    return reasons
+
+
 def _score_bdc(metrics):
     nav_coverage = metrics.get("nav_coverage_ratio")
     nav_erosion = metrics.get("nav_erosion_risk")
@@ -799,6 +847,10 @@ def _build_payload(ticker, holding):
     if payout_ratio is None and earnings_coverage not in (None, 0):
         payout_ratio = 1 / earnings_coverage
 
+    bond_like = _bond_like_income_kind(info, {**holding, "ticker": ticker})
+    if bond_like:
+        return _build_bond_like_payload(ticker, bond_like, dividends, current_yield_pct)
+
     bdc_income = _is_bdc_income_vehicle(info, {**holding, "ticker": ticker})
     option_income = _is_option_income_fund(info, {**holding, "ticker": ticker})
     benchmark_ticker = _benchmark_for_ticker(
@@ -854,6 +906,32 @@ def _build_payload(ticker, holding):
         "cut_risk_flag": bool(cut_risk),
         "risk_reasons": reasons,
         "score_model": model,
+        **metrics,
+    }
+
+
+def _build_bond_like_payload(ticker, kind, dividends, current_yield_pct):
+    metrics = {
+        "bond_like_kind": kind,
+        "payout_ratio_pct": None,
+        "earnings_coverage": None,
+        "dividend_streak_years": _dividend_streak_years(dividends),
+        "debt_to_equity": None,
+        "distribution_consistency": round(_distribution_consistency(dividends), 2),
+        "current_yield_pct": round(current_yield_pct, 2) if current_yield_pct is not None else None,
+        "nav_coverage_ratio": None,
+        "nav_erosion_risk": None,
+    }
+    score = _score_bond_like(metrics)
+    risk = _risk_level(score)
+    return {
+        "ticker": ticker,
+        "model_version": SAFETY_MODEL_VERSION,
+        "safety_score": score,
+        "risk_level": risk,
+        "cut_risk_flag": risk in {"Elevated", "High"},
+        "risk_reasons": _bond_like_reasons(metrics),
+        "score_model": "bond_like",
         **metrics,
     }
 

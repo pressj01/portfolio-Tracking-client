@@ -36,6 +36,8 @@ DEFAULT_SETTINGS = {
 # accumulation simulator.  Text descriptions from quote providers are often
 # too terse to expose an ETF's option overlay (QQQI and SPYI are common
 # examples), so known products are classified before falling back to text.
+BOND_LIKE_INCOME_TICKERS = frozenset({"CSHI"})
+
 OPTION_INCOME_TICKERS = frozenset({
     # JPM / Global X / classic covered call
     "JEPI", "JEPQ", "JEPY", "QYLD", "XYLD", "RYLD", "DJIA", "QYLG",
@@ -256,6 +258,12 @@ def classify_holding_scenario_type(holding):
         phrase in text for phrase in ("money market", "money mkt", "t bill cash")
     ):
         return "cash"
+
+    # Held in place of bonds: T-bills with a far out-of-the-money SPX put
+    # spread (CSHI), or autocallable notes paying fixed coupons (CAIE, which
+    # used to fall through to non-income equity).
+    if ticker in BOND_LIKE_INCOME_TICKERS or "autocallable" in text or "auto call" in text:
+        return "fixed_income"
 
     option_income = (
         ticker in OPTION_INCOME_TICKERS

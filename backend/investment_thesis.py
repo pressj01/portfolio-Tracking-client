@@ -95,12 +95,24 @@ def _coverage_checks(payload, today, target):
                    reading=f"{value:.2f}%" if value is not None else "Insufficient data")
 
 
+COVERAGE_LEVELS = ("Healthy", "Watch", "Needs review", "High concern")
+
+
 def _overall(checks):
     levels = {c["years"]: c["status"] for c in checks if "years" in c}
     statuses = {c["status"] for c in checks if "years" not in c}
-    # Retain the raw readings. Only moderate an isolated severe one-year shortfall.
-    if levels.get(1) == "High concern" and levels.get(3) == "Healthy":
-        levels[1] = "Needs review"
+    # The checks keep their raw readings; only the overall status leans on the
+    # longer window. One weak year is routine for an option-income fund (SPYI:
+    # 57% over one year, 110% over three), and flagging it put nearly every
+    # covered-call thesis in the Action Center. A healthy 3-year record decides;
+    # otherwise, and for a fund too young for a 3-year reading ("Warning"), the
+    # 1-year reading counts one level lighter.
+    three, one = levels.get(3), levels.get(1)
+    if one in COVERAGE_LEVELS and (three in COVERAGE_LEVELS or three == "Warning"):
+        if three == "Healthy":
+            del levels[1]
+        else:
+            levels[1] = COVERAGE_LEVELS[max(0, COVERAGE_LEVELS.index(one) - 1)]
     statuses.update(levels.values())
     return next((s for s in ("Broken", "High concern", "Needs review", "Review", "Watch",
                              "Warning", "Unavailable", "Healthy") if s in statuses), "Met")
