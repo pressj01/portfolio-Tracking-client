@@ -7,6 +7,7 @@ working. Routes are added by ``register_routes`` with their original rules and
 endpoint names.
 """
 
+from datetime import datetime, timedelta
 from flask import jsonify
 import math
 
@@ -24,17 +25,35 @@ def _route(rule, **options):
 
 # ── S&P 500 Performance ───────────────────────────────────────────────────────
 
+def _now():
+    """The clock this route reads; tests replace it."""
+    return datetime.now()
+
+
+def _ytd_year(today):
+    """The year YTD measures: that of the latest NYSE session on or before today.
+
+    The Dashboard's shared YTD counts from the latest market session the same
+    way (_resolve_total_return_period), so until the new year's first session
+    (Jan 1 is always a holiday) YTD still reports the year that just ended.
+    """
+    session = today
+    while not _app.is_nyse_trading_day(session):
+        session -= timedelta(days=1)
+    return session.year
+
+
 @_route("/api/sp500-performance")
 def sp500_performance():
     """Return S&P 500 YTD and 1-day percent change from Yahoo Finance."""
-    import yfinance as yf
-    from datetime import datetime, timedelta
     try:
         spy = _app._yf_ticker("^GSPC")
-        today = datetime.now()
-        year_start = datetime(today.year, 1, 1)
+        today = _now()
+        year_start = datetime(_ytd_year(today.date()), 1, 1)
         def history():
-            return spy.history(start=year_start - timedelta(days=5), end=today + timedelta(days=1))
+            # Reach back past the longest market closure so the prior year's
+            # last close is present as the baseline.
+            return spy.history(start=year_start - timedelta(days=10), end=today + timedelta(days=1))
 
         # HybridTicker only enters the gateway on its actual Yahoo fallback.
         hist = (history() if isinstance(spy, _app.market_data_provider.HybridTicker)
@@ -51,8 +70,6 @@ def sp500_performance():
 
         # YTD: compare latest valid close to last valid close of prior year
         first_of_year = closes.loc[closes.index >= str(year_start)]
-        if first_of_year.empty:
-            return jsonify({"error": "No YTD data"}), 502
 
         # Use the close before Jan 1 as the baseline
         prior = closes.loc[closes.index < str(year_start)]
@@ -60,6 +77,8 @@ def sp500_performance():
             baseline = float(prior.iloc[-1])
         else:
             baseline = float(first_of_year.iloc[0])
+        # Before the year's first session has a bar (that morning, pre-open),
+        # the latest close is still the baseline, so YTD is exactly 0%.
 
         latest = float(closes.iloc[-1])
         ytd_pct = ((latest - baseline) / baseline) * 100

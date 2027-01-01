@@ -1145,7 +1145,10 @@ class HoldingsTransactionApiTest(unittest.TestCase):
 
     def test_income_summary_lifetime_includes_dividends_from_closed_positions(self):
         today = datetime.date.today()
-        current_year_date = today.replace(month=1, day=15).isoformat()
+        # Jan 1 of this year: still year-to-date on every day of the year.
+        # Jan 15 was in the future on Jan 1-14, when the route rightly
+        # left it out of YTD.
+        current_year_date = today.replace(month=1, day=1).isoformat()
         prior_year_date = today.replace(year=today.year - 1, month=12, day=15).isoformat()
         self._execute(
             "INSERT INTO profiles (id, name, include_in_owner) VALUES (28, 'Interactive Brokers', 0)"
@@ -1187,7 +1190,10 @@ class HoldingsTransactionApiTest(unittest.TestCase):
 
     def test_dividend_analysis_ytd_matches_dashboard_cash(self):
         today = datetime.date.today()
-        current_year_date = today.replace(month=1, day=15).isoformat()
+        # Jan 1 of this year: still year-to-date on every day of the year.
+        # Jan 15 was in the future on Jan 1-14, when the route rightly
+        # left it out of YTD.
+        current_year_date = today.replace(month=1, day=1).isoformat()
         self._execute(
             "INSERT INTO profiles (id, name, include_in_owner) VALUES (1, 'Owner', 0)"
         )
