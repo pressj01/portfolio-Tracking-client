@@ -155,7 +155,14 @@ class NavAssessmentApiTest(unittest.TestCase):
         self.assertEqual(self.client.get('/api/nav-assessment?window=invalid').status_code,400)
 
     def test_shared_ytd_uses_prior_close_baseline(self):
-        year = dt.date.today().year
+        # Shared periods count back from the latest NYSE session, so until the
+        # year's first session (Jan 1 is always a holiday) YTD still means the
+        # year that just ended. Derive it the same way rather than from the
+        # calendar year, which broke this test every January 1.
+        session = dt.date.today()
+        while not module.is_nyse_trading_day(session):
+            session -= dt.timedelta(days=1)
+        year = session.year
         baseline = f'{year-1}-12-31'
         src = module._nav_assessment_source.return_value
         src['nav'] = [{'date':baseline, 'nav':100}, {'date':self.last, 'nav':90}]
@@ -165,6 +172,15 @@ class NavAssessmentApiTest(unittest.TestCase):
         self.assertEqual(data['requested_start'], f'{year}-01-01')
         self.assertEqual(data['results'][0]['window_start'], baseline)
         self.assertFalse(data['results'][0]['shorter_history'])
+
+    def test_shared_ytd_rolls_forward_at_the_first_session_of_the_year(self):
+        on_new_years_day = module._resolve_total_return_period('ytd', today=dt.date(2027, 1, 1))
+        self.assertEqual(on_new_years_day['start_date'], '2026-01-01')
+        self.assertEqual(on_new_years_day['end_date'], '2027-01-01')
+        first_session = module._resolve_total_return_period('ytd', today=dt.date(2027, 1, 4))
+        self.assertEqual(first_session['start_date'], '2027-01-01')
+        year_end = module._resolve_total_return_period('ytd', today=dt.date(2026, 12, 31))
+        self.assertEqual(year_end['start_date'], '2026-01-01')
 
     def test_shared_custom_dates_bound_nav_and_distributions_and_cache(self):
         module._nav_assessment_source.return_value = {

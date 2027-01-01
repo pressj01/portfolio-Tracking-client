@@ -69,21 +69,63 @@ class DividendHistoryOwnerScopeTest(unittest.TestCase):
         return res.get_json()
 
     def test_owner_yearly_sums_linked_account_payments_not_stale_payouts(self):
-        self._pay("2025-03-15", "SCHD", 40.00, profile_id=2)
-        self._pay("2025-06-15", "JEPI", 60.00, profile_id=3)
-        self._pay("2026-04-15", "SCHD", 45.00, profile_id=2)
-        self._pay("2026-07-15", "JEPI", 55.00, profile_id=3)
+        import datetime
+
+        # Derived from today so the current year is always the YTD bar; it
+        # was hard-coded to 2026 and broke on 2027-01-01. The current-year
+        # payments fall on Jan 1, the one date that is never in the future.
+        year = datetime.date.today().year
+        prior = year - 1
+        # Stale Owner payouts of $1000 in both of those years, as setUp seeds
+        # for 2025 and 2026.
+        conn = self._connect()
+        conn.execute("DELETE FROM monthly_payouts WHERE profile_id = 1")
+        conn.execute(
+            "INSERT INTO monthly_payouts (year, month, amount, profile_id) "
+            "VALUES (?, 6, 1000, 1), (?, 1, 500, 1), (?, 2, 500, 1)",
+            (prior, year, year),
+        )
+        conn.commit()
+        conn.close()
+        self._pay(f"{prior}-03-15", "SCHD", 40.00, profile_id=2)
+        self._pay(f"{prior}-06-15", "JEPI", 60.00, profile_id=3)
+        self._pay(f"{year}-01-01", "SCHD", 45.00, profile_id=2)
+        self._pay(f"{year}-01-01", "JEPI", 55.00, profile_id=3)
 
         payload = self._history(view="yearly")
         by_label = dict(zip(payload["series"]["labels"], payload["series"]["values"]))
-        self.assertEqual(by_label["2025"], 100.00)
-        self.assertEqual(by_label["2026 YTD"], 100.00)
-        # Stale Owner monthly_payouts (2025=$1000, 2026=$1000) must not win.
+        self.assertEqual(by_label[str(prior)], 100.00)
+        self.assertEqual(by_label[f"{year} YTD"], 100.00)
+        # Stale Owner monthly_payouts ($1000 in each year) must not win.
         self.assertNotIn(1000.0, payload["series"]["values"])
 
+    @staticmethod
+    def _thursday_weeks_ago(weeks):
+        """A Thursday `weeks` whole weeks before this one, so it always sits in
+        a completed week inside a 6-month lookback."""
+        import datetime
+
+        from dividend_ledger import week_start_for
+
+        monday = week_start_for(datetime.date.today()) - datetime.timedelta(weeks=weeks)
+        return monday + datetime.timedelta(days=3)
+
+    @staticmethod
+    def _month_label(months_ago):
+        """(year, month, "Mon 'YY" label) for `months_ago` months before this one."""
+        import datetime
+
+        today = datetime.date.today()
+        index = today.year * 12 + today.month - 1 - months_ago
+        first = datetime.date(index // 12, index % 12 + 1, 1)
+        return first.year, first.month, first.strftime("%b '%y")
+
     def test_owner_weekly_uses_linked_account_payments(self):
-        self._pay("2026-08-06", "SCHD", 40.00, profile_id=2)
-        self._pay("2026-09-10", "JEPI", 60.00, profile_id=3)
+        import datetime
+
+        earlier = self._thursday_weeks_ago(10)
+        self._pay(earlier.isoformat(), "SCHD", 40.00, profile_id=2)
+        self._pay((earlier + datetime.timedelta(weeks=5)).isoformat(), "JEPI", 60.00, profile_id=3)
 
         payload = self._history(view="weekly", months_back=6)
         self.assertGreater(len(payload["series"]["labels"]), 0)
@@ -92,16 +134,22 @@ class DividendHistoryOwnerScopeTest(unittest.TestCase):
     def test_weekly_buckets_payment_days_into_calendar_weeks(self):
         # Thursday + Friday in the same week must become one weekly total,
         # not two daily points that make MIN look like a $12 payday.
-        self._pay("2026-08-06", "SCHD", 12.00, profile_id=2)
-        self._pay("2026-08-07", "JEPI", 88.00, profile_id=3)
-        self._pay("2026-08-13", "SCHD", 50.00, profile_id=2)
+        import datetime
+
+        thursday = self._thursday_weeks_ago(8)
+        friday = thursday + datetime.timedelta(days=1)
+        next_thursday = thursday + datetime.timedelta(weeks=1)
+        self._pay(thursday.isoformat(), "SCHD", 12.00, profile_id=2)
+        self._pay(friday.isoformat(), "JEPI", 88.00, profile_id=3)
+        self._pay(next_thursday.isoformat(), "SCHD", 50.00, profile_id=2)
 
         payload = self._history(view="weekly", months_back=6)
         self.assertEqual(payload["summary"]["total"], 150.00)
         self.assertEqual(payload["summary"]["min"], 50.00)
         self.assertEqual(payload["summary"]["max"], 100.00)
         self.assertEqual(len(payload["series"]["labels"]), 2)
-        self.assertTrue(all("2026-08-" not in label for label in payload["series"]["labels"]))
+        daily = {day.isoformat() for day in (thursday, friday, next_thursday)}
+        self.assertFalse(daily & set(payload["series"]["labels"]))
 
     def test_monthly_summary_ignores_incomplete_current_month(self):
         import datetime
@@ -151,17 +199,30 @@ class DividendHistoryOwnerScopeTest(unittest.TestCase):
         self.assertNotEqual(payload["summary"]["min"], 26.00)
 
     def test_owner_monthly_prefers_linked_payments_over_incomplete_payouts(self):
-        self._pay("2026-06-15", "SCHD", 75.00, profile_id=2)
-        self._pay("2026-08-15", "JEPI", 25.00, profile_id=3)
+        # Months counted back from today so every one stays inside the
+        # 12-month lookback whatever the date.
+        stale_a, stale_b = self._month_label(9), self._month_label(8)
+        paid_a, paid_b = self._month_label(6), self._month_label(4)
+        conn = self._connect()
+        conn.execute("DELETE FROM monthly_payouts WHERE profile_id = 1")
+        conn.execute(
+            "INSERT INTO monthly_payouts (year, month, amount, profile_id) "
+            "VALUES (?, ?, 500, 1), (?, ?, 500, 1)",
+            (stale_a[0], stale_a[1], stale_b[0], stale_b[1]),
+        )
+        conn.commit()
+        conn.close()
+        self._pay(f"{paid_a[0]:04d}-{paid_a[1]:02d}-15", "SCHD", 75.00, profile_id=2)
+        self._pay(f"{paid_b[0]:04d}-{paid_b[1]:02d}-15", "JEPI", 25.00, profile_id=3)
 
         payload = self._history(view="monthly", months_back=12)
         by_label = dict(zip(payload["series"]["labels"], payload["series"]["values"]))
-        self.assertEqual(by_label["Jun '26"], 75.00)
-        self.assertEqual(by_label["Aug '26"], 25.00)
-        # Owner monthly_payouts only had Jan/Feb 2026 — those must not appear
-        # once linked-account payments exist for later months.
-        self.assertNotIn("Jan '26", by_label)
-        self.assertNotIn("Feb '26", by_label)
+        self.assertEqual(by_label[paid_a[2]], 75.00)
+        self.assertEqual(by_label[paid_b[2]], 25.00)
+        # Owner monthly_payouts only had two earlier months; those must not
+        # appear once linked-account payments exist for later months.
+        self.assertNotIn(stale_a[2], by_label)
+        self.assertNotIn(stale_b[2], by_label)
 
 
 if __name__ == "__main__":
