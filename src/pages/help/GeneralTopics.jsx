@@ -123,6 +123,7 @@ export function ActionCenterHelp() {
 
       <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Ranking, snoozing and reviews</h3>
       <ul style={{ paddingLeft: '1.5rem', lineHeight: '1.9' }}>
+        <li><strong>Search</strong> finds cards by ticker, title, detail or kind. Every word you type must appear, in any order and ignoring case, so <em>cshi thesis</em> finds CSHI&apos;s investment thesis card. The search narrows every view, and each view button counts the matches; Esc clears it.</li>
         <li><strong>Financial impact.</strong> Most cards show the dollars involved, such as the annual income of the affected holdings, a cash shortfall, a gap to an allocation target or the combined difference between distribution forecasts and receipts. This is the amount at stake, not a predicted loss. <strong>Sort by</strong> ranks by severity first and dollars second (the default), or by dollars alone.</li>
         <li><strong>Open the holding.</strong> The ticker buttons on a card open that holding&apos;s research panel directly. With more than five, pick one from the list.</li>
         <li><strong>Remind me…</strong> snoozes a card for 7, 14 or 30 days, or sets it aside under Investigate later until you return it. A snooze is saved for the selected portfolio or aggregate and ends on its own; <strong>Return to inbox</strong> ends it early.</li>

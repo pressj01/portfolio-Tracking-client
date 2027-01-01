@@ -5,3 +5,7 @@
 .ac-item-main summary { margin-top:.5rem; cursor:pointer; color:var(--text-dim) }
 .ac-symbols button { font-size:.8rem }
 .ac-item-main { min-width:0; overflow-wrap:anywhere }
+
+.ac-search { flex:1 1 16rem; max-width:28rem; color:var(--text); background:var(--surface); border:1px solid var(--border); padding:.55rem .7rem; border-radius:.4rem }
+.ac-search:focus { outline:2px solid var(--accent); outline-offset:1px }
+.ac-search-count { color:var(--text-dim) }

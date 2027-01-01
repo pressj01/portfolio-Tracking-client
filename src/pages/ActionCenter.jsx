@@ -5,7 +5,7 @@ import { useProfile, useProfileFetch } from '../context/ProfileContext'
 import { convertMoneyText, formatMoney } from '../utils/money'
 import NotFinancialAdviceNotice from '../components/NotFinancialAdviceNotice'
 import { useTickerResearch } from '../context/TickerResearchContext'
-import { changesSince, reviewSnapshot } from '../utils/actionInbox'
+import { changesSince, matchesSearch, reviewSnapshot } from '../utils/actionInbox'
 import './ActionInbox.css'
 import MyRules from './MyRules'
 import { thesisHelp } from '../utils/thesisHelp'
@@ -144,6 +144,7 @@ function ActionCenterView({ filter, setFilter }) {
   const [error, setError] = useState(null)
   const [busyItemId, setBusyItemId] = useState(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     let stale = false
@@ -185,9 +186,15 @@ function ActionCenterView({ filter, setFilter }) {
       setFilter('all')
     } catch { setError('Unable to save this review on this computer.') }
   }
-  const views = { all: items, completed: completedItems, deferred: deferredItems, cleared,
-    changed: [...items, ...deferredItems].filter(i => changed.has(i.id)) }
-  const shown = views[filter] || items.filter(item => item.priority === filter)
+  // The search narrows every view, and the view buttons count what matches.
+  const searching = query.trim() !== ''
+  const found = list => searching ? list.filter(item => matchesSearch(item, query, KIND_LABEL[item.kind])) : list
+  const active = found(items)
+  const views = { all: active, completed: found(completedItems), deferred: found(deferredItems), cleared: found(cleared),
+    changed: found([...items, ...deferredItems].filter(i => changed.has(i.id))),
+    ...Object.fromEntries(['warning', 'info', 'success'].map(key =>
+      [key, active.filter(item => item.priority === key)])) }
+  const shown = views[filter] || active.filter(item => item.priority === filter)
   const filteredItems = sort === 'impact' ? [...shown].sort((a, b) =>
     (b.impact == null ? -1 : Math.abs(b.impact)) - (a.impact == null ? -1 : Math.abs(a.impact))) : shown
   const defer = async (item, when) => {
@@ -276,6 +283,17 @@ function ActionCenterView({ filter, setFilter }) {
           </div>
 
           <div className="ac-review">
+            <input
+              type="search"
+              className="ac-search"
+              placeholder="Search tickers, titles or details"
+              aria-label="Search action items"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Escape') setQuery('') }}
+            />
+            {searching && <small className="ac-search-count" aria-live="polite">
+              {filteredItems.length} match{filteredItems.length === 1 ? '' : 'es'} in this view</small>}
             <label>Sort by <select value={sort} onChange={e => setSort(e.target.value)}>
               <option value="severity">Severity, then financial impact</option>
               <option value="impact">Financial impact, highest first</option>
@@ -309,7 +327,9 @@ function ActionCenterView({ filter, setFilter }) {
             <MyRules data={data} portfolio={portfolioName} reload={() => setRefreshVersion(v => v + 1)} />
           ) : filteredItems.length === 0 ? (
             <div className="card ac-empty">
-              {filter === 'completed'
+              {searching
+                ? `No action items in this view match “${query.trim()}”.`
+                : filter === 'completed'
                 ? 'No completed action items.'
                 : data.summary.holding_count
                   ? 'No active action items match this filter.'
