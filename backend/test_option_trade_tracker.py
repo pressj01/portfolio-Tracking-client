@@ -995,6 +995,17 @@ class OptionTradeApiTest(unittest.TestCase):
 
     def test_summary_metrics_follow_the_table_filters(self):
         """The cards describe the filtered rows, not the whole account."""
+        # The picker always offers the current year, so pin "today" inside
+        # 2026; on the real clock this list grew a 2027 entry every January.
+        class _MidJune2026(tracker.date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 6, 15)
+
+        with patch.object(tracker, "date", _MidJune2026):
+            self._assert_summary_metrics_follow_the_table_filters()
+
+    def _assert_summary_metrics_follow_the_table_filters(self):
         self._closed_put("AAA", "2025-03-03", "2025-04-04", 2.00, 0.50)
         self._closed_put("BBB", "2026-03-03", "2026-04-04", 3.00, 1.00, purpose="Directional")
 
