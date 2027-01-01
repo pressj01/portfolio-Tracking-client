@@ -32,6 +32,30 @@ test('Action Center sorts impact, saves a review and restores a snoozed item', a
   await expect(page.getByText('Previous review')).toBeVisible()
 })
 
+test('Action Center search narrows the list and the view counts', async ({ page }) => {
+  const items = [
+    { id:'thesis-13', kind:'thesis', priority:'info', title:'CSHI investment thesis · Watch', ticker:'CSHI',
+      detail:'1Y payout coverage ≥ 100% (actual 89.03%, Watch)' },
+    { id:'risk-1', kind:'risk', priority:'warning', title:'Check ABC concentration', ticker:'ABC', detail:'A' },
+    { id:'income-1', kind:'income', priority:'warning', title:'Income sources', tickers:['SPYI', 'QQQI'], detail:'B' },
+  ]
+  await page.route('**/api/action-center?*', route => route.fulfill({ json: {
+    summary:{ counts:{ warning:2, info:1 }, holding_count:3, as_of:'2027-01-01' }, items, deferred_items:[],
+  }}))
+  await page.goto('/#/action-center')
+  const search = page.getByLabel('Search action items')
+  await search.fill('qqqi')
+  await expect(page.locator('.ac-item h2')).toHaveText(['Income sources'])
+  await expect(page.getByText('Needs Review (1)', { exact:true })).toBeVisible()
+  await expect(page.getByText('Watch (0)', { exact:true })).toBeVisible()
+  await search.fill('cshi thesis')
+  await expect(page.locator('.ac-item h2')).toHaveText(['CSHI investment thesis · Watch'])
+  await search.fill('nothing like this')
+  await expect(page.getByText('No action items in this view match “nothing like this”.')).toBeVisible()
+  await search.press('Escape')
+  await expect(page.locator('.ac-item')).toHaveCount(3)
+})
+
 test('sandbox funds a purchase from a sale and reloads a named plan', async ({page}) => {
   const stub = (path, json) => page.route('**/api/' + path + '?*', route => route.fulfill({ json }))
   await stub('what-if', { positions:[{ticker:'ABC',quantity:100,current_value:1000,estim_payment_per_year:120,category:'Example',reinvest:'Y'}],cash:50,as_of:'2026-12-27' })

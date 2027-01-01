@@ -19,3 +19,13 @@ export function changesSince(data, saved) {
   const stillKnown = new Set([...current, ...data.completed_items].map(row => row.id))
   return { changed, cleared: saved.rows.filter(row => !stillKnown.has(row.id)) }
 }
+
+// Every word typed must appear somewhere in the item: its title, detail, kind,
+// tickers or button text, ignoring case. "cshi thesis" finds CSHI's thesis item.
+export function matchesSearch(item, query, kindLabel = '') {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return true
+  const text = [item.title, item.detail, item.kind, kindLabel, item.ticker, ...(item.tickers || []), item.cta]
+    .filter(Boolean).join(' ').toLowerCase()
+  return words.every(word => text.includes(word))
+}
