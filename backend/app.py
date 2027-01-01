@@ -13791,7 +13791,7 @@ def _attach_known_fund_assets(conn, rows):
     symbols = [
         row.get("ticker")
         for row in rows or []
-        if (row.get("safety_score_model") or row.get("score_model")) in {"fund", "option_income", "bdc"}
+        if (row.get("safety_score_model") or row.get("score_model")) in {"fund", "option_income", "bdc", "bond_like"}
         and (row.get("safety_risk_level") or row.get("risk_level")) in {"High", "Elevated"}
     ]
     assets = _known_fund_assets(conn, symbols)

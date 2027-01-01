@@ -77,6 +77,13 @@ export function DividendsHelp() {
         If the company pays no common dividend, its profits and the preferred&apos;s record decide the score. The
         score does not cover call risk, or whether missed payments are owed later (cumulative) or not.
       </p>
+      <p style={{ marginBottom: '1rem' }}>
+        A <strong>Bond-like</strong> fund is held in place of bonds: CSHI (Treasury bills with a far out-of-the-money
+        S&amp;P 500 put spread) and autocallable note funds such as CAIE, recognized by &quot;autocallable&quot; in the
+        name. Their income is a T-bill yield or a note&apos;s fixed coupon, so the score rests on the record of regular
+        payments, not on earnings or on NAV against stocks. An autocallable&apos;s coupons stop if the index closes below
+        the notes&apos; barrier, which the score notes but cannot predict.
+      </p>
 
       {/* ── Charts ─────────────────────────────────────────────── */}
       <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Charts</h3>

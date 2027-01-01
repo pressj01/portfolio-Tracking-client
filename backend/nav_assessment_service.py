@@ -402,13 +402,33 @@ VERIFIED_EROSION_REASON = (
     "exposure differences still need investigation.")
 
 
+# Funds held as bond or T-bill substitutes. Their NAV moves by fractions of a
+# percent as income accrues and is paid out, so two slightly lower quarters are
+# not erosion on their own; what matters is whether the fund kept up with the
+# T-bill or bond reference after the same payouts.
+BOND_LIKE_FAMILIES = frozenset({
+    "Fixed income / short maturity",
+    "Credit bonds with put overlay",
+    "Autocallable income (bond-like)",
+})
+
+
+def is_bond_like(row):
+    return (row.get("guidance") or {}).get("family") in BOND_LIKE_FAMILIES
+
+
 def verified_erosion_candidate(row):
     """The published-NAV quarterly check's erosion flag for one fund."""
     ref, plan = row.get("reference_result") or {}, row["reference"]
-    return bool(row.get("metrics") and row["capital_status"] == "declined"
-                and ref.get("status") == "available"
-                and plan["fit"] == "Exposure reference" and not plan["warning"]
-                and (row.get("persistence") or {}).get("qualifying_quarters", 0) >= 2)
+    flagged = bool(row.get("metrics") and row["capital_status"] == "declined"
+                   and ref.get("status") == "available"
+                   and plan["fit"] == "Exposure reference" and not plan["warning"]
+                   and (row.get("persistence") or {}).get("qualifying_quarters", 0) >= 2)
+    if flagged and is_bond_like(row):
+        # CSHI was flagged for NAV dips of 0.16% and 0.54% in a year it ended
+        # 0.58% ahead of SGOV after payouts.
+        return (ref.get("capital_gap_rate") or 0) < 0
+    return flagged
 
 
 def erosion_overview(results):
@@ -417,7 +437,9 @@ def erosion_overview(results):
     An endpoint difference is not a persistent signal. Require at least two
     separate recent completed quarters with declining NAV while the exposure
     reference was flat/rising. Reference outperformance cannot erase repeated
-    capital depletion. This is triage, not a calibrated causal probability.
+    capital depletion, except for a bond-like fund (BOND_LIKE_FAMILIES), which
+    is flagged only if it also ended behind its reference after the same payouts.
+    This is triage, not a calibrated causal probability.
     """
     applicable = [row for row in results if row["capital_status"] != "not_applicable"]
     known = [row for row in applicable if row.get("metrics")]
@@ -489,8 +511,17 @@ def fund_finding(row):
                       f"{_signed_pct(lag['fund_price_change_rate'])} price vs "
                       f"{_signed_pct(lag['underlying_price_change_rate'])} {lag['reference']}")
     if metrics:
+        declined = row["capital_status"] == "declined"
+        ref = row.get("reference_result") or {}
+        if (declined and is_bond_like(row) and ref.get("status") == "available"
+                and (ref.get("capital_gap_rate") or 0) >= 0):
+            # A T-bill or bond substitute whose NAV dipped while it matched or
+            # beat its reference after the same payouts has not lost ground.
+            return result("declined", "NAV declined — kept pace with reference", "ok",
+                          "Published NAV is lower, but after the same payouts the fund ended at or above its "
+                          "bond or T-bill reference.")
         return result(row["capital_status"], NAV_STATUS_LABELS.get(row["capital_status"], "Unconfirmed"),
-                      "warn" if row["capital_status"] == "declined" else "ok", row.get("reason"))
+                      "warn" if declined else "ok", row.get("reason"))
     if price:
         if (price.get("strategy") or {}).get("kind") == "needs_verification":
             return result("needs_strategy", price["label"], "muted", price["reason"])

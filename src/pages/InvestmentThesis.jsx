@@ -51,9 +51,14 @@ export function ThesisReport({ report, failed }) {
     <b title={statusHelp[report?.status]}>Investment thesis · <span className={tones[report?.status]}>
       {report?.status || (failed ? 'Check failed' : 'Checking…')}</span></b>
     {report?.status === 'Not held' && <p>Monitoring pauses until this account holds shares again.</p>}
-    {report?.checks.some(c => c.status === 'High concern' && c.years === 1)
+    {report?.checks.some(c => c.years === 1 && ['Watch', 'Needs review', 'High concern'].includes(c.status))
       && report.checks.some(c => c.status === 'Healthy' && c.years === 3)
-      && <p>Healthy three-year coverage reduces the one-year alert to Needs review.</p>}
+      && <p>Healthy three-year coverage sets the status. The weaker one-year reading is shown for reference.</p>}
+    {report?.checks.some(c => c.years === 1 && ['Needs review', 'High concern'].includes(c.status))
+      && report.checks.some(c => c.years === 3 && c.status !== 'Healthy')
+      && <p>{report.checks.some(c => c.years === 3 && c.status === 'Warning')
+        ? 'This fund is under three years old, so its one-year reading counts one level lighter.'
+        : 'Three-year coverage is below target, so the one-year reading counts one level lighter.'}</p>}
     {report?.checks.map(check => <div className="dj-bar dj-reading" key={check.label} tabIndex={0}
       aria-label={`${check.label}, ${check.reading}, ${check.status}. ${thesisHelp(check.label)}`}>
       <span>{check.label} <span aria-hidden="true">ⓘ</span></span><strong>{check.reading}</strong>

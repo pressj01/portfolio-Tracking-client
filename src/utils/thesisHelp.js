@@ -1,9 +1,9 @@
 export const ruleHelp = {
   yield_min: 'Estimated yearly income divided by current market value. The minimum is a fixed floor. A 10% starting yield with a 10% buffer gives a 9% floor. A price increase alone can lower the yield.',
   cut_max: 'The drop between the last two regular payouts, adjusted for payment frequency. Special payouts are excluded. A drop from $1 to $0.90 at the same frequency is 10%. Zero means no cut.',
-  coverage_min: 'Annualized total return divided by annualized distribution yield over the stated period. At the default target, 100% or more is Healthy, 80% to under 100% is Watch, 60% to under 80% Needs review, and below 60% High concern. Bands scale with a custom target.',
+  coverage_min: 'Annualized total return divided by annualized distribution yield over the stated period. At the default target, 100% or more is Healthy, 80% to under 100% is Watch, 60% to under 80% Needs review, and below 60% High concern. Bands scale with a custom target. A Healthy three-year reading sets the status even after a weak year. Otherwise, and for a fund under three years old, the one-year reading counts one level lighter.',
   lag_max: 'Benchmark total return minus the holding’s total return since the journal reference date, with payouts reinvested. If the benchmark gained 12% and the holding gained 5%, the lag is 7 percentage points (pp). A negative lag means the holding led.',
-  erosion: 'The one-year net asset value (NAV) assessment looks for capital erosion. It can use a market price estimate when published NAV is unavailable. A decline can warrant review even when erosion is unconfirmed.',
+  erosion: 'The one-year net asset value (NAV) assessment looks for capital erosion. It can use a market price estimate when published NAV is unavailable. A decline can warrant review even when erosion is unconfirmed. A T-bill, bond or autocallable fund is flagged only if it also fell behind its reference after the same payouts.',
 }
 
 const labels = [
@@ -25,7 +25,7 @@ export function thesisHelp(text) {
 export const statusHelp = {
   Healthy: 'Coverage meets the target and the other active conditions are satisfied.',
   Watch: 'Coverage is at least 80% of the target but below it.',
-  'Needs review': 'Coverage is between 60% and 80% of the target, or healthy three-year coverage softened a severe one-year shortfall.',
+  'Needs review': 'Coverage is between 60% and 80% of the target, or a severe one-year shortfall, counted one level lighter because three-year coverage is below target or the fund is under three years old.',
   'High concern': 'Coverage is below 60% of the target. Review the individual periods.',
   Warning: 'There is too little history to score a coverage period.',
   Met: 'All active conditions are satisfied.',

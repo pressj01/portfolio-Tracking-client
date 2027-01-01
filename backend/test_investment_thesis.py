@@ -56,11 +56,13 @@ def test_coverage_history_and_moderation():
     payload = history("XYZ")
     def report():
         return evaluate(entry, (1000, 80), TODAY, lambda _: payload, None)
-    assert report()["status"] == "High concern"
+    # Under three years old: the severe 1-year reading counts one level lighter.
+    assert report()["status"] == "Needs review"
     payload["prices"].insert(0, dict(date="2022-01-31", close=50))
     result = report()
     assert [c["status"] for c in result["checks"]] == ["High concern", "Healthy"]
-    assert result["status"] == "Needs review"
+    # A healthy 3-year record decides; the weak year stays on its check.
+    assert result["status"] == "Healthy"
     payload["prices"] = payload["prices"][2:]
     assert report()["status"] == "Warning"
     payload["prices"].insert(0, dict(date="2024-01-31", close=50))
@@ -68,3 +70,31 @@ def test_coverage_history_and_moderation():
     assert report()["status"] == "Warning"
     payload["distributions_complete"] = False
     assert report()["status"] == "Unavailable"
+
+
+@pytest.mark.parametrize("one,three,status", [
+    # SPYI: 57% over one year, 110% over three.
+    ("High concern", "Healthy", "Healthy"),
+    ("Needs review", "Healthy", "Healthy"),
+    ("High concern", "Watch", "Needs review"),
+    ("Needs review", "Watch", "Watch"),
+    ("Watch", "Watch", "Watch"),
+    ("Healthy", "Needs review", "Needs review"),
+    ("High concern", "High concern", "High concern"),
+])
+def test_three_year_coverage_outweighs_one_weak_year(one, three, status):
+    from investment_thesis import _overall
+    checks = [dict(years=1, status=one), dict(years=3, status=three)]
+    assert _overall(checks) == status
+    assert [c["status"] for c in checks] == [one, three]
+
+
+def test_one_year_counts_one_level_lighter_for_a_fund_under_three_years_old():
+    from investment_thesis import _overall
+    # "Warning" on the 3-year check means the fund is too young for one.
+    assert _overall([dict(years=1, status="High concern"),
+                     dict(years=3, status="Warning")]) == "Needs review"
+    assert _overall([dict(years=1, status="Needs review"),
+                     dict(years=3, status="Warning")]) == "Watch"
+    assert _overall([dict(years=1, status="High concern"),
+                     dict(years=3, status="Unavailable")]) == "High concern"

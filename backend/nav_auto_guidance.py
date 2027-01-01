@@ -233,6 +233,8 @@ INCOME_WORDS = re.compile(r"\b(DVD|DIV|DIVIDEND|INCOME|INCM|EQT|EQUITY|TAX|MUNI|
                           r"|PREMIUM|ENH|ENHAN|ENHANCED|YIELD|BOND|CREDIT|TERM|TOT RET|TOTAL RETURN|INFRASTR)\b")
 PREFERRED_SECURITY = re.compile(r"\b(PERP|PFD|PREF|PD|PREFERRED|CUM)\b")
 ALTERNATIVE_WORDS = re.compile(r"LONG[ /-]?SHORT|MARKET NEUTRAL|MULTI[- ]?STRATEGY|ABSOLUTE RETURN|MANAGED FUTURES|CURRENCY")
+# Autocallable note funds (CAIE: "CALAMOS US EQ AUTOCALLABLE INCOME ETF").
+AUTOCALLABLE_WORDS = re.compile(r"AUTO[- ]?CALL")
 CEF_OPTION_WORDS = re.compile(r"OPTION|COVERED CALL|BUY[- ]?WRITE|PREMIUM|ENHANCED EQUITY|ENH EQT|ENHAN|ENH(ANCED)? (EQ|EQUITY)")
 
 
@@ -506,6 +508,21 @@ def infer_guidance(ticker, info):
     if kind == "bdc":
         return _guide("bdc", "Quarterly BDC NAV", reference="BIZD", reason="listed business development companies",
                       evidence="its BDC classification")
+
+    if kind in {"fund", "cef"} and AUTOCALLABLE_WORDS.search(text):
+        # An autocallable fund earns fixed coupons from a ladder of notes and is
+        # held in place of bonds. Its name or "Derivative Income" category used
+        # to make it a covered-call fund judged against stocks, or left it with
+        # no reference at all.
+        return _guide(kind, "Autocallable income (bond-like)", reference="SGOV",
+                      reason="T-bill total-return context for a coupon-paying autocallable note ladder",
+                      evidence="the fund name", fit=INFERRED_FIT,
+                      strategy={"kind": "capital_review", "label": "Autocallable note ladder",
+                                "payout_driven_only": True,
+                                "reason": "Coupons come from autocallable notes, not from writing calls, so it cannot "
+                                          "receive a covered-call eroder label. SGOV gives bond-like income context; "
+                                          "the coupons and the capital depend on the index staying above the notes' "
+                                          "barriers, which SGOV does not reproduce."})
 
     option_income = (str(profile.get("fund_kind") or "").lower() == "option_income" or category == "Derivative Income"
                      or strategy_tag == "OPTIONS INCOME"

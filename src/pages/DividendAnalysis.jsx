@@ -75,6 +75,7 @@ function SafetyModelLabel({ model }) {
   const labels = {
     stock: 'Stock',
     preferred: 'Preferred',
+    bond_like: 'Bond-like',
     fund: 'Fund',
     option_income: 'Option Income',
     bdc: 'BDC',
