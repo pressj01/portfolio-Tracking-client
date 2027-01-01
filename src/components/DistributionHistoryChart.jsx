@@ -4,6 +4,7 @@ import {
   distributionPeriodsPerYear,
   distributionYieldPeriodLabel,
   formatDistributionFrequencyLabel,
+  resolveDistributionFrequency,
 } from '../utils/distributionPeriod'
 import { annualDistributionEstimate } from '../utils/approxYield'
 import { getCurrencyLabel } from '../utils/money'
@@ -29,6 +30,7 @@ export function estimateForwardYield(history, price, frequency = null) {
 }
 
 export function buildDistributionChart(history, ticker, price, pctMode = false, annual = false, emptyLabel = 'this symbol', theme = chartTheme(true), frequency = null) {
+  const resolvedFrequency = resolveDistributionFrequency(frequency, history)
   const byMonth = new Map()
 
   ;(Array.isArray(history) ? history : []).forEach(item => {
@@ -56,7 +58,7 @@ export function buildDistributionChart(history, ticker, price, pctMode = false, 
   const priceNum = Number(price) || 0
   const dollarValues = monthly.map(item => item.amount)
   const showPct = pctMode && priceNum > 0
-  const periodLabel = distributionYieldPeriodLabel(sortedMonths.map(([key]) => key), frequency)
+  const periodLabel = distributionYieldPeriodLabel(sortedMonths.map(([key]) => key), resolvedFrequency, history)
   const periodsPerYear = distributionPeriodsPerYear(periodLabel)
   const isAnnualized = Boolean(annual && periodsPerYear)
   const annualizedDollars = isAnnualized
@@ -136,18 +138,24 @@ export default function DistributionHistoryChart({
   sourceClassName = 'etfc-distribution-source',
   toolbarStart = null,
   showEstimatedYield = false,
+  estimatedYieldPct = null,
 }) {
   const { isDark } = useTheme()
   const theme = chartTheme(isDark)
+  const resolvedFrequency = resolveDistributionFrequency(frequency, history)
   const chart = useMemo(
-    () => buildDistributionChart(history, ticker, price, pctMode, annual, emptyLabel, theme, frequency),
-    [history, ticker, price, pctMode, annual, emptyLabel, theme, frequency],
+    () => buildDistributionChart(history, ticker, price, pctMode, annual, emptyLabel, theme, resolvedFrequency),
+    [history, ticker, price, pctMode, annual, emptyLabel, theme, resolvedFrequency],
   )
   const estimate = useMemo(
-    () => (showEstimatedYield ? estimateForwardYield(history, price, frequency) : null),
-    [showEstimatedYield, history, price, frequency],
+    () => (showEstimatedYield ? estimateForwardYield(history, price, resolvedFrequency) : null),
+    [showEstimatedYield, history, price, resolvedFrequency],
   )
-  const frequencyLabel = formatDistributionFrequencyLabel(frequency, history)
+  const publishedYield = Number(estimatedYieldPct)
+  const displayYield = Number.isFinite(publishedYield) && publishedYield > 0
+    ? publishedYield
+    : estimate?.yieldPct
+  const frequencyLabel = formatDistributionFrequencyLabel(resolvedFrequency, history)
   const hasToolbar = toolbarStart || chart.canShowPct || source || showEstimatedYield || frequencyLabel
 
   return (
@@ -158,9 +166,15 @@ export default function DistributionHistoryChart({
           {showEstimatedYield && (
             <span
               className="etfc-est-yield"
-              title={estimate ? `Estimated forward yield — ${estimate.basis}` : 'No distribution data'}
+              title={
+                Number.isFinite(publishedYield) && publishedYield > 0
+                  ? 'Published distribution rate'
+                  : estimate
+                    ? `Estimated forward yield — ${estimate.basis}`
+                    : 'No distribution data'
+              }
             >
-              Est. Yield: <strong>{estimate ? `${estimate.yieldPct.toFixed(2)}%` : 'No data'}</strong>
+              Est. Yield: <strong>{displayYield != null ? `${displayYield.toFixed(2)}%` : 'No data'}</strong>
             </span>
           )}
           {frequencyLabel && (

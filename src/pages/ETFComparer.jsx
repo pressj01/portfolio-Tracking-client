@@ -693,6 +693,14 @@ export default function ETFComparer() {
   }
 
   const distributionProfile = profiles[distributionSymbol] || {}
+  const distributionYieldPct = (() => {
+    const raw = distributionProfile.expected_dividend_yield
+      ?? approxYieldFromCurrentDistributions(distributionProfile)
+      ?? distributionProfile.dividend_yield
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n <= 0) return null
+    return Math.abs(n) <= 1 ? n * 100 : n
+  })()
 
   const averageChart = useMemo(() => {
     const periods = averageData?.periods || []
@@ -976,6 +984,7 @@ export default function ETFComparer() {
             onToggleAnnual={() => setDistAnnual(v => !v)}
             emptyLabel="this ETF"
             showEstimatedYield
+            estimatedYieldPct={distributionYieldPct}
             toolbarStart={
               <div className="etfc-distribution-tabs" aria-label="Distribution history ticker">
                 {symbols.map((sym, idx) => (

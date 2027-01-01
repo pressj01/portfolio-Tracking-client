@@ -2732,7 +2732,7 @@ _OFFICIAL_DISTRIBUTION_CACHE = {}
 _OFFICIAL_DISTRIBUTION_TTL_SEC = 30 * 60
 # Bump when parser semantics change so a previously persisted successful
 # scrape cannot keep serving an obsolete cadence after the code is updated.
-_OFFICIAL_DISTRIBUTION_CACHE_VERSION = "v3"
+_OFFICIAL_DISTRIBUTION_CACHE_VERSION = "v4"
 # A successful capability probe assigns a ticker to an issuer parser without
 # requiring that ticker to be added to a hard-coded family list. Misses are
 # cached too so ordinary stocks do not fan out across issuer sites repeatedly.
@@ -10486,6 +10486,24 @@ def _xfunds_distribution_frequency_from_page(page_html):
     return None
 
 
+def _xfunds_cadence_from_schedule(future_schedule):
+    """Cadence from a published XFUNDS schedule, or None when it cannot say.
+
+    One upcoming ex-date is not a cadence. Count-based inference would label
+    that single date Annual, which is how weekly DRMY was shown as an annual
+    payer whenever the issuer listed only the next distribution.
+    """
+    dates = [
+        row.get("ex_dividend_date")
+        for row in (future_schedule or [])
+        if row.get("ex_dividend_date")
+    ]
+    unique_dates = list(dict.fromkeys(dates))
+    if len(unique_dates) < 2:
+        return None
+    return _infer_dividend_frequency_from_dates(unique_dates)
+
+
 def _xfunds_distribution_schedule_from_page(page_html):
     """Extract XFUNDS' published declaration/ex/payable schedule."""
     schedule = []
@@ -10596,14 +10614,13 @@ def _fetch_xfunds_distribution_snapshot(ticker, session=None, as_of=None):
             body = ""
 
     future_schedule = _xfunds_distribution_schedule_from_page(page_html)
-    schedule_freq = _infer_dividend_frequency_from_dates(
-        [row["ex_dividend_date"] for row in future_schedule]
-    ) if future_schedule else None
+    schedule_freq = _xfunds_cadence_from_schedule(future_schedule)
     page_freq = _xfunds_distribution_frequency_from_page(page_html)
     # The dated issuer schedule is the most concrete statement of cadence.
     # Some newly launched XFUNDS pages retain a stale WordPress taxonomy value
     # (FIZY was labeled monthly while publishing weekly ex/pay dates), so let
-    # the actual schedule win whenever the two disagree.
+    # the actual schedule win whenever the two disagree. A one-row schedule
+    # cannot establish cadence, so it must not override the page or history.
     official_freq = schedule_freq or page_freq
 
     entries_by_ex = {}
@@ -10641,25 +10658,18 @@ def _fetch_xfunds_distribution_snapshot(ticker, session=None, as_of=None):
         stale = _load_persisted_market_payload("xfunds", ticker, "distribution")
         return stale
 
-    freq = official_freq
-    if not freq and not history.empty:
-        one_year_ago = as_of - pd.Timedelta(days=365)
-        recent = history[history.index >= one_year_ago]
-        if len(recent) >= 2:
-            diffs = recent.index.to_series().diff().dt.days.dropna()
-            median_gap = float(diffs.median()) if not diffs.empty else 30.0
-        else:
-            median_gap = 30.0
-        if median_gap < 10:
-            freq = "W"
-        elif median_gap < 45:
-            freq = "M"
-        elif median_gap < 100:
-            freq = "Q"
-        elif median_gap < 200:
-            freq = "SA"
-        else:
-            freq = "A"
+    history_freq = (
+        _infer_dividend_frequency_from_history(history)
+        if history is not None and not history.empty
+        else None
+    )
+    # Observed payments beat a stale page label or a one-date future schedule.
+    # DRMY's live page currently lists only the next ex-date, which used to
+    # classify this weekly fund as Annual and flatten the yield chart.
+    if history_freq and history is not None and len(history) >= 3:
+        freq = history_freq
+    else:
+        freq = official_freq or history_freq
 
     amount = float(history.iloc[-1]) if not history.empty else None
     ex_div_date = history.index[-1].strftime("%m/%d/%y") if not history.empty else None
@@ -14477,11 +14487,7 @@ def _fetch_xfunds_etf_profile(ticker, session=None, use_cache=True):
     summary = _xfunds_page_section(page_html, "Fund Summary", max_paragraphs=2)
     objective = _xfunds_page_section(page_html, "Fund Objective", max_paragraphs=2)
     future_schedule = _xfunds_distribution_schedule_from_page(page_html)
-    schedule_frequency = None
-    if future_schedule:
-        schedule_frequency = _infer_dividend_frequency_from_dates(
-            [row["ex_dividend_date"] for row in future_schedule]
-        )
+    schedule_frequency = _xfunds_cadence_from_schedule(future_schedule)
     frequency_code = schedule_frequency or _xfunds_distribution_frequency_from_page(page_html)
     distribution_rate = _research_pct(_xfunds_map_value(fund_info, "distribution rate"))
     sec_yield = _research_pct(_xfunds_map_value(fund_info, "30 day sec yield", "30-day sec yield"))

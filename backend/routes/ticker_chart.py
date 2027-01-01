@@ -12,6 +12,7 @@ from flask import request
 import datetime
 import pandas as pd
 import re
+import sqlite3
 import urllib.request
 
 _app = None  # the app module (app.py), set by register_routes
@@ -533,6 +534,91 @@ _RESEARCH_FREQUENCY_LABELS = {
 def _research_initial_dividend_frequency(ticker):
     code = _app._INITIAL_DIVIDEND_FREQUENCY_CODES.get((ticker or "").strip().upper())
     return _RESEARCH_FREQUENCY_LABELS.get(code)
+
+
+def _holding_table_dividend_fields(*tickers):
+    """Dividend metadata from the Holding table when this ticker is held.
+
+    Security Research and the comparer chart use the holding row whenever the
+    current profile owns the ticker. DRMY is weekly, and locked, on that row;
+    issuer research must not replace it with a misread Annual cadence.
+    """
+    symbols = []
+    for ticker in tickers:
+        value = str(ticker or "").strip().upper()
+        if not value:
+            continue
+        aliases = [value]
+        try:
+            aliases.extend(_app._accounting_aliases_for_ticker(value) or [])
+        except Exception:
+            pass
+        for alias in aliases:
+            alias = str(alias or "").strip().upper()
+            if alias and alias not in symbols:
+                symbols.append(alias)
+    if not symbols:
+        return None
+
+    try:
+        _is_aggregate, profile_ids = _app.get_profile_filter()
+    except Exception:
+        return None
+    profile_ids = [int(pid) for pid in (profile_ids or []) if pid is not None]
+    if not profile_ids:
+        return None
+
+    conn = _app.get_connection()
+    try:
+        conn.row_factory = sqlite3.Row
+        ticker_placeholders = ",".join("?" * len(symbols))
+        profile_placeholders = ",".join("?" * len(profile_ids))
+        rows = conn.execute(
+            f"""SELECT div_frequency, div_frequency_locked, quantity
+                FROM all_account_info
+                WHERE UPPER(ticker) IN ({ticker_placeholders})
+                  AND profile_id IN ({profile_placeholders})
+                  AND COALESCE(quantity, 0) > 1e-9
+                ORDER BY COALESCE(div_frequency_locked, 0) DESC,
+                         COALESCE(quantity, 0) DESC""",
+            symbols + profile_ids,
+        ).fetchall()
+    except Exception:
+        return None
+    finally:
+        conn.close()
+
+    if not rows:
+        return None
+
+    chosen = None
+    for row in rows:
+        freq = str(row["div_frequency"] or "").strip()
+        if freq:
+            chosen = row
+            break
+    if chosen is None:
+        chosen = rows[0]
+
+    freq = str(chosen["div_frequency"] or "").strip()
+    label = _RESEARCH_FREQUENCY_LABELS.get(freq.upper(), freq) if freq else None
+    return {
+        "held": True,
+        "dividend_frequency": label,
+    }
+
+
+def _apply_holding_table_dividends(response, *tickers):
+    """Prefer Holding-table dividend frequency when the current profile holds the ticker."""
+    holding = _holding_table_dividend_fields(*tickers)
+    if not holding:
+        return response
+    if holding.get("dividend_frequency"):
+        response["dividend_frequency"] = holding["dividend_frequency"]
+        response["distribution_frequency"] = holding["dividend_frequency"]
+        response["holding_frequency"] = holding["dividend_frequency"]
+    response["held"] = True
+    return response
 
 
 def _research_dividend_frequency(dividends, ticker=None):
@@ -1730,6 +1816,7 @@ def security_research(kind, ticker):
                     response["inception_date"] = pd.to_datetime(int(first_trade_ms), unit="ms").strftime("%Y-%m-%d")
                 except Exception:
                     response["inception_date"] = None
+        _apply_holding_table_dividends(response, ticker, lookup_symbol)
         return jsonify(response)
 
     response = {
@@ -1807,6 +1894,7 @@ def security_research(kind, ticker):
             response["dividend_growth_pct"] = round(growth, 2)
     except Exception:
         pass
+    _apply_holding_table_dividends(response, ticker, lookup_symbol)
     return jsonify(response)
 
 

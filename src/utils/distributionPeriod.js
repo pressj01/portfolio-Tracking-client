@@ -86,8 +86,19 @@ export const distributionPeriodsPerYear = (periodLabel) => ({
   Annual: 1,
 }[periodLabel] || null)
 
-export const distributionYieldPeriodLabel = (monthKeys = [], frequency = null) => {
-  const explicit = explicitPeriodLabel(frequency)
+const historyFrequencyLabel = (history = []) => formatDistributionFrequencyLabel(null, history)
+
+// A declared cadence is the holdings/issuer value the rest of the screen is
+// using. History is only the fallback when that value is missing. The comparer
+// prefers the holding's div_frequency, which already says DRMY is weekly.
+export const resolveDistributionFrequency = (frequency, history = []) => {
+  const declared = formatDistributionFrequencyLabel(frequency)
+  if (declared) return declared
+  return historyFrequencyLabel(history) || frequency || null
+}
+
+export const distributionYieldPeriodLabel = (monthKeys = [], frequency = null, history = []) => {
+  const explicit = explicitPeriodLabel(resolveDistributionFrequency(frequency, history))
   if (explicit) return explicit
 
   const indexes = [...new Set(monthKeys)]

@@ -323,7 +323,7 @@ function AverageReturnChart({ kind, ticker, benchmark }) {
   )
 }
 
-function DistributionChart({ history, ticker, price, frequency, source }) {
+function DistributionChart({ history, ticker, price, frequency, source, estimatedYieldPct }) {
   const [pctMode, setPctMode] = useState(false)
   const [annual, setAnnual] = useState(false)
 
@@ -343,6 +343,7 @@ function DistributionChart({ history, ticker, price, frequency, source }) {
         onToggleAnnual={() => setAnnual(v => !v)}
         emptyLabel="this symbol"
         showEstimatedYield
+        estimatedYieldPct={estimatedYieldPct}
       />
     </section>
   )
@@ -443,6 +444,7 @@ function ETFResult({ data, onOpenChart, return1y, riskPeriod, onRiskPeriodChange
         price={chartPrice}
         frequency={data.dividend_frequency}
         source={data.distribution_source || data.yield_source || data.data_source}
+        estimatedYieldPct={data.estimated_yield_pct}
       />
 
       <UpcomingDistributionSchedule
@@ -563,6 +565,7 @@ function StockResult({ data, onOpenChart, return1y, riskPeriod, onRiskPeriodChan
         price={data.price}
         frequency={data.dividend_frequency}
         source={data.distribution_source || data.yield_source || data.data_source}
+        estimatedYieldPct={data.estimated_yield_pct}
       />
     </div>
   )
