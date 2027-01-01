@@ -61,6 +61,23 @@ export function DividendsHelp() {
         </li>
       </ul>
 
+      {/* ── Dividend Safety ────────────────────────────────────── */}
+      <h3 style={{ color: 'var(--accent)', marginTop: '1.5rem', marginBottom: '0.5rem' }}>Dividend Safety Score</h3>
+      <p style={{ marginBottom: '0.75rem' }}>
+        The app works out each holding&apos;s 0–100 safety score itself, from Yahoo Finance data, and picks the
+        measures by the kind of holding shown in the <strong>Type</strong> column. A stock is scored on its payout ratio,
+        how well its earnings cover the dividend, its dividend streak and its debt to equity. Funds, option-income
+        funds and BDCs have measures of their own.
+      </p>
+      <p style={{ marginBottom: '1rem' }}>
+        A <strong>Preferred</strong> share, such as BAC-PRO or JPM-PRL, is scored on the company that issued it,
+        because its dividend ranks ahead of that company&apos;s common dividend: the common payout ratio, how many times
+        the company&apos;s earnings cover its common dividend, and the common dividend streak. The preferred&apos;s own
+        payment record counts too. Debt to equity is left out, because for a bank it measures deposits, not strain.
+        If the company pays no common dividend, its profits and the preferred&apos;s record decide the score. The
+        score does not cover call risk, or whether missed payments are owed later (cumulative) or not.
+      </p>
+
       {/* ── Charts ─────────────────────────────────────────────── */}
       <h3 style={{ color: 'var(--accent)', marginTop: '2rem', marginBottom: '0.5rem' }}>Charts</h3>
       <p style={{ marginBottom: '0.75rem' }}>
