@@ -1,13 +1,15 @@
 import datetime as _dt
 import json
 import math
+import re
 import time
 import yahoo_gateway
 import market_data_provider as market_data
+from market_symbols import yahoo_symbol_for_ticker
 
 
 SAFETY_CACHE_TTL_HOURS = 24
-SAFETY_MODEL_VERSION = 25
+SAFETY_MODEL_VERSION = 26
 _NAV_BENCHMARK_OVERRIDE_CACHE = {"ts": 0, "data": {}}
 
 
@@ -437,9 +439,12 @@ def _is_option_income_fund(info, holding):
     }
     if ticker in known_tickers:
         return True
+    # A fund family's name only marks its funds: JPMorgan Chase's own shares
+    # matched "jpmorgan" (the JEPI family) and were scored as a covered-call fund.
+    issuer_named = qtype != "EQUITY" and any(marker in name for marker in issuer_markers)
     return (
         any(marker in name or marker in category for marker in strategy_markers)
-        or any(marker in name for marker in issuer_markers)
+        or issuer_named
         or (qtype == "ETF" and ("income" in name or "premium" in name))
     )
 
@@ -463,6 +468,112 @@ def _is_bdc_income_vehicle(info, holding):
         or any(marker in name for marker in markers)
         or (industry == "asset management" and ("lending fund" in name or "capital bdc" in name))
     )
+
+
+# Yahoo spells a preferred share as the issuer's symbol, "-P" and the series
+# letter (BAC-PO); brokers' BAC-PRO and BAC.PRO reach here already converted.
+_PREFERRED_SYMBOL = re.compile(r"^([A-Z]{1,5})-P([A-Z])$")
+
+
+def _preferred_issuer(yahoo_symbol):
+    """The issuer's common-stock symbol for a preferred share, else None."""
+    match = _PREFERRED_SYMBOL.match(str(yahoo_symbol or "").strip().upper())
+    return match.group(1) if match else None
+
+
+def _issuer_metrics(issuer):
+    """The issuing company's common dividend and earnings.
+
+    Yahoo reports little about a preferred share itself: its EPS is the
+    company's per common share, which says nothing about a dividend paid per
+    preferred share. The company's own common dividend does: a preferred
+    dividend ranks ahead of it and, for the banks that issue most preferreds,
+    the common dividend has to stop before a preferred payment can be skipped.
+    """
+    tk = market_data.ticker(issuer)
+    info, _meta = yahoo_gateway.fetch(
+        "dividend_safety_info", issuer, lambda: tk.info or {}
+    )
+    info = info or {}
+    try:
+        dividends = yahoo_gateway.call(lambda: tk.dividends)
+    except Exception:
+        dividends = None
+    common_dividend = _clean_number(info.get("dividendRate"))
+    eps = _clean_number(info.get("trailingEps"))
+    if eps in (None, 0):
+        eps = _clean_number(info.get("forwardEps"))
+    payout = _clean_number(info.get("payoutRatio"))
+    coverage = (eps / common_dividend) if eps is not None and common_dividend not in (None, 0) else None
+    if payout is None and coverage not in (None, 0):
+        payout = 1 / coverage
+    pays_common = bool(common_dividend and common_dividend > 0)
+    return {
+        "issuer_ticker": issuer,
+        "issuer_name": info.get("longName") or info.get("shortName"),
+        "issuer_pays_common_dividend": pays_common,
+        "issuer_eps": round(eps, 2) if eps is not None else None,
+        "payout_ratio_pct": (
+            round(payout * 100, 2) if payout is not None and payout <= 10
+            else round(payout, 2) if payout is not None else None
+        ) if pays_common else None,
+        "earnings_coverage": round(coverage, 2) if coverage is not None and pays_common else None,
+        "issuer_dividend_streak_years": _dividend_streak_years(dividends) if pays_common else 0,
+        "has_issuer_data": bool(info) or bool(_years_with_dividends(dividends)),
+    }
+
+
+def _score_preferred(metrics):
+    """Score a preferred share on its issuer and its own payment record.
+
+    Debt/equity is left out: for a bank it measures deposits, not strain, and a
+    preferred dividend is paid before the common one whatever the leverage.
+    """
+    streak = metrics.get("dividend_streak_years")
+    own_record = _score_higher_better(streak, 0, 3, 5)
+    if not metrics.get("has_issuer_data"):
+        return round(own_record) if own_record is not None else None
+    if metrics.get("issuer_pays_common_dividend"):
+        parts = [
+            (_score_lower_better(metrics.get("payout_ratio_pct"), 60, 90, 120), 0.30),
+            (_score_higher_better(metrics.get("earnings_coverage"), 0.75, 1.25, 2.0), 0.25),
+            (_score_higher_better(metrics.get("issuer_dividend_streak_years"), 0, 5, 10), 0.20),
+            (own_record, 0.25),
+        ]
+    else:
+        # No common dividend: nothing junior to the preferred is left to cut
+        # first, so only the company's profits and the preferred's own record count.
+        eps = _clean_number(metrics.get("issuer_eps"))
+        profitable = None if eps is None else (65 if eps > 0 else 0)
+        parts = [(profitable, 0.55), (own_record, 0.45)]
+    scored = [(score, weight) for score, weight in parts if score is not None]
+    if not scored:
+        return None
+    total_weight = sum(weight for _, weight in scored)
+    return round(sum(score * weight for score, weight in scored) / total_weight)
+
+
+def _preferred_risk_reasons(metrics):
+    reasons = []
+    issuer = metrics.get("issuer_ticker") or "the issuer"
+    if not metrics.get("has_issuer_data"):
+        reasons.append(f"No data for issuer {issuer}")
+    elif not metrics.get("issuer_pays_common_dividend"):
+        reasons.append(f"{issuer} pays no common dividend")
+        eps = _clean_number(metrics.get("issuer_eps"))
+        if eps is not None and eps <= 0:
+            reasons.append(f"{issuer} is not profitable")
+    else:
+        payout = metrics.get("payout_ratio_pct")
+        coverage = metrics.get("earnings_coverage")
+        if payout is not None and payout >= 90:
+            reasons.append(f"{issuer} common payout ratio above 90%")
+        if coverage is not None and coverage < 1:
+            reasons.append(f"{issuer} common dividend is not covered by EPS")
+    streak = metrics.get("dividend_streak_years")
+    if streak is not None and streak < 3:
+        reasons.append("Short payment history for this preferred")
+    return reasons[:4]
 
 
 def _score_stock(metrics):
@@ -628,12 +739,15 @@ def _risk_reasons(metrics, model):
 
 def _build_payload(ticker, holding):
     ticker = ticker.strip().upper()
-    tk = market_data.ticker(ticker)
+    # Brokers spell preferreds BAC-PRO or BAC.PRO; Yahoo knows only BAC-PO and
+    # answered the broker spelling with nothing, which scored every preferred 0.
+    yahoo_symbol = yahoo_symbol_for_ticker(ticker) or ticker
+    tk = market_data.ticker(yahoo_symbol)
     # Persisted last-good: payout ratio, EPS and dividend rate move on an
     # earnings cadence, so yesterday's values are a far better answer during a
     # throttle than the all-blank payload that used to be scored and cached.
     info, _info_meta = yahoo_gateway.fetch(
-        "dividend_safety_info", ticker, lambda: tk.info or {}
+        "dividend_safety_info", yahoo_symbol, lambda: tk.info or {}
     )
     info = info or {}
     try:
@@ -675,6 +789,10 @@ def _build_payload(ticker, holding):
             "nav_coverage_ratio": None,
             "nav_erosion_risk": None,
         }
+
+    issuer = _preferred_issuer(yahoo_symbol)
+    if issuer:
+        return _build_preferred_payload(ticker, issuer, dividends, current_yield_pct)
 
     eps = trailing_eps if trailing_eps not in (None, 0) else forward_eps
     earnings_coverage = (eps / annual_dividend) if eps is not None and annual_dividend not in (None, 0) else None
@@ -736,6 +854,30 @@ def _build_payload(ticker, holding):
         "cut_risk_flag": bool(cut_risk),
         "risk_reasons": reasons,
         "score_model": model,
+        **metrics,
+    }
+
+
+def _build_preferred_payload(ticker, issuer, dividends, current_yield_pct):
+    metrics = {
+        **_issuer_metrics(issuer),
+        "dividend_streak_years": _dividend_streak_years(dividends),
+        "debt_to_equity": None,
+        "distribution_consistency": round(_distribution_consistency(dividends), 2),
+        "current_yield_pct": round(current_yield_pct, 2) if current_yield_pct is not None else None,
+        "nav_coverage_ratio": None,
+        "nav_erosion_risk": None,
+    }
+    score = _score_preferred(metrics)
+    risk = _risk_level(score)
+    return {
+        "ticker": ticker,
+        "model_version": SAFETY_MODEL_VERSION,
+        "safety_score": score,
+        "risk_level": risk,
+        "cut_risk_flag": risk in {"Elevated", "High"},
+        "risk_reasons": _preferred_risk_reasons(metrics),
+        "score_model": "preferred",
         **metrics,
     }
 

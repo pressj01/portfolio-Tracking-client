@@ -22,7 +22,7 @@ const PIPELINE_DETAIL_COLUMNS = [
 const AT_RISK_COLUMNS = [
   { key: 'ticker', label: 'Ticker', type: 'string', align: { padding: '0.4rem 0.5rem', color: 'var(--text-dim)', textAlign: 'left' } },
   { key: 'score_model', label: 'Type', type: 'string', align: { padding: '0.4rem 0.5rem', color: 'var(--text-dim)', textAlign: 'center' } },
-  { key: 'aum', label: 'AUM', type: 'number', align: { padding: '0.4rem 0.5rem', color: 'var(--text-dim)', textAlign: 'right' }, tip: 'Assets under management, from the same fund profiles used by ETF Compare and Security Research.', value: row => (row.score_model === 'stock' ? null : row.aum) },
+  { key: 'aum', label: 'AUM', type: 'number', align: { padding: '0.4rem 0.5rem', color: 'var(--text-dim)', textAlign: 'right' }, tip: 'Assets under management, from the same fund profiles used by ETF Compare and Security Research.', value: row => (NO_AUM_MODELS.has(row.score_model) ? null : row.aum) },
   { key: 'risk_level', label: 'Risk Level', type: 'string', align: { padding: '0.4rem 0.5rem', color: 'var(--text-dim)', textAlign: 'center' } },
   { key: 'safety_score', label: 'Safety Score', type: 'number', align: { padding: '0.4rem 0.5rem', color: 'var(--text-dim)', textAlign: 'center' } },
   { key: 'est_annual_income', label: 'Est. Annual Income', type: 'number', align: { padding: '0.4rem 0.5rem', color: 'var(--text-dim)', textAlign: 'right' } },
@@ -68,9 +68,13 @@ function SafetyScore({ score }) {
   return <span className={`safety-score safety-${level}`}>{Math.round(Number(score))}</span>
 }
 
+// A company's shares have no assets under management; only funds do.
+const NO_AUM_MODELS = new Set(['stock', 'preferred'])
+
 function SafetyModelLabel({ model }) {
   const labels = {
     stock: 'Stock',
+    preferred: 'Preferred',
     fund: 'Fund',
     option_income: 'Option Income',
     bdc: 'BDC',
@@ -126,10 +130,10 @@ const DIV_TABLE_COLUMNS = [
   { key: 'paid_for_itself', label: 'Paid For Itself', fmt: v => fmtPctRaw(v != null ? v * 100 : null), align: 'right', tip: 'Percentage of original cost recovered through dividends' },
   { key: 'safety_score', label: 'Safety', align: 'center', tip: 'Composite dividend safety score' },
   { key: 'safety_risk_level', label: 'Risk', align: 'center', tip: 'Estimated dividend cut risk level' },
-  { key: 'payout_ratio_pct', label: 'Payout', fmt: v => v != null ? `${Number(v).toFixed(1)}%` : '\u2014', align: 'right', tip: 'Dividend payout ratio' },
-  { key: 'earnings_coverage', label: 'EPS Cov.', fmt: v => v != null ? `${Number(v).toFixed(2)}x` : '\u2014', align: 'right', tip: 'EPS coverage of annual dividend' },
-  { key: 'dividend_streak_years', label: 'Streak', fmt: v => v != null ? `${Number(v).toFixed(0)}y` : '\u2014', align: 'right', tip: 'Consecutive years with dividend payments' },
-  { key: 'debt_to_equity', label: 'D/E', fmt: fmtNum, align: 'right', tip: 'Debt to equity ratio' },
+  { key: 'payout_ratio_pct', label: 'Payout', fmt: v => v != null ? `${Number(v).toFixed(1)}%` : '\u2014', align: 'right', tip: 'Dividend payout ratio. For a preferred, the issuing company\u2019s common-stock payout ratio.' },
+  { key: 'earnings_coverage', label: 'EPS Cov.', fmt: v => v != null ? `${Number(v).toFixed(2)}x` : '\u2014', align: 'right', tip: 'EPS coverage of annual dividend. For a preferred, how many times the issuing company\u2019s earnings cover its common dividend.' },
+  { key: 'dividend_streak_years', label: 'Streak', fmt: v => v != null ? `${Number(v).toFixed(0)}y` : '\u2014', align: 'right', tip: 'Consecutive years with dividend payments. For a preferred, this preferred\u2019s own payments.' },
+  { key: 'debt_to_equity', label: 'D/E', fmt: fmtNum, align: 'right', tip: 'Debt to equity ratio. Not used for preferreds: for a bank it measures deposits, not strain.' },
   { key: 'gain_or_loss', label: 'Gain / Loss', fmt: fmt, align: 'right', tip: 'Unrealized gain or loss in dollar amount' },
 ]
 
@@ -1071,7 +1075,7 @@ export default function DividendAnalysis() {
                           <SafetyModelLabel model={h.score_model} />
                         </td>
                         <td style={{ padding: '0.4rem 0.5rem', textAlign: 'right', color: 'var(--text-strong)' }}>
-                          {h.score_model === 'stock' ? '—' : formatMoneyCompact(h.aum)}
+                          {NO_AUM_MODELS.has(h.score_model) ? '—' : formatMoneyCompact(h.aum)}
                         </td>
                         <td style={{ padding: '0.4rem 0.5rem', textAlign: 'center' }}>
                           <SafetyBadge level={h.risk_level} />
