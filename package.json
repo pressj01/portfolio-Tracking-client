@@ -33,6 +33,7 @@
       "electron/main-prod.js",
       "electron/auto-update.js",
       "electron/desktop-notifications.js",
+      "electron/backend-supervisor.js",
       "electron/preload.js",
       "!backend/**",
       "!src/**",

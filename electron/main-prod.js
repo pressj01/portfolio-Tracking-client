@@ -6,10 +6,13 @@ const crypto = require('crypto')
 const { spawn, execSync } = require('child_process')
 const { startAutoUpdate } = require('./auto-update')
 const { registerDesktopNotifications } = require('./desktop-notifications')
+const { createBackendSupervisor } = require('./backend-supervisor')
 
 let mainWindow
 let flaskProcess
 let backendInstanceToken
+// Set once the window is open; restarts a backend that stops after that.
+let backendSupervisor
 let startupLogPath
 const backendOutputTail = []
 app.setAppUserModelId('com.press.portfolio.tracker.client')
@@ -38,6 +41,8 @@ function recordDesktopEvent(text) {
   else if (text === 'Backend is ready') event = 'backend ready'
   else if (text.startsWith('Failed to start backend:')) event = 'backend start failed'
   else if (text.startsWith('Backend exited with code:')) event = 'backend exited'
+  else if (text.startsWith('Restarting backend')) event = 'backend restarting'
+  else if (text.startsWith('Backend restart failed:')) event = 'backend restart failed'
   else if (text.startsWith('Update check failed:')) event = 'update failed'
   else if (text.startsWith('Desktop notification failed:')) event = 'notification failed'
   else if (text.startsWith('Backend:')) {
@@ -167,7 +172,7 @@ function startFlask() {
   logStartup(`Working directory: ${cwd}`)
   logStartup(`Database directory: ${databaseDir}`)
 
-  flaskProcess = spawn(exePath, [], {
+  const proc = spawn(exePath, [], {
     cwd: cwd,
     env: {
       ...process.env,
@@ -180,17 +185,66 @@ function startFlask() {
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',  // Create new process group on macOS/Linux for clean tree kill
   })
+  flaskProcess = proc
 
-  flaskProcess.stdout.on('data', (data) => {
+  proc.stdout.on('data', (data) => {
     recordBackendOutput(data)
     logStartup(`Backend: ${data}`)
   })
-  flaskProcess.stderr.on('data', (data) => {
+  proc.stderr.on('data', (data) => {
     recordBackendOutput(data)
     logStartup(`Backend: ${data}`, { error: true })
   })
-  flaskProcess.on('error', (err) => logStartup(`Failed to start backend: ${err.message}`, { error: true }))
-  flaskProcess.on('exit', (code) => logStartup(`Backend exited with code: ${code}`))
+  proc.on('error', (err) => logStartup(`Failed to start backend: ${err.message}`, { error: true }))
+  proc.on('exit', (code, signal) => {
+    logStartup(`Backend exited with code: ${code}${signal ? ` (signal ${signal})` : ''}`)
+    // During startup waitForBackend reports the exit. After it, the
+    // supervisor starts the backend again instead of leaving every request
+    // to fail with "Failed to fetch".
+    if (proc === flaskProcess && backendSupervisor) backendSupervisor.backendExited(code, signal)
+  })
+}
+
+async function restartFlask() {
+  try {
+    startFlask()
+    await waitForBackend(5001, 60000)
+  } catch (err) {
+    // A backend that is running but never became ready would hold port 5001
+    // against the next attempt.
+    stopBackendProcess()
+    throw err
+  }
+}
+
+async function askAfterBackendStopped(reason) {
+  const logLocation = startupLogPath || 'the application user-data folder'
+  const options = {
+    type: 'error',
+    title: 'Portfolio Tracking Client',
+    message: 'The app\'s background service stopped and could not be started again.',
+    detail: [
+      'Until it runs, the app cannot load, import or save data, and pages show "Failed to fetch".',
+      '',
+      'Security software sometimes stops or quarantines backend.exe. Check Windows Security >',
+      'Virus & threat protection > Protection history, or your antivirus, for entries about backend.exe.',
+      '',
+      describeStartupFailure(reason),
+      '',
+      `Diagnostic log:\n${logLocation}`,
+    ].join('\n'),
+    buttons: ['Try again', 'Quit'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  }
+  const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+  const { response } = window
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options)
+  if (response === 0) return true
+  app.quit()
+  return false
 }
 
 function tokenFingerprint(token) {
@@ -330,7 +384,13 @@ function createWindow() {
   }
 }
 
+// The app is closing or installing an update: stop the backend and keep it stopped.
 function killFlask() {
+  if (backendSupervisor) backendSupervisor.stop()
+  stopBackendProcess()
+}
+
+function stopBackendProcess() {
   if (flaskProcess && !flaskProcess.killed) {
     flaskProcess.kill()
     if (process.platform === 'win32') {
@@ -394,6 +454,11 @@ app.whenReady().then(async () => {
     await waitForBackend(5001, 60000)
     logStartup('Backend is ready')
     attachBackendToken()
+    backendSupervisor = createBackendSupervisor({
+      restart: restartFlask,
+      onGiveUp: askAfterBackendStopped,
+      log: logStartup,
+    })
     registerDesktopNotifications({ getWindow: () => mainWindow, icon: getAppIcon(), log: logStartup })
     createWindow()
     startAutoUpdate({

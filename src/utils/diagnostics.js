@@ -25,6 +25,7 @@ const reasons = new Set([
 const desktopEvents = new Set([
   'backend starting', 'backend ready', 'backend start failed', 'backend exited',
   'backend exception', 'database error', 'update failed', 'notification failed',
+  'backend restarting', 'backend restart failed',
 ])
 
 function status(value) {
